@@ -1,0 +1,61 @@
+# Private project notes
+__specs__/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.idea/
+*.iml
+.vscode/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and temporary files
+*.log
+*.tmp
+tmp/
+temp/
+
+# Node
+node_modules/
+server/dist/
+server/coverage/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Flutter and Dart
+client/.dart_tool/
+client/.flutter-plugins
+client/.flutter-plugins-dependencies
+client/.packages
+client/build/
+client/coverage/
+client/android/.gradle/
+client/android/local.properties
+client/android/key.properties
+client/windows/flutter/ephemeral/
+client/windows/runner/Debug/
+client/windows/runner/Release/
+
+# Generated platform files
+client/android/app/.cxx/
+client/android/app/build/
+
+# Local database files
+*.sqlite
+*.sqlite3
+*.db
+
+# Test output
+test-results/
+playwright-report/
