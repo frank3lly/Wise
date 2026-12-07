@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Contract
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Lint the OpenAPI contract
+        run: npx --yes @redocly/cli@latest lint contracts/openapi.yaml
+
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+        working-directory: server
+      - name: Lint
+        run: npm run lint
+        working-directory: server
+      - name: Type-check
+        run: npm run typecheck
+        working-directory: server
+      - name: Test
+        run: npm test
+        working-directory: server
+      - name: Build
+        run: npm run build
+        working-directory: server
+
+  client:
+    name: Client
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+        working-directory: client
+      - name: Analyze
+        run: flutter analyze
+        working-directory: client
+      - name: Test
+        run: flutter test
+        working-directory: client
