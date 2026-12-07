@@ -4,7 +4,7 @@ Wise is a personal reading hub. It keeps a library of PDF and EPUB books, rememb
 
 ## Current state
 
-No application code exists yet. The initial setup creates the two project skeletons:
+No application code exists yet. The pre-development design reference is in `design/`. The initial setup creates the two project skeletons:
 
 - `client/`: Flutter application for Android and Windows.
 - `server/`: Node.js, Fastify and Postgres sync server.
@@ -22,11 +22,20 @@ No application code exists yet. The initial setup creates the two project skelet
 
 The old app used a high-contrast monochrome interface: black background, white text, thin borders and monospace accents. Wise keeps that language. The reading surface adds light and sepia themes and muted highlight colors, but the application chrome stays minimal and monochrome.
 
+The complete design reference — the Sisyphus mark and asset family, colour and type tokens, and a clickable Android/Windows client prototype — lives in `design/`. Open `design/index.html` through a local server to review it:
+
+```sh
+python3 -m http.server 8080
+# http://localhost:8080/design/
+```
+
 ## Repository layout
 
 - `client/`: Flutter client.
 - `server/`: Node.js server.
 - `contracts/`: domain model and OpenAPI contract shared by both projects.
+- `design/`: mark, design tokens and the client design reference.
+- `assets/`: original logo and artwork source files used by the design reference.
 - `README.md`, `.gitignore`, `.editorconfig`: repository documentation and hygiene.
 
 ## Development prerequisites

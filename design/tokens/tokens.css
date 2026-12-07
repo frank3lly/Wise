@@ -1,0 +1,122 @@
+/* Wise design tokens
+   The single source of truth for the design reference and the prototypes.
+   Values marked "spec" come from the stage 100 foundation. */
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../fonts/ibm-plex-mono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../fonts/ibm-plex-mono-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../fonts/ibm-plex-mono-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Literata';
+  src: url('../fonts/literata-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Literata';
+  src: url('../fonts/literata-italic-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  /* Colour */
+  --ink: #000000;              /* spec */
+  --paper: #ffffff;            /* spec */
+  --muted: #8a8a8a;            /* spec */
+  --line: #262626;             /* spec: lineDark */
+  --line-light: #d8d8d8;       /* spec: lineLight */
+  --surface: #0a0a0a;          /* spec: surfaceDark */
+  --stone: #4b4b4b;            /* sampled from the source artwork */
+  --stone-dark: #333333;
+  --smoke: #f3f3ef;
+
+  --highlight-yellow: #f2c94c; /* spec */
+  --highlight-green: #6fcf97;  /* spec */
+  --highlight-blue: #56ccf2;   /* spec */
+  --highlight-pink: #f28db2;   /* spec */
+
+  /* Reading surfaces */
+  --read-dark-bg: #0a0a0a;
+  --read-dark-ink: #e8e4d8;
+  --read-dark-muted: #8a8a8a;
+  --read-dark-line: #262626;
+  --read-light-bg: #ffffff;
+  --read-light-ink: #111111;
+  --read-light-muted: #6f6f6f;
+  --read-light-line: #d8d8d8;
+  --read-sepia-bg: #f3e9d6;
+  --read-sepia-ink: #2a2118;
+  --read-sepia-muted: #7b6a54;
+  --read-sepia-line: #d8c7aa;
+
+  /* Space: 4, 8, 12, 16, 24, 32, 48 (spec) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --space-10: 128px;
+
+  /* Shape */
+  --radius-0: 0px;
+  --radius-1: 2px;
+  --border-width: 1px;
+  --border: 1px solid var(--line);
+  --border-light: 1px solid var(--line-light);
+
+  /* Type */
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --font-read: 'Literata', Georgia, 'Times New Roman', serif;
+
+  --text-display: clamp(46px, 7vw, 92px);
+  --text-h1: clamp(30px, 4vw, 48px);
+  --text-h2: 24px;
+  --text-h3: 18px;
+  --text-body: 14px;
+  --text-small: 12px;
+  --text-meta: 10px;
+  --text-micro: 9px;
+  --leading-body: 1.55;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-slow: 320ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur: 0ms;
+    --dur-slow: 0ms;
+  }
+}
