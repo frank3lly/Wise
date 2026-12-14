@@ -5,11 +5,15 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../domain/book_format.dart';
+import '../domain/book_title.dart';
 import '../domain/library_book.dart';
 import '../domain/reading_status.dart';
 import 'book_file_picker.dart';
+import 'book_metadata.dart';
 import 'book_repository.dart';
 import 'book_storage.dart';
+import 'epub_book_metadata_extractor.dart';
+import 'pdf_book_metadata_extractor.dart';
 
 /// The phase the import service is currently in.
 enum ImportStage { idle, picking, copying, saving }
@@ -81,14 +85,17 @@ class BookImportService {
     required this.picker,
     required this.storage,
     required this.repository,
+    BookMetadataExtractor Function(BookFormat)? metadataExtractor,
     Uuid? uuid,
     DateTime Function()? clock,
-  }) : _uuid = uuid ?? const Uuid(),
+  }) : _metadataExtractor = metadataExtractor ?? defaultMetadataExtractor,
+       _uuid = uuid ?? const Uuid(),
        _clock = clock ?? (() => DateTime.now().toUtc());
 
   final BookFilePicker picker;
   final BookStorage storage;
   final BookRepository repository;
+  final BookMetadataExtractor Function(BookFormat) _metadataExtractor;
   final Uuid _uuid;
   final DateTime Function() _clock;
 
@@ -238,7 +245,7 @@ class BookImportService {
       }
 
       final id = _uuid.v4();
-      final title = titleFromFileName(file.displayName);
+      final fallbackTitle = titleFromFileName(file.displayName);
 
       _emit(
         ImportProgress(
@@ -249,10 +256,50 @@ class BookImportService {
         ),
       );
 
+      final ExtractedBookMetadata metadata;
+      try {
+        metadata = await _metadataExtractor(format).extract(
+          filePath: storage.resolve(relativePath).path,
+          format: format,
+        );
+      } on BookMetadataException catch (error) {
+        await storage.deleteBookFile(relativePath);
+        return _FailedBook(ImportFailure(file.displayName, error.message));
+      } catch (_) {
+        await storage.deleteBookFile(relativePath);
+        return _FailedBook(
+          ImportFailure(
+            file.displayName,
+            'The book metadata could not be read.',
+          ),
+        );
+      }
+
+      String? coverPath;
+      if (metadata.coverBytes != null && metadata.coverMimeType != null) {
+        try {
+          coverPath = await storage.saveCover(
+            bookId: id,
+            bytes: metadata.coverBytes!,
+            extension: metadata.coverMimeType == 'image/png' ? 'png' : 'jpg',
+          );
+        } catch (_) {
+          // The book is still useful without its cover.
+          coverPath = null;
+        }
+      }
+
+      final title = _usableTitle(metadata.title) ?? fallbackTitle;
       try {
         await repository.insertImportedBook(
           id: id,
           title: title,
+          subtitle: metadata.subtitle,
+          description: metadata.description,
+          authors: metadata.authorNames,
+          pageCount: metadata.pageCount,
+          wordCount: metadata.wordCount,
+          coverPath: coverPath,
           format: format,
           fileHash: staged.sha256,
           fileSize: staged.byteLength,
@@ -260,6 +307,7 @@ class BookImportService {
           status: ReadingStatus.toRead,
         );
       } catch (_) {
+        await storage.deleteCover(coverPath);
         await storage.deleteBookFile(relativePath);
         return _FailedBook(
           ImportFailure(file.displayName, 'The book could not be saved.'),
@@ -275,9 +323,11 @@ class BookImportService {
             LibraryBook(
               id: id,
               title: title,
-              authors: const [],
+              authors: metadata.authorNames,
               format: format,
               status: ReadingStatus.toRead,
+              pageCount: metadata.pageCount,
+              coverPath: coverPath,
               importedAt: _clock(),
             ),
       );
@@ -300,14 +350,19 @@ class BookImportService {
 }
 
 /// Builds a display title from a file name, without its extension.
-String titleFromFileName(String fileName) {
-  final dot = fileName.lastIndexOf('.');
-  var stem = dot >= 0 ? fileName.substring(0, dot) : fileName;
-  stem = stem
-      .replaceAll(RegExp('[_-]'), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-  return stem.isEmpty ? 'Untitled' : stem;
+String titleFromFileName(String fileName) => bookTitleFromFileName(fileName);
+
+/// The metadata extractor used for each format in the running application.
+BookMetadataExtractor defaultMetadataExtractor(BookFormat format) {
+  return switch (format) {
+    BookFormat.pdf => const PdfBookMetadataExtractor(),
+    BookFormat.epub => const EpubBookMetadataExtractor(),
+  };
+}
+
+String? _usableTitle(String? title) {
+  final trimmed = title?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
 }
 
 sealed class _FileOutcome {

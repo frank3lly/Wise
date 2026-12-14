@@ -12,7 +12,10 @@ typefaces from the design reference.
   should work.
 - Android SDK with a device or emulator for Android builds.
 - For Windows builds: a Windows host with Visual Studio 2022 and the **Desktop
-  development with C++** workload.
+  development with C++** workload. Windows builds of pdfrx also require
+  **Developer Mode** so the native build can create symbolic links.
+- On Linux, `pdfrx` builds native PDFium assets. Clang must be installed before
+  running the tests or an Android build.
 
 Linux is the development host used to write this project. It is not a supported
 client target. Android builds and widget tests run on Linux; the Windows
@@ -146,6 +149,35 @@ Book files and covers stay on the device. The server, when it is added, receives
 metadata only. The database stores paths relative to the application support
 directory; use `BookStorage.resolve` to turn one into a `File`. Removing a book
 soft-deletes its row and deletes its local book file and cover.
+
+### Metadata and covers
+
+The import pipeline reads the best metadata the file provides:
+
+- PDF: `dart_pdf_reader` reads the information dictionary (`Title`, `Author`,
+  `Subject`, `Keywords`) and the page tree. `pdfrx` renders the first page at
+  600 pixels wide and encodes a JPEG cover at quality 85. When the title is
+  empty or looks like a file name, the file name is used. The author string is
+  kept as one author. When `Subject` is empty, `Keywords` is used as the
+  description.
+- EPUB: `epub_core` reads the title, creators, description and embedded cover
+  in a background isolate. HTML markup is stripped from the description.
+  Creators keep their document order. Covers are decoded with `image`, resized
+  so the long edge is at most 1200 pixels, and encoded as JPEG at quality 85
+  (PNG when the image has transparency). EPUB is reflowable, so its page count
+  and word count stay empty.
+- Missing covers are allowed. The library shows a monochrome fallback cover
+  widget instead of a broken image.
+
+An encrypted or password-protected PDF, a corrupt PDF, and a DRM-protected or
+corrupt EPUB are reported as failed imports with a clear message. They never
+create a broken library record. PDF metadata varies between producers, so a
+missing title falls back to the file name and a missing author leaves the author
+list empty.
+
+The cover is stored as `covers/<book id>.jpg` or `covers/<book id>.png`. Cover
+bytes are never stored in SQLite. The first page is the PDF cover; an EPUB cover
+comes from its manifest. Books without a cover keep an empty `coverPath`.
 
 ## Layout
 

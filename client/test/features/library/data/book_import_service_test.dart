@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,11 +9,13 @@ import 'package:path/path.dart' as p;
 import 'package:wise/core/database/app_database.dart';
 import 'package:wise/features/library/data/book_file_picker.dart';
 import 'package:wise/features/library/data/book_import_service.dart';
+import 'package:wise/features/library/data/book_metadata.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/library/domain/reading_status.dart';
 
+import '../../../helpers/fake_book_metadata_extractor.dart';
 import '../../../helpers/test_database.dart';
 
 void main() {
@@ -23,6 +26,7 @@ void main() {
   late BookRepository repository;
   late FakeBookFilePicker picker;
   late BookImportService service;
+  late FakeBookMetadataExtractor metadataExtractor;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('wise_import_');
@@ -31,10 +35,12 @@ void main() {
     clock = TestClock();
     repository = BookRepository(database, clock: clock.call);
     picker = FakeBookFilePicker();
+    metadataExtractor = FakeBookMetadataExtractor();
     service = BookImportService(
       picker: picker,
       storage: storage,
       repository: repository,
+      metadataExtractor: (_) => metadataExtractor,
       clock: clock.call,
     );
   });
@@ -195,6 +201,7 @@ void main() {
       picker: picker,
       storage: storage,
       repository: FailingBookRepository(database),
+      metadataExtractor: (_) => metadataExtractor,
       clock: clock.call,
     );
     addTearDown(failing.dispose);
@@ -224,6 +231,130 @@ void main() {
     expect(stages, contains(ImportStage.copying));
     expect(stages, contains(ImportStage.saving));
     expect(stages.last, ImportStage.idle);
+  });
+
+  test('uses extracted metadata and stores a cover', () async {
+    metadataExtractor.metadata = ExtractedBookMetadata(
+      title: 'Extracted title',
+      subtitle: 'Extracted subtitle',
+      description: 'Extracted description',
+      authorNames: ['Ada Lovelace', 'Grace Hopper'],
+      pageCount: 42,
+      coverBytes: Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xD9]),
+      coverMimeType: 'image/jpeg',
+    );
+    final file = await _sourceFile(root, 'fallback.pdf', [1, 2, 3]);
+    picker.files = [pickedFile(file, BookFormat.pdf)];
+
+    final report = await service.pickAndImport();
+    final details = await repository.getBook(report.imported.single.id);
+
+    expect(details!.title, 'Extracted title');
+    expect(details.subtitle, 'Extracted subtitle');
+    expect(details.description, 'Extracted description');
+    expect(details.pageCount, 42);
+    expect(details.authorLine, 'Ada Lovelace, Grace Hopper');
+    expect(details.coverPath, isNotNull);
+    expect(details.coverPath, endsWith('.jpg'));
+    expect(await storage.resolve(details.coverPath!).exists(), isTrue);
+    expect(await database.select(database.authors).get(), hasLength(2));
+    expect(metadataExtractor.calls, 1);
+  });
+
+  test('reuses author rows across extracted imports', () async {
+    metadataExtractor.metadata = const ExtractedBookMetadata(
+      title: 'First',
+      authorNames: ['Ada Lovelace', 'Grace Hopper'],
+    );
+    picker.files = [
+      pickedFile(await _sourceFile(root, 'first.pdf', [1]), BookFormat.pdf),
+    ];
+    await service.pickAndImport();
+
+    metadataExtractor.metadata = const ExtractedBookMetadata(
+      title: 'Second',
+      authorNames: [' grace hopper ', 'Ada Lovelace'],
+    );
+    picker.files = [
+      pickedFile(await _sourceFile(root, 'second.pdf', [2]), BookFormat.pdf),
+    ];
+    final report = await service.pickAndImport();
+
+    final details = await repository.getBook(report.imported.single.id);
+    expect(details!.authorLine, 'Grace Hopper, Ada Lovelace');
+    expect(await database.select(database.authors).get(), hasLength(2));
+  });
+
+  test('a book without a cover still imports with an empty cover path', () async {
+    metadataExtractor.metadata = const ExtractedBookMetadata(
+      title: 'No cover',
+    );
+    final file = await _sourceFile(root, 'no-cover.pdf', [1, 2]);
+    picker.files = [pickedFile(file, BookFormat.pdf)];
+
+    final report = await service.pickAndImport();
+
+    final details = await repository.getBook(report.imported.single.id);
+    expect(details!.coverPath, isNull);
+  });
+
+  test('a duplicate import does not extract metadata twice', () async {
+    metadataExtractor.metadata = const ExtractedBookMetadata(title: 'Once');
+    final file = await _sourceFile(root, 'once.pdf', [4, 5, 6]);
+    picker.files = [pickedFile(file, BookFormat.pdf)];
+
+    await service.pickAndImport();
+    final duplicateReport = await service.pickAndImport();
+
+    expect(metadataExtractor.calls, 1);
+    expect(duplicateReport.duplicates, hasLength(1));
+  });
+
+  test('a metadata failure removes the promoted file', () async {
+    final file = await _sourceFile(root, 'unreadable.pdf', [7, 8, 9]);
+    picker.files = [pickedFile(file, BookFormat.pdf)];
+    final failing = BookImportService(
+      picker: picker,
+      storage: storage,
+      repository: repository,
+      metadataExtractor: (_) => FailingMetadataExtractor(),
+      clock: clock.call,
+    );
+    addTearDown(failing.dispose);
+
+    final report = await failing.pickAndImport();
+
+    expect(report.failures, hasLength(1));
+    expect(report.failures.single.message, contains('could not be parsed'));
+    expect(await database.select(database.books).get(), isEmpty);
+    expect(await _isEmpty(storage.booksDirectory), isTrue);
+    expect(await _isEmpty(storage.importsDirectory), isTrue);
+  });
+
+  test('a cover save failure keeps the book without a cover', () async {
+    metadataExtractor.metadata = ExtractedBookMetadata(
+      title: 'Coverless',
+      coverBytes: Uint8List.fromList([0xFF, 0xD8]),
+      coverMimeType: 'image/jpeg',
+    );
+    final file = await _sourceFile(root, 'coverless.pdf', [10]);
+    picker.files = [pickedFile(file, BookFormat.pdf)];
+    final failingStorage = FailingCoverStorage(root);
+    final failing = BookImportService(
+      picker: picker,
+      storage: failingStorage,
+      repository: repository,
+      metadataExtractor: (_) => metadataExtractor,
+      clock: clock.call,
+    );
+    addTearDown(failing.dispose);
+
+    final report = await failing.pickAndImport();
+
+    expect(report.imported, hasLength(1));
+    expect(report.failures, isEmpty);
+    final details = await repository.getBook(report.imported.single.id);
+    expect(details!.coverPath, isNull);
   });
 
   test('titles are derived from the file name', () {
@@ -290,5 +421,28 @@ class FailingBookRepository extends BookRepository {
     ReadingStatus status = ReadingStatus.toRead,
   }) async {
     throw StateError('database write failed');
+  }
+}
+
+class FailingMetadataExtractor implements BookMetadataExtractor {
+  @override
+  Future<ExtractedBookMetadata> extract({
+    required String filePath,
+    required BookFormat format,
+  }) async {
+    throw const BookMetadataException('The book could not be parsed.');
+  }
+}
+
+class FailingCoverStorage extends BookStorage {
+  FailingCoverStorage(super.root);
+
+  @override
+  Future<String> saveCover({
+    required String bookId,
+    required Uint8List bytes,
+    required String extension,
+  }) async {
+    throw const FileSystemException('cover write failed');
   }
 }
