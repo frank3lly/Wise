@@ -122,6 +122,31 @@ dart run build_runner build
 
 `build.yaml` configures Drift to store date-time values as ISO 8601 text.
 
+## Book files
+
+The application stores imported files under the application support directory:
+
+```text
+<application support>/
+  wise.sqlite          local library database
+  books/<hash>.<ext>   imported PDF and EPUB files
+  covers/<book id>.jpg cover images, when a book has one
+  imports/             temporary files used while importing
+```
+
+Only PDF and EPUB files are accepted; every other extension is rejected with a
+message. Importing copies the selected file into application storage while it
+computes the SHA-256 hash and byte count, so the book is never loaded into
+memory as a whole. The final book file is named after its lowercase hash. If a
+file with the same hash and format is already active in the library, the import
+is reported as a duplicate and the existing book is reused. A duplicate import
+leaves no second record and no leftover temporary file.
+
+Book files and covers stay on the device. The server, when it is added, receives
+metadata only. The database stores paths relative to the application support
+directory; use `BookStorage.resolve` to turn one into a `File`. Removing a book
+soft-deletes its row and deletes its local book file and cover.
+
 ## Layout
 
 ```text
