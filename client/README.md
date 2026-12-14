@@ -87,6 +87,41 @@ repository for reference; Flutter does not bundle them as application assets.
 IBM Plex Mono is the chrome typeface. Literata is reserved for book titles,
 cover typography and the reading surfaces added in later stages.
 
+## Local database
+
+The local library is stored in SQLite through Drift. The database file is
+`wise.sqlite` in the application support directory (`getApplicationSupportDirectory()`),
+never in Documents. Foreign keys are enabled when the database opens.
+
+Tables:
+
+- `books`: the library record, including title, subtitle, description, format,
+  file hash, size, page count, status, rating, timestamps, tombstone and the
+  relative book and cover paths.
+- `authors`: unique authors shared between books.
+- `book_authors`: ordered links between books and authors.
+
+Book and cover paths in the database are relative to the application support
+directory, so moving the application container does not break the library.
+Reading statuses are stored with their wire values (`to_read`, `reading`,
+`finished`, `paused`, `abandoned`). Date-time values are stored as ISO 8601
+text in UTC.
+
+The schema starts at version 1. A later stage that changes a table must bump
+`schemaVersion` and add a migration to the `MigrationStrategy` in
+`lib/core/database/app_database.dart`; installed databases are migrated in
+place, never recreated.
+
+Generated Drift code lives next to the schema and is committed. After changing
+a table or converter, regenerate it:
+
+```sh
+cd client
+dart run build_runner build
+```
+
+`build.yaml` configures Drift to store date-time values as ISO 8601 text.
+
 ## Layout
 
 ```text
@@ -100,7 +135,14 @@ client/
     design/
       tokens.dart           Colours, spacing, radii, borders and typography
       theme.dart            Dark chrome theme and light reading theme
+    core/
+      database/
+        app_database.dart   Drift schema, tables and migrations
+        app_database.g.dart Generated Drift code
+        database_providers.dart  Database provider
     features/
+      library/domain/       Library value types
+      library/data/         Repository and import pipeline
       library/presentation/library_screen.dart
       reading/presentation/reading_screen.dart
       stats/presentation/stats_screen.dart
@@ -110,7 +152,7 @@ client/
         section_scaffold.dart
         empty_state.dart
   assets/fonts/             Bundled IBM Plex Mono and Literata TTF files
-  test/                     Widget tests for navigation and responsive layout
+  test/                     Unit and widget tests, fixtures and helpers
   android/                  Android project
   windows/                  Windows project
 ```
