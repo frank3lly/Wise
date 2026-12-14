@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../design/tokens.dart';
 import '../../../shared/widgets/empty_state.dart';
@@ -132,7 +133,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               onImport: _startImport,
               onReset: _resetQuery,
               onRetry: _retry,
-              onOpen: (_) {},
+              onOpen: (book) => context.push('/library/${book.id}'),
             ),
           ),
         ],

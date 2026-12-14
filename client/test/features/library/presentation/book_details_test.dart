@@ -1,0 +1,400 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:wise/app/app.dart';
+import 'package:wise/app/router.dart';
+import 'package:wise/core/database/app_database.dart';
+import 'package:wise/features/library/data/book_file_picker.dart';
+import 'package:wise/features/library/data/book_repository.dart';
+import 'package:wise/features/library/data/book_storage.dart';
+import 'package:wise/features/library/data/library_management_service.dart';
+import 'package:wise/features/library/data/library_providers.dart';
+import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/library/domain/reading_status.dart';
+import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
+
+import '../../../helpers/test_database.dart';
+
+void main() {
+  late Directory root;
+  late BookStorage storage;
+  late AppDatabase database;
+  late TestClock clock;
+  late BookRepository repository;
+  late FakeBookFilePicker picker;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('wise_details_');
+    storage = BookStorage(root);
+    database = openTestDatabase();
+    clock = TestClock();
+    repository = BookRepository(database, clock: clock.call);
+    picker = FakeBookFilePicker();
+  });
+
+  tearDown(() async {
+    await database.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  Future<void> seedBook({
+    required String id,
+    required String title,
+    String? subtitle,
+    String? description,
+    List<String> authors = const [],
+    BookFormat format = BookFormat.pdf,
+    int fileSize = 2048,
+    int? pageCount,
+    ReadingStatus status = ReadingStatus.toRead,
+    int? rating,
+    String? coverPath,
+  }) async {
+    await repository.insertImportedBook(
+      id: id,
+      title: title,
+      subtitle: subtitle,
+      description: description,
+      authors: authors,
+      format: format,
+      fileHash: id.padRight(64, '0').substring(0, 64),
+      fileSize: fileSize,
+      pageCount: pageCount,
+      filePath: 'books/$id.${format.extension}',
+      coverPath: coverPath,
+      status: status,
+    );
+    if (rating != null) {
+      await repository.updateRating(id, rating);
+    }
+  }
+
+  String writeBookFile(String relativePath) {
+    final file = storage.resolve(relativePath);
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync([1, 2, 3]);
+    return relativePath;
+  }
+
+  String writeCover(String id) {
+    final file = storage.resolve('covers/$id.png');
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync([4, 5, 6]);
+    return 'covers/$id.png';
+  }
+
+  Widget app() {
+    return ProviderScope(
+      overrides: [
+        bookRepositoryProvider.overrideWithValue(repository),
+        bookStorageProvider.overrideWith((ref) => storage),
+        bookFilePickerProvider.overrideWithValue(picker),
+      ],
+      child: const WiseApp(),
+    );
+  }
+
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    Size size = const Size(360, 900),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openFirstBook(WidgetTester tester) async {
+    final card = find.byType(LibraryBookRow).first;
+    await tester.ensureVisible(card);
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openFirstGridBook(WidgetTester tester) async {
+    final card = find.byType(LibraryBookGridCard).first;
+    await tester.ensureVisible(card);
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('shows the stored metadata, status and rating', (tester) async {
+    final cover = writeCover('quiet');
+    writeBookFile('books/quiet.epub');
+    await seedBook(
+      id: 'quiet',
+      title: 'The Quiet Slope',
+      subtitle: 'A field note',
+      description: 'A short book about wise reading.',
+      authors: ['Ada Lovelace', 'Grace Hopper'],
+      format: BookFormat.epub,
+      fileSize: 2048,
+      pageCount: 42,
+      status: ReadingStatus.reading,
+      rating: 3,
+      coverPath: cover,
+    );
+
+    await pumpApp(tester);
+    await openFirstBook(tester);
+
+    expect(find.text('The Quiet Slope'), findsWidgets);
+    expect(find.text('A field note'), findsOneWidget);
+    expect(find.text('Ada Lovelace, Grace Hopper'), findsWidgets);
+    expect(find.text('EPUB'), findsOneWidget);
+    expect(find.text('2.0 KB'), findsOneWidget);
+    expect(find.text('42'), findsOneWidget);
+    expect(find.text('3 / 5'), findsWidgets);
+    expect(find.text('A short book about wise reading.'), findsOneWidget);
+    expect(find.textContaining('stay on this device'), findsOneWidget);
+    expect(find.byKey(const ValueKey('status-reading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rating-3')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hides a missing page count and description', (tester) async {
+    await seedBook(id: 'plain', title: 'Plain book');
+
+    await pumpApp(tester);
+    await openFirstBook(tester);
+
+    expect(find.text('PAGES'), findsNothing);
+    expect(find.text('ABOUT'), findsNothing);
+    expect(find.text('Unrated'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('status changes persist and update reading timestamps', (
+    tester,
+  ) async {
+    await seedBook(id: 'book', title: 'Status Book');
+    await pumpApp(tester);
+    await openFirstBook(tester);
+
+    var before = await repository.getBook('book');
+    clock.advance();
+    await tester.ensureVisible(find.byKey(const ValueKey('status-reading')));
+    await tester.tap(find.byKey(const ValueKey('status-reading')));
+    await tester.pumpAndSettle();
+
+    var book = await repository.getBook('book');
+    expect(book!.status, ReadingStatus.reading);
+    expect(book.startedAt, isNotNull);
+    expect(book.updatedAt.isAfter(before!.updatedAt), isTrue);
+
+    clock.advance();
+    await tester.ensureVisible(find.byKey(const ValueKey('status-finished')));
+    await tester.tap(find.byKey(const ValueKey('status-finished')));
+    await tester.pumpAndSettle();
+
+    book = await repository.getBook('book');
+    expect(book!.status, ReadingStatus.finished);
+    expect(book.finishedAt, isNotNull);
+    final startedAt = book.startedAt;
+
+    clock.advance();
+    await tester.ensureVisible(find.byKey(const ValueKey('status-paused')));
+    await tester.tap(find.byKey(const ValueKey('status-paused')));
+    await tester.pumpAndSettle();
+
+    book = await repository.getBook('book');
+    expect(book!.status, ReadingStatus.paused);
+    expect(book.finishedAt, isNull);
+    expect(book.startedAt, startedAt);
+  });
+
+  testWidgets('rating changes persist and selecting it again clears it', (
+    tester,
+  ) async {
+    await seedBook(id: 'book', title: 'Rating Book');
+    await pumpApp(tester);
+    await openFirstBook(tester);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('rating-4')));
+    await tester.tap(find.byKey(const ValueKey('rating-4')));
+    await tester.pumpAndSettle();
+    var book = await repository.getBook('book');
+    expect(book!.rating, 4);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('rating-4')));
+    await tester.tap(find.byKey(const ValueKey('rating-4')));
+    await tester.pumpAndSettle();
+    book = await repository.getBook('book');
+    expect(book!.rating, isNull);
+  });
+
+  testWidgets('removing a book hides it and deletes its local files', (
+    tester,
+  ) async {
+    final cover = writeCover('remove');
+    final bookFile = writeBookFile('books/remove.pdf');
+    await seedBook(
+      id: 'remove',
+      title: 'Remove Me',
+      coverPath: cover,
+    );
+
+    await pumpApp(tester);
+    await openFirstBook(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('remove-book')));
+    await tester.tap(find.byKey(const ValueKey('remove-book')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Remove this book?'), findsOneWidget);
+    await _confirmRemoval(tester);
+
+    expect(find.byType(LibraryBookRow), findsNothing);
+    expect(find.text('No books yet.'), findsOneWidget);
+
+    final rows = await database.select(database.books).get();
+    expect(rows, hasLength(1));
+    expect(rows.single.deletedAt, isNotNull);
+    expect(storage.resolve(bookFile).existsSync(), isFalse);
+    expect(storage.resolve(cover).existsSync(), isFalse);
+  });
+
+  testWidgets('a failed file deletion still hides the book', (tester) async {
+    final cover = writeCover('stuck');
+    final bookFile = writeBookFile('books/stuck.pdf');
+    await seedBook(
+      id: 'stuck',
+      title: 'Stuck File',
+      coverPath: cover,
+    );
+    final failingStorage = FailingDeleteStorage(root);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bookRepositoryProvider.overrideWithValue(repository),
+          bookStorageProvider.overrideWith((ref) => storage),
+          bookFilePickerProvider.overrideWithValue(picker),
+          libraryManagementServiceProvider.overrideWith(
+            (ref) async => LibraryManagementService(
+              repository: repository,
+              storage: failingStorage,
+            ),
+          ),
+        ],
+        child: const WiseApp(),
+      ),
+    );
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpAndSettle();
+
+    await openFirstBook(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('remove-book')));
+    await tester.tap(find.byKey(const ValueKey('remove-book')));
+    await tester.pumpAndSettle();
+    await _confirmRemoval(tester);
+
+    expect(find.byType(LibraryBookRow), findsNothing);
+    expect(find.text('No books yet.'), findsOneWidget);
+
+    final rows = await database.select(database.books).get();
+    expect(rows.single.deletedAt, isNotNull);
+    expect(storage.resolve(bookFile).existsSync(), isTrue);
+    expect(storage.resolve(cover).existsSync(), isFalse);
+  });
+
+  testWidgets('an unknown identifier shows the not-found state', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WiseApp)),
+    );
+    container.read(routerProvider).go('/library/not-there');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('details-not-found')), findsOneWidget);
+    expect(find.text('This book is not in the library.'), findsOneWidget);
+
+    await tester.tap(find.text('Back to the library'));
+    await tester.pumpAndSettle();
+    expect(find.text('No books yet.'), findsOneWidget);
+  });
+
+  testWidgets('returning from details preserves the shelf query', (
+    tester,
+  ) async {
+    await seedBook(id: 'dune', title: 'Dune', authors: ['Frank Herbert']);
+    await seedBook(id: 'omens', title: 'Good Omens', authors: ['Neil Gaiman']);
+    await pumpApp(tester);
+
+    await tester.enterText(find.byType(TextField), 'dune');
+    await tester.pumpAndSettle();
+    await openFirstBook(tester);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller?.text, 'dune');
+    expect(find.text('Dune'), findsWidgets);
+    expect(find.text('Good Omens'), findsNothing);
+  });
+
+  testWidgets('uses compact and wide layouts without overflow', (tester) async {
+    await seedBook(id: 'book', title: 'Layout Book', pageCount: 12);
+    await seedBook(id: 'other', title: 'Other Book');
+
+    await pumpApp(tester);
+    await openFirstBook(tester);
+    expect(find.byKey(const ValueKey('details-compact')), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-wide')), findsNothing);
+    expect(
+      tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar)).currentIndex,
+      0,
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1400, 900);
+    await tester.pumpAndSettle();
+
+    await openFirstGridBook(tester);
+    expect(find.byKey(const ValueKey('details-wide')), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-compact')), findsNothing);
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+      0,
+    );
+    expect(tester.takeException(), isNull);
+  });
+}
+
+Future<void> _confirmRemoval(WidgetTester tester) async {
+  await tester.tap(find.text('Remove'));
+  await tester.pump();
+  await tester.runAsync(() async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  });
+  await tester.pumpAndSettle();
+  await tester.pump(const Duration(seconds: 5));
+  await tester.pumpAndSettle();
+}
+
+class FakeBookFilePicker implements BookFilePicker {
+  @override
+  Future<List<PickedBookFile>> pickBooks() async => [];
+}
+
+class FailingDeleteStorage extends BookStorage {
+  FailingDeleteStorage(super.root);
+
+  @override
+  Future<void> deleteBookFile(String relativePath) async {
+    throw const FileSystemException('delete denied');
+  }
+}

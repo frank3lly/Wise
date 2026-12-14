@@ -181,8 +181,8 @@ class BookStorage {
   }
 
   Future<void> _deleteIfPresent(File file) async {
-    if (await file.exists()) {
-      await file.delete();
+    if (file.existsSync()) {
+      file.deleteSync();
     }
   }
 

@@ -205,6 +205,33 @@ The Library section is the real shelf:
 reference with a `CustomPainter` and places the title in Literata and the author
 in IBM Plex Mono. It is used whenever a cover file is missing or unreadable.
 
+## Book details
+
+Tapping a shelf card opens `/library/<book id>` inside the Library branch, so
+the Library navigation item stays selected and going back returns to the same
+search, sort and status filter. An unknown or removed identifier shows a
+not-found state with a back action instead of crashing.
+
+The details screen shows the cover, title, subtitle, authors in their stored
+order, format, file size, page count when the file provides one, import date,
+reading status, rating and description. On wide windows it uses two columns
+with the cover and controls on the left; on compact windows it is one scrolling
+column. Long descriptions scroll with the page.
+
+- Reading status can be changed between all five statuses. The first move to
+  Reading records `startedAt`; the first move to Finished records `finishedAt`;
+  leaving Finished clears it; `startedAt` is never cleared.
+- The five rating marks store 1 to 5. Selecting the current rating again clears
+  it to unrated.
+- Removing a book first writes the `deletedAt` tombstone, then deletes the local
+  book file and cover. The shelf and status counts stop showing the row
+  immediately, but the tombstone stays in SQLite. If a file cannot be deleted,
+  the book is still hidden and the failure is reported; the tombstone is not
+  undone. There is no undo.
+
+`LibraryManagementService` owns that write order so the screen never touches the
+file system directly.
+
 ## Layout
 
 ```text

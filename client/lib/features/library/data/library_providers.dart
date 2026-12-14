@@ -5,6 +5,8 @@ import 'book_file_picker.dart';
 import 'book_import_service.dart';
 import 'book_repository.dart';
 import 'book_storage.dart';
+import 'library_management_service.dart';
+import '../domain/book_details.dart';
 import '../domain/library_book.dart';
 import '../domain/library_query.dart';
 import '../domain/library_sort.dart';
@@ -113,5 +115,20 @@ class ImportReportNotifier extends Notifier<ImportReport?> {
   }
 }
 
-/// Whether a stored cover file still exists on this device.
+/// The full record for one active book.
+final bookDetailsProvider = FutureProvider.family<BookDetails?, String>((
+  ref,
+  bookId,
+) {
+  return ref.watch(bookRepositoryProvider).getBook(bookId);
+});
 
+/// Coordinates tombstone writes and local file removal.
+final libraryManagementServiceProvider =
+    FutureProvider<LibraryManagementService>((ref) async {
+      final storage = await ref.watch(bookStorageProvider.future);
+      return LibraryManagementService(
+        repository: ref.watch(bookRepositoryProvider),
+        storage: storage,
+      );
+    });
