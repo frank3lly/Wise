@@ -40,8 +40,19 @@ abstract final class AppBreakpoints {
 }
 
 abstract final class AppTypography {
-  static const String monoFamily = 'monospace';
-  static const List<String> monoFallback = <String>['Consolas', 'Courier New'];
+  static const String monoFamily = 'IBMPlexMono';
+  static const List<String> monoFallback = <String>[
+    'Consolas',
+    'Courier New',
+    'monospace',
+  ];
+
+  static const String readingFamily = 'Literata';
+  static const List<String> readingFallback = <String>[
+    'Georgia',
+    'Times New Roman',
+    'serif',
+  ];
 
   static const TextStyle display = TextStyle(
     fontFamily: monoFamily,
@@ -106,6 +117,14 @@ abstract final class AppTypography {
     fontSize: 9,
     height: 1.4,
     letterSpacing: 1.4,
+  );
+
+  static const TextStyle bookTitle = TextStyle(
+    fontFamily: readingFamily,
+    fontFamilyFallback: readingFallback,
+    fontSize: 19,
+    height: 1.3,
+    fontWeight: FontWeight.w400,
   );
 
   static TextTheme get textTheme => const TextTheme(

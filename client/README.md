@@ -1,10 +1,10 @@
 # Wise client
 
 The Wise client is a Flutter application for Android and Windows. It is
-the reading application: it will hold the local library, the PDF and EPUB
-readers, annotations and reading statistics. This version contains the
-application shell, navigation, design tokens, the monochrome theme and four
-placeholder sections.
+the reading application: it holds the local library, and later the PDF and
+EPUB readers, annotations and reading statistics. This version contains the
+application shell, navigation, design tokens, the monochrome theme and the
+typefaces from the design reference.
 
 ## Requirements
 
@@ -67,8 +67,25 @@ development host, so the Windows debug build is verified on a Windows machine.
   between sections does not reset their state.
 - The application uses the dark monochrome chrome. A light theme definition is
   ready for the reading surfaces added in later stages.
-- Stage 100 uses the platform monospace family for chrome. Custom font files are
-  bundled with the library work, not in this stage.
+- The chrome uses IBM Plex Mono and book titles use Literata.
+
+## Typefaces
+
+The design reference ships WOFF2 files for the web prototype. Flutter needs
+TrueType or OpenType files, so the application bundles the original TTF
+releases of the same families instead of converting the web files. Both
+families are licensed under the SIL Open Font License 1.1.
+
+| Family | Files | Licence |
+| --- | --- | --- |
+| IBM Plex Mono | `assets/fonts/IBMPlexMono-Regular.ttf`, `IBMPlexMono-Medium.ttf`, `IBMPlexMono-SemiBold.ttf` | `assets/fonts/licenses/OFL-IBM-Plex-Mono.txt` |
+| Literata | `assets/fonts/Literata-Regular.ttf`, `Literata-Italic.ttf` | `assets/fonts/licenses/OFL-Literata.txt` |
+
+The files come from the official repositories: `IBM/plex` for IBM Plex Mono
+and `googlefonts/literata` for Literata. The licence files are kept in the
+repository for reference; Flutter does not bundle them as application assets.
+IBM Plex Mono is the chrome typeface. Literata is reserved for book titles,
+cover typography and the reading surfaces added in later stages.
 
 ## Layout
 
@@ -92,6 +109,7 @@ client/
       widgets/
         section_scaffold.dart
         empty_state.dart
+  assets/fonts/             Bundled IBM Plex Mono and Literata TTF files
   test/                     Widget tests for navigation and responsive layout
   android/                  Android project
   windows/                  Windows project
