@@ -9,12 +9,22 @@ class SectionScaffold extends StatelessWidget {
     required this.title,
     required this.description,
     required this.child,
+    this.actions = const [],
+    this.scrollable = true,
   });
 
   final String index;
   final String title;
   final String description;
   final Widget child;
+
+  /// Optional controls shown beside the page title.
+  final List<Widget> actions;
+
+  /// Whether the content is wrapped in a scroll view.
+  ///
+  /// Screens with their own lazy scrolling pass false.
+  final bool scrollable;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +59,10 @@ class SectionScaffold extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (actions.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.space12),
+                  ...actions,
+                ],
               ],
             ),
             const SizedBox(height: AppSpacing.space12),
@@ -71,7 +85,9 @@ class SectionScaffold extends StatelessWidget {
                   ),
                 ),
                 child: SizedBox.expand(
-                  child: SingleChildScrollView(child: child),
+                  child: scrollable
+                      ? SingleChildScrollView(child: child)
+                      : child,
                 ),
               ),
             ),

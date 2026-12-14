@@ -1,0 +1,428 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:wise/core/database/app_database.dart';
+import 'package:wise/design/theme.dart';
+import 'package:wise/features/library/data/book_file_picker.dart';
+import 'package:wise/features/library/data/book_import_service.dart';
+import 'package:wise/features/library/data/book_repository.dart';
+import 'package:wise/features/library/data/book_storage.dart';
+import 'package:wise/features/library/data/library_providers.dart';
+import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/library/domain/library_book.dart';
+import 'package:wise/features/library/domain/reading_status.dart';
+import 'package:wise/features/library/presentation/library_screen.dart';
+import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
+
+import '../../../helpers/test_database.dart';
+
+void main() {
+  late Directory root;
+  late BookStorage storage;
+  late AppDatabase database;
+  late TestClock clock;
+  late BookRepository repository;
+  late FakeBookFilePicker picker;
+  late FakeUiBookImportService importService;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('wise_library_');
+    storage = BookStorage(root);
+    database = openTestDatabase();
+    clock = TestClock();
+    repository = BookRepository(database, clock: clock.call);
+    picker = FakeBookFilePicker();
+    importService = FakeUiBookImportService(
+      picker: picker,
+      storage: storage,
+      repository: repository,
+    );
+  });
+
+  tearDown(() async {
+    importService.dispose();
+    await database.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  Future<LibraryBook> addBook({
+    required String id,
+    required String title,
+    String? subtitle,
+    List<String> authors = const [],
+    ReadingStatus status = ReadingStatus.toRead,
+    BookFormat format = BookFormat.pdf,
+    String? coverPath,
+  }) async {
+    final hash = id.padRight(64, '0').substring(0, 64);
+    await repository.insertImportedBook(
+      id: id,
+      title: title,
+      subtitle: subtitle,
+      authors: authors,
+      format: format,
+      fileHash: hash,
+      fileSize: 100,
+      filePath: 'books/$id.${format.extension}',
+      status: status,
+      coverPath: coverPath,
+    );
+    clock.advance(const Duration(minutes: 1));
+    return (await repository.findActiveByFileIdentity(hash, format))!;
+  }
+
+  String addCover(String id) {
+    final image = img.Image(width: 4, height: 6);
+    final file = storage.resolve('covers/$id.png');
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync(img.encodePng(image));
+    return 'covers/$id.png';
+  }
+
+  Widget app() {
+    return ProviderScope(
+      overrides: [
+        bookRepositoryProvider.overrideWithValue(repository),
+        bookStorageProvider.overrideWith((ref) => storage),
+        bookImportServiceProvider.overrideWith((ref) async => importService),
+        bookFilePickerProvider.overrideWithValue(picker),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.dark,
+        home: const Scaffold(body: LibraryScreen()),
+      ),
+    );
+  }
+
+  Future<void> pumpScreen(
+    WidgetTester tester, {
+    Size size = const Size(360, 900),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> changeSize(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('shows the empty library and the import action', (tester) async {
+    await pumpScreen(tester);
+
+    expect(find.text('No books yet.'), findsOneWidget);
+    expect(find.text('Import'), findsOneWidget);
+    expect(find.text('Import a book'), findsOneWidget);
+    expect(find.byType(LibraryBookRow), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows books with authors, status and a cover', (tester) async {
+    final cover = addCover('dune');
+    await addBook(
+      id: 'dune',
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      coverPath: cover,
+    );
+    await addBook(
+      id: 'omens',
+      title: 'Good Omens',
+      authors: ['Neil Gaiman', 'Terry Pratchett'],
+      status: ReadingStatus.reading,
+      format: BookFormat.epub,
+    );
+
+    await pumpScreen(tester);
+
+    expect(find.text('Dune'), findsWidgets);
+    expect(find.text('Frank Herbert'), findsOneWidget);
+    expect(find.text('Good Omens'), findsWidgets);
+    expect(find.textContaining('PDF'), findsOneWidget);
+    expect(find.textContaining('EPUB'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.byType(LibraryBookRow), findsNWidgets(2));
+  });
+
+  testWidgets('search matches title, subtitle and author and can be cleared', (
+    tester,
+  ) async {
+    await addBook(
+      id: 'dune',
+      title: 'Dune',
+      subtitle: 'Book One',
+      authors: ['Frank Herbert'],
+    );
+    await addBook(
+      id: 'omens',
+      title: 'Good Omens',
+      authors: ['Neil Gaiman'],
+    );
+    await pumpScreen(tester);
+
+    await tester.enterText(find.byType(TextField), 'dune');
+    await tester.pumpAndSettle();
+    expect(find.text('Dune'), findsWidgets);
+    expect(find.text('Good Omens'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'book one');
+    await tester.pumpAndSettle();
+    expect(find.text('Dune'), findsWidgets);
+    expect(find.text('Good Omens'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'gaiman');
+    await tester.pumpAndSettle();
+    expect(find.text('Dune'), findsNothing);
+    expect(find.text('Good Omens'), findsWidgets);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dune'), findsWidgets);
+    expect(find.text('Good Omens'), findsWidgets);
+  });
+
+  testWidgets('sorts by recent, title and author', (tester) async {
+    await addBook(id: 'zebra', title: 'Zebra', authors: ['Zoe Author']);
+    await addBook(id: 'apple', title: 'apple', authors: ['Bob Author']);
+    await addBook(id: 'mango', title: 'Mango', authors: ['alice Author']);
+    await (database.update(database.books)
+          ..where((book) => book.id.equals('zebra')))
+        .write(BooksCompanion(lastOpenedAt: Value(clock.current)));
+
+    await pumpScreen(tester);
+
+    List<String> titles() => tester
+        .widgetList<LibraryBookRow>(find.byType(LibraryBookRow))
+        .map((row) => row.book.title)
+        .toList();
+
+    expect(titles(), ['Zebra', 'Mango', 'apple']);
+
+    await tester.tap(find.text('Title'));
+    await tester.pumpAndSettle();
+    expect(titles(), ['apple', 'Mango', 'Zebra']);
+
+    await tester.tap(find.text('Author'));
+    await tester.pumpAndSettle();
+    expect(titles(), ['Mango', 'apple', 'Zebra']);
+  });
+
+  testWidgets('filters by reading status and shows counts', (tester) async {
+    await addBook(
+      id: 'read',
+      title: 'Read',
+      status: ReadingStatus.reading,
+    );
+    await addBook(
+      id: 'done',
+      title: 'Done',
+      status: ReadingStatus.finished,
+    );
+    await addBook(
+      id: 'later',
+      title: 'Later',
+      status: ReadingStatus.toRead,
+    );
+
+    await pumpScreen(tester);
+
+    expect(find.text('All (3)'), findsOneWidget);
+    expect(find.text('To read (1)'), findsOneWidget);
+    expect(find.text('Reading (1)'), findsOneWidget);
+    expect(find.text('Finished (1)'), findsOneWidget);
+    expect(find.text('Paused (0)'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Reading (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reading (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Read'), findsWidgets);
+    expect(find.text('Done'), findsNothing);
+    expect(find.text('Later'), findsNothing);
+
+    await tester.ensureVisible(find.text('All (3)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All (3)'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibraryBookRow), findsWidgets);
+  });
+
+  testWidgets('shows no results and resets the query', (tester) async {
+    await addBook(id: 'one', title: 'One', authors: ['Ada Lovelace']);
+    await pumpScreen(tester);
+
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing matches.'), findsOneWidget);
+
+    await tester.tap(find.text('Reset search and filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('One'), findsWidgets);
+    expect(find.text('Nothing matches.'), findsNothing);
+  });
+
+  testWidgets('uses rows and grids at compact, medium and wide widths', (
+    tester,
+  ) async {
+    for (var index = 0; index < 8; index++) {
+      await addBook(
+        id: 'book-$index',
+        title: 'Book $index',
+        authors: ['Author $index'],
+      );
+    }
+
+    await pumpScreen(tester, size: const Size(360, 900));
+    expect(find.byType(LibraryBookRow), findsWidgets);
+    expect(find.byType(LibraryBookGridCard), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await changeSize(tester, const Size(800, 900));
+    expect(find.byType(LibraryBookRow), findsNothing);
+    expect(find.byType(LibraryBookGridCard), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await changeSize(tester, const Size(1400, 900));
+    expect(find.byType(LibraryBookGridCard), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('imports a book and updates the shelf', (tester) async {
+    await pumpScreen(tester);
+    final source = _sourceFile(root, 'Imported_Book.pdf', [1, 2, 3]);
+    picker.files = [_pickedFile(source)];
+
+    await tester.tap(find.text('Import'));
+    await _settleImport(tester);
+
+    expect(find.text('Imported Book'), findsWidgets);
+    expect(find.textContaining('1 imported'), findsOneWidget);
+    expect(find.textContaining('0 failed'), findsOneWidget);
+    expect(find.byType(LibraryBookRow), findsOneWidget);
+  });
+
+  testWidgets('a duplicate import shows the existing book only once', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    final source = _sourceFile(root, 'Repeated.pdf', [4, 5, 6]);
+    picker.files = [_pickedFile(source)];
+
+    await tester.tap(find.text('Import'));
+    await _settleImport(tester);
+    await tester.tap(find.text('Import'));
+    await _settleImport(tester);
+
+    expect(find.byType(LibraryBookRow), findsOneWidget);
+    expect(find.textContaining('1 duplicate'), findsOneWidget);
+    expect(find.textContaining('Already in the library: Repeated'), findsOneWidget);
+  });
+
+  testWidgets('a failed import keeps the shelf usable', (tester) async {
+    await addBook(id: 'one', title: 'One');
+    await pumpScreen(tester);
+    final source = _sourceFile(root, 'Unsupported.mp3', [7, 8]);
+    picker.files = [
+      PickedBookFile(
+        displayName: 'Unsupported.mp3',
+        format: BookFormat.pdf,
+        openRead: source.openRead,
+      ),
+    ];
+
+    await tester.tap(find.text('Import'));
+    await _settleImport(tester);
+
+    expect(find.textContaining('1 failed'), findsOneWidget);
+    expect(find.textContaining('Only PDF and EPUB'), findsOneWidget);
+    expect(find.text('One'), findsWidgets);
+    expect(find.byType(LibraryBookRow), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class FakeBookFilePicker implements BookFilePicker {
+  List<PickedBookFile> files = [];
+
+  @override
+  Future<List<PickedBookFile>> pickBooks() async => files;
+}
+
+PickedBookFile _pickedFile(File file) {
+  return PickedBookFile(
+    displayName: p.basename(file.path),
+    format: BookFormat.pdf,
+    openRead: file.openRead,
+  );
+}
+
+File _sourceFile(Directory root, String name, List<int> bytes) {
+  final directory = Directory(p.join(root.path, 'source'))..createSync(recursive: true);
+  final file = File(p.join(directory.path, name));
+  file.writeAsBytesSync(bytes);
+  return file;
+}
+
+Future<void> _settleImport(WidgetTester tester) => tester.pumpAndSettle();
+
+
+/// Exercises the screen's import flow without touching the file system.
+class FakeUiBookImportService extends BookImportService {
+  FakeUiBookImportService({
+    required super.picker,
+    required super.storage,
+    required super.repository,
+  });
+
+  int calls = 0;
+
+  @override
+  Future<ImportReport> pickAndImport() async {
+    final files = await picker.pickBooks();
+    if (files.isEmpty) return ImportReport.empty;
+    calls++;
+
+    final file = files.first;
+    final format = BookFormat.fromFileName(file.displayName);
+    if (format == null || format != file.format) {
+      return ImportReport(
+        failures: [
+          ImportFailure(
+            file.displayName,
+            'Only PDF and EPUB files can be imported.',
+          ),
+        ],
+      );
+    }
+
+    final hash = file.displayName
+        .toLowerCase()
+        .padRight(64, 'a')
+        .substring(0, 64);
+    final existing = await repository.findActiveByFileIdentity(hash, format);
+    if (existing != null) return ImportReport(duplicates: [existing]);
+
+    final id = 'imported-$calls-${file.displayName.hashCode}';
+    await repository.insertImportedBook(
+      id: id,
+      title: titleFromFileName(file.displayName),
+      format: format,
+      fileHash: hash,
+      fileSize: 3,
+      filePath: 'books/$id.${format.extension}',
+    );
+    final book = await repository.findActiveByFileIdentity(hash, format);
+    return ImportReport(imported: [book!]);
+  }
+}

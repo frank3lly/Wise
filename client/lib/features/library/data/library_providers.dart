@@ -5,6 +5,11 @@ import 'book_file_picker.dart';
 import 'book_import_service.dart';
 import 'book_repository.dart';
 import 'book_storage.dart';
+import '../domain/library_book.dart';
+import '../domain/library_query.dart';
+import '../domain/library_sort.dart';
+import '../domain/reading_status.dart';
+import '../domain/reading_status_filter.dart';
 
 /// The native file picker. Tests override this provider with a fake.
 final bookFilePickerProvider = Provider<BookFilePicker>((ref) {
@@ -37,3 +42,76 @@ final importProgressProvider = StreamProvider<ImportProgress>((ref) {
   if (service == null) return Stream.value(const ImportProgress.idle());
   return service.progressStream;
 });
+
+/// The query state of the library shelf.
+final libraryQueryProvider =
+    NotifierProvider<LibraryQueryNotifier, LibraryQuery>(
+      LibraryQueryNotifier.new,
+    );
+
+class LibraryQueryNotifier extends Notifier<LibraryQuery> {
+  @override
+  LibraryQuery build() => const LibraryQuery();
+
+  void setSearch(String search) {
+    state = state.copyWith(search: search);
+  }
+
+  void setSort(LibrarySort sort) {
+    state = state.copyWith(sort: sort);
+  }
+
+  void setFilter(ReadingStatusFilter filter) {
+    state = state.copyWith(filter: filter);
+  }
+
+  void reset() {
+    state = const LibraryQuery();
+  }
+}
+
+/// The filtered and sorted shelf.
+final libraryBooksProvider = StreamProvider<List<LibraryBook>>((ref) {
+  final query = ref.watch(libraryQueryProvider);
+  return ref
+      .watch(bookRepositoryProvider)
+      .watchLibrary(
+        search: query.search,
+        sort: query.sort,
+        filter: query.filter,
+      );
+});
+
+/// How many active books carry each reading status.
+final statusCountsProvider = StreamProvider<Map<ReadingStatus, int>>((ref) {
+  return ref.watch(bookRepositoryProvider).watchStatusCounts();
+});
+
+/// The number of active books in the library, or null while loading.
+final activeBookCountProvider = Provider<int?>((ref) {
+  final counts = ref.watch(statusCountsProvider).asData?.value;
+  if (counts == null) return null;
+  return counts.values.fold<int>(0, (total, count) => total + count);
+});
+
+/// The summary of the last completed import, until it is dismissed.
+final importReportProvider =
+    NotifierProvider<ImportReportNotifier, ImportReport?>(
+      ImportReportNotifier.new,
+    );
+
+class ImportReportNotifier extends Notifier<ImportReport?> {
+  @override
+  ImportReport? build() => null;
+
+  void setReport(ImportReport report) {
+    state = report;
+  }
+
+  void clear() {
+    state = null;
+  }
+}
+
+/// Whether a stored cover file still exists on this device.
+

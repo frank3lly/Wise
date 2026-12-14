@@ -179,6 +179,32 @@ The cover is stored as `covers/<book id>.jpg` or `covers/<book id>.png`. Cover
 bytes are never stored in SQLite. The first page is the PDF cover; an EPUB cover
 comes from its manifest. Books without a cover keep an empty `coverPath`.
 
+## Library screen
+
+The Library section is the real shelf:
+
+- Import is available from the page header and from the empty state.
+- Search matches titles, subtitles and author names, case-insensitively. The
+  search field stays focused while results update, and clearing it restores the
+  shelf.
+- Sort offers Recent, Title and Author. Recent uses the last opened date when
+  present and falls back to the import date. Title and author sorts ignore case.
+- Status chips cover All, To read, Reading, Finished, Paused and Abandoned and
+  show live counts. Deleted books are excluded.
+- Below 720 logical pixels the shelf is a one-column list with 64 by 96 cover
+  thumbnails. From 720 to 1099 it is a four-column grid; at 1100 and wider it is
+  a six-column grid. The grids scroll lazily and cover cards keep a 2:3 cover.
+- The empty, no-results, loading and database-error states each have a clear
+  message and action.
+- While an import runs, the screen shows the current file and remaining count
+  and disables the import button. When it finishes, a summary shows imported,
+  duplicate and failed counts; duplicates name the existing book and failures
+  name the file and the reason. A cancelled picker shows nothing.
+
+`FallbackBookCover` draws the moon, slope, stone and reader from the design
+reference with a `CustomPainter` and places the title in Literata and the author
+in IBM Plex Mono. It is used whenever a cover file is missing or unreadable.
+
 ## Layout
 
 ```text

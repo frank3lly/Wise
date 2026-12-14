@@ -1,26 +1,575 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../design/tokens.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_scaffold.dart';
+import '../data/book_import_service.dart';
+import '../data/library_providers.dart';
+import '../domain/library_book.dart';
+import '../domain/reading_status.dart';
+import 'widgets/library_book_card.dart';
+import 'widgets/library_toolbar.dart';
 
-class LibraryScreen extends StatelessWidget {
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
 
   @override
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  late final TextEditingController _searchController;
+  bool _importRunning = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController(
+      text: ref.read(libraryQueryProvider).search,
+    );
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _startImport() async {
+    if (_importRunning) return;
+    _importRunning = true;
+    final reports = ref.read(importReportProvider.notifier);
+    reports.clear();
+    try {
+      final service = ref.read(bookImportServiceProvider).asData?.value;
+      if (service == null) return;
+      final report = await service.pickAndImport();
+      if (report.isEmpty) return;
+      reports.setReport(report);
+    } catch (_) {
+      reports.setReport(
+        const ImportReport(
+          failures: [
+            ImportFailure('Import', 'The import could not be completed.'),
+          ],
+        ),
+      );
+    } finally {
+      _importRunning = false;
+    }
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    ref.read(libraryQueryProvider.notifier).setSearch('');
+  }
+
+  void _resetQuery() {
+    _searchController.clear();
+    ref.read(libraryQueryProvider.notifier).reset();
+  }
+
+  void _retry() {
+    ref.invalidate(libraryBooksProvider);
+    ref.invalidate(statusCountsProvider);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return const SectionScaffold(
+    final query = ref.watch(libraryQueryProvider);
+    final books = ref.watch(libraryBooksProvider);
+    final counts = ref.watch(statusCountsProvider);
+    final bookCount = ref.watch(activeBookCountProvider);
+    final serviceReady = ref.watch(bookImportServiceProvider).asData != null;
+    final progress =
+        ref.watch(importProgressProvider).asData?.value ??
+        const ImportProgress.idle();
+    final report = ref.watch(importReportProvider);
+
+    return SectionScaffold(
       index: '01',
       title: 'Library',
-      description:
-          'Every book you import stays on this device, with its cover, '
-          'metadata and reading status.',
-      child: EmptyState(
-        eyebrow: 'SHELF / EMPTY',
-        title: 'No books yet.',
-        message:
-            'Imported PDF and EPUB files will appear here. Each one keeps its '
-            'file, its metadata and the position where you stopped reading.',
-        footnote: 'Import arrives with the local library.',
+      description: _description(bookCount),
+      scrollable: false,
+      actions: [
+        _ImportButton(
+          busy: progress.isBusy,
+          enabled: serviceReady,
+          onPressed: _startImport,
+        ),
+      ],
+      child: Column(
+        children: [
+          LibraryToolbar(
+            searchController: _searchController,
+            query: query,
+            statusCounts: counts.asData?.value,
+            onSearchChanged: (value) {
+              ref.read(libraryQueryProvider.notifier).setSearch(value);
+            },
+            onClearSearch: _clearSearch,
+            onSortChanged: (sort) {
+              ref.read(libraryQueryProvider.notifier).setSort(sort);
+            },
+            onFilterChanged: (filter) {
+              ref.read(libraryQueryProvider.notifier).setFilter(filter);
+            },
+          ),
+          Divider(height: 1, color: Theme.of(context).colorScheme.outline),
+          if (progress.isBusy || report != null)
+            _ImportStatusPanel(
+              progress: progress.isBusy ? progress : null,
+              report: report,
+              onDismiss: () {
+                ref.read(importReportProvider.notifier).clear();
+              },
+            ),
+          Expanded(
+            child: _Shelf(
+              books: books,
+              counts: counts,
+              onImport: _startImport,
+              onReset: _resetQuery,
+              onRetry: _retry,
+              onOpen: (_) {},
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _description(int? count) {
+    if (count == null) {
+      return 'Every book you import stays on this device, with its cover, '
+          'metadata and reading status.';
+    }
+    final books = count == 1 ? '1 book' : '$count books';
+    return '$books on this device. Book files, covers, metadata and reading '
+        'status stay local.';
+  }
+}
+
+class _ImportButton extends StatelessWidget {
+  const _ImportButton({
+    required this.busy,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final bool busy;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return OutlinedButton.icon(
+      onPressed: enabled && !busy ? onPressed : null,
+      icon: busy
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 1.5),
+            )
+          : const Icon(Icons.add, size: 16),
+      label: Text(busy ? 'Importing' : 'Import'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: theme.colorScheme.onSurface,
+        disabledForegroundColor: theme.colorScheme.onSurfaceVariant,
+        side: BorderSide(
+          color: theme.colorScheme.outline,
+          width: AppBorders.width,
+        ),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+        ),
+        minimumSize: const Size(48, 40),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.space12,
+        ),
+        textStyle: AppTypography.small,
+      ),
+    );
+  }
+}
+
+class _ImportStatusPanel extends StatelessWidget {
+  const _ImportStatusPanel({
+    required this.progress,
+    required this.report,
+    required this.onDismiss,
+  });
+
+  final ImportProgress? progress;
+  final ImportReport? report;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final current = progress;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.space16,
+        AppSpacing.space12,
+        AppSpacing.space16,
+        0,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: theme.colorScheme.outline,
+            width: AppBorders.width,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.space12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      current == null
+                          ? 'IMPORT / RESULT'
+                          : 'IMPORT / ${_stageLabel(current.stage)}',
+                      style: AppTypography.meta.copyWith(color: muted),
+                    ),
+                  ),
+                  if (report != null)
+                    IconButton(
+                      tooltip: 'Dismiss import summary',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.close, size: 16, color: foreground),
+                      onPressed: onDismiss,
+                    ),
+                ],
+              ),
+              if (current != null) ...[
+                const SizedBox(height: AppSpacing.space4),
+                Text(
+                  current.currentFile ?? 'Waiting for the file picker.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.body.copyWith(color: foreground),
+                ),
+                const SizedBox(height: AppSpacing.space4),
+                Text(
+                  current.remaining == 1
+                      ? '1 file remaining'
+                      : '${current.remaining} files remaining',
+                  style: AppTypography.small.copyWith(color: muted),
+                ),
+              ],
+              if (report != null) _ReportDetails(report: report!),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _stageLabel(ImportStage stage) {
+    return switch (stage) {
+      ImportStage.picking => 'PICKING FILES',
+      ImportStage.copying => 'COPYING',
+      ImportStage.saving => 'SAVING',
+      ImportStage.idle => 'IDLE',
+    };
+  }
+}
+
+class _ReportDetails extends StatelessWidget {
+  const _ReportDetails({required this.report});
+
+  final ImportReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final failures = report.failures;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 140),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: AppSpacing.space4),
+            Text(
+              '${report.imported.length} imported  /  '
+              '${report.duplicates.length} duplicate  /  '
+              '${report.failures.length} failed',
+              style: AppTypography.body.copyWith(
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+            if (report.duplicates.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.space8),
+              Text(
+                'Already in the library: '
+                '${report.duplicates.map((book) => book.title).join(', ')}',
+                style: AppTypography.small.copyWith(color: muted),
+              ),
+            ],
+            if (failures.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.space8),
+              for (final failure in failures)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.space4),
+                  child: Text(
+                    '${failure.displayName}: ${failure.message}',
+                    style: AppTypography.small.copyWith(color: muted),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Shelf extends StatelessWidget {
+  const _Shelf({
+    required this.books,
+    required this.counts,
+    required this.onImport,
+    required this.onReset,
+    required this.onRetry,
+    required this.onOpen,
+  });
+
+  final AsyncValue<List<LibraryBook>> books;
+  final AsyncValue<Map<ReadingStatus, int>> counts;
+  final VoidCallback onImport;
+  final VoidCallback onReset;
+  final VoidCallback onRetry;
+  final ValueChanged<LibraryBook> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return books.when(
+      skipLoadingOnReload: true,
+      data: (items) {
+        if (items.isEmpty) {
+          final total = counts.asData?.value.values.fold<int>(
+            0,
+            (sum, count) => sum + count,
+          );
+          if (counts.isLoading && total == null) {
+            return const _LoadingShelf();
+          }
+          if ((total ?? 0) == 0) {
+            return _EmptyShelf(onImport: onImport);
+          }
+          return _NoResultsShelf(onReset: onReset);
+        }
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = _columnsFor(MediaQuery.sizeOf(context).width);
+            if (columns == 1) {
+              return ListView.separated(
+                padding: const EdgeInsets.symmetric(
+                  vertical: AppSpacing.space8,
+                ),
+                itemCount: items.length,
+                separatorBuilder: (context, index) => Divider(
+                  height: AppBorders.width,
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+                itemBuilder: (context, index) {
+                  return LibraryBookRow(
+                    book: items[index],
+                    onTap: () => onOpen(items[index]),
+                  );
+                },
+              );
+            }
+
+            const spacing = AppSpacing.space16;
+            final available =
+                constraints.maxWidth - AppSpacing.space32;
+            final cellWidth =
+                (available - spacing * (columns - 1)) / columns;
+            return GridView.builder(
+              padding: const EdgeInsets.all(AppSpacing.space16),
+              itemCount: items.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: spacing,
+                crossAxisSpacing: spacing,
+                mainAxisExtent: cellWidth * 1.5 + 96,
+              ),
+              itemBuilder: (context, index) {
+                return LibraryBookGridCard(
+                  book: items[index],
+                  onTap: () => onOpen(items[index]),
+                );
+              },
+            );
+          },
+        );
+      },
+      loading: () => const _LoadingShelf(),
+      error: (error, stackTrace) => _ErrorShelf(onRetry: onRetry),
+    );
+  }
+
+  int _columnsFor(double width) {
+    if (width >= AppBreakpoints.wide) return 6;
+    if (width >= AppBreakpoints.medium) return 4;
+    return 1;
+  }
+}
+
+class _EmptyShelf extends StatelessWidget {
+  const _EmptyShelf({required this.onImport});
+
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const EmptyState(
+            eyebrow: 'SHELF / EMPTY',
+            title: 'No books yet.',
+            message:
+                'Import a PDF or EPUB to start the library. Each book keeps '
+                'its file, cover, metadata and reading status on this device.',
+            footnote:
+                'Use Import to add one or more books. '
+                'Only PDF and EPUB files are supported.',
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.space24,
+              0,
+              AppSpacing.space24,
+              AppSpacing.space24,
+            ),
+            child: OutlinedButton.icon(
+              onPressed: onImport,
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Import a book'),
+              style: OutlinedButton.styleFrom(
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(AppRadii.none),
+                  ),
+                ),
+                minimumSize: const Size(48, 44),
+                textStyle: AppTypography.small,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoResultsShelf extends StatelessWidget {
+  const _NoResultsShelf({required this.onReset});
+
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const EmptyState(
+            eyebrow: 'SHELF / NO MATCHES',
+            title: 'Nothing matches.',
+            message:
+                'No book matches this search and status filter. Try a '
+                'different word or show every reading status.',
+            footnote:
+                'Search matches titles, subtitles and author names. '
+                'Counts only include books still in the library.',
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.space24,
+              0,
+              AppSpacing.space24,
+              AppSpacing.space24,
+            ),
+            child: TextButton(
+              onPressed: onReset,
+              child: const Text('Reset search and filters'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LoadingShelf extends StatelessWidget {
+  const _LoadingShelf();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(strokeWidth: 1.5),
+      ),
+    );
+  }
+}
+
+class _ErrorShelf extends StatelessWidget {
+  const _ErrorShelf({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.space24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'The library could not be read.',
+              style: AppTypography.h2.copyWith(
+                color: theme.colorScheme.onSurface,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.space8),
+            Text(
+              'The local database did not answer. Try again.',
+              style: AppTypography.small.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.space16),
+            OutlinedButton(
+              onPressed: onRetry,
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
       ),
     );
   }
