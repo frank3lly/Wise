@@ -4,7 +4,7 @@ Wise is a personal reading hub. It keeps a library of PDF and EPUB books, rememb
 
 ## Current state
 
-The foundation is in place. The repository has the design reference and artwork, the shared domain model and version 1 API contract, a Fastify server skeleton with health and keepalive routes, and a Flutter application shell with the monochrome design foundation. Later stages add the local library, the readers, statistics, persistence and sync.
+The foundation and the local library are in place. The repository has the design reference and artwork, the shared domain model and version 1 API contract, a Fastify server skeleton with health and keepalive routes, and a Flutter application with the monochrome design foundation. The Flutter app imports PDF and EPUB files, keeps them on the device, stores metadata, covers and reading status, and provides search, sort, filters, book details, ratings and removal. Later stages add the readers, statistics, server persistence and sync.
 
 - `client/`: Flutter application for Android and Windows.
 - `server/`: Node.js, Fastify and Postgres sync server.

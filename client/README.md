@@ -232,6 +232,35 @@ column. Long descriptions scroll with the page.
 `LibraryManagementService` owns that write order so the screen never touches the
 file system directly.
 
+## Known limits
+
+- EPUB page counts and word counts are empty because EPUB is reflowable.
+- PDF metadata depends on the file's information dictionary. A missing title
+  falls back to the file name; a missing author leaves the author list empty.
+- Encrypted or password-protected PDFs are reported as failed imports. DRM or
+  encrypted EPUBs are reported the same way.
+- Windows builds require a Windows host with Visual Studio. pdfrx also requires
+  Windows Developer Mode for its native build.
+- The Linux host needs Clang to build the pdfrx PDFium assets.
+- The readers and reading progress are not part of this version yet.
+
+## Tests and generated code
+
+```sh
+cd client
+flutter pub get
+dart run build_runner build
+flutter analyze
+flutter test
+flutter build apk --debug
+```
+
+Tests use an in-memory Drift database, a temporary storage root and fake
+pickers, so they never open the native file picker. The PDF fixture and the EPUB
+fixtures in `test/fixtures/` are generated for the project; their README records
+what each one contains. A host test renders the first page of the sample PDF
+with the real pdfrx renderer.
+
 ## Layout
 
 ```text
