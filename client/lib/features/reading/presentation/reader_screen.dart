@@ -16,6 +16,7 @@ import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
 import '../domain/reader_selection.dart';
 import 'reader_providers.dart';
+import 'widgets/reader_bookmarks_panel.dart';
 import 'widgets/reader_contents_panel.dart';
 import 'widgets/reader_panel.dart';
 import 'widgets/reader_search_panel.dart';
@@ -23,6 +24,11 @@ import 'widgets/reader_search_panel.dart';
 const List<ReaderPanelTabInfo> _readerPanelTabs = [
   ReaderPanelTabInfo(id: 'contents', label: 'Contents', icon: Icons.toc),
   ReaderPanelTabInfo(id: 'search', label: 'Search', icon: Icons.search),
+  ReaderPanelTabInfo(
+    id: 'bookmarks',
+    label: 'Bookmarks',
+    icon: Icons.bookmark_border,
+  ),
 ];
 
 /// Full-screen reader route for `/reader/:bookId`.
@@ -266,8 +272,11 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
               initialTabId: tabId,
               onTabChanged: (id) => _openPanelTabId = id,
               onClose: () => Navigator.of(sheetContext).pop(),
-              builder: (context, activeTabId) =>
-                  _buildPanelContent(activeTabId),
+              builder: (context, activeTabId) => _buildPanelContent(
+                activeTabId,
+                compact: true,
+                onClosePanel: () => Navigator.of(sheetContext).pop(),
+              ),
             ),
           ),
         );
@@ -275,15 +284,25 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
     );
   }
 
-  Widget _buildPanelContent(String tabId) {
+  Widget _buildPanelContent(
+    String tabId, {
+    required bool compact,
+    VoidCallback? onClosePanel,
+  }) {
     return switch (tabId) {
       'contents' => ReaderContentsPanel(controller: _controller),
       'search' => ReaderSearchPanel(controller: _controller),
+      'bookmarks' => ReaderBookmarksPanel(
+        bookId: widget.book.id,
+        controller: _controller,
+        compact: compact,
+        onClosePanel: onClosePanel,
+      ),
       _ => const SizedBox.shrink(),
     };
   }
 
-  List<Widget> _panelActions(bool wide) {
+  List<Widget> _panelActions(bool wide, {required int bookmarkCount}) {
     return [
       for (final tab in _readerPanelTabs)
         _ReaderTopBarAction(
@@ -292,6 +311,7 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
           label: tab.label,
           showLabel: wide,
           active: wide && _panelOpen && _openPanelTabId == tab.id,
+          badgeCount: tab.id == 'bookmarks' ? bookmarkCount : null,
           onPressed: () => _togglePanel(tab.id),
         ),
     ];
@@ -313,6 +333,13 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
 
   @override
   Widget build(BuildContext context) {
+    final bookmarkCount =
+        ref
+            .watch(readerBookmarksProvider(widget.book.id))
+            .asData
+            ?.value
+            .length ??
+        0;
     if (!_progressLoaded) {
       return Column(
         children: [
@@ -380,7 +407,7 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
         _ReaderTopBar(
           title: widget.book.title,
           onBack: () => unawaited(_goBack()),
-          actions: _panelActions(wide),
+          actions: _panelActions(wide, bookmarkCount: bookmarkCount),
         ),
         Expanded(
           child: wide && _panelOpen
@@ -411,7 +438,8 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
                             _openPanelTabId = null;
                           });
                         },
-                        builder: (context, tabId) => _buildPanelContent(tabId),
+                        builder: (context, tabId) =>
+                            _buildPanelContent(tabId, compact: false),
                       ),
                     ),
                   ],
@@ -437,6 +465,7 @@ class _ReaderTopBarAction extends StatelessWidget {
     required this.label,
     required this.showLabel,
     required this.active,
+    this.badgeCount,
     required this.onPressed,
   });
 
@@ -445,6 +474,7 @@ class _ReaderTopBarAction extends StatelessWidget {
   final String label;
   final bool showLabel;
   final bool active;
+  final int? badgeCount;
   final VoidCallback onPressed;
 
   @override
@@ -452,6 +482,7 @@ class _ReaderTopBarAction extends StatelessWidget {
     final theme = Theme.of(context);
     final foreground = theme.colorScheme.onSurface;
     final outline = theme.colorScheme.outline;
+    final count = badgeCount;
     if (showLabel) {
       return TextButton.icon(
         key: buttonKey,
@@ -473,16 +504,50 @@ class _ReaderTopBarAction extends StatelessWidget {
           textStyle: AppTypography.small,
         ),
         icon: Icon(icon, size: 18),
-        label: Text(label),
+        label: Text(count == null ? label : '$label $count'),
       );
     }
+    Widget iconWidget = Icon(icon, size: 20);
+    if (count != null && count > 0) {
+      iconWidget = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          iconWidget,
+          Positioned(
+            right: -8,
+            top: -7,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: foreground,
+                border: Border.all(
+                  color: theme.scaffoldBackgroundColor,
+                  width: AppBorders.width,
+                ),
+              ),
+              child: Text(
+                '$count',
+                style: AppTypography.micro.copyWith(
+                  color: theme.scaffoldBackgroundColor,
+                  fontSize: 8,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    final semanticsLabel = count == null ? label : '$label $count';
     return Semantics(
-      label: label,
+      label: semanticsLabel,
       button: true,
       selected: active,
       child: IconButton(
         key: buttonKey,
-        tooltip: label,
+        tooltip: count == null ? label : '$label ($count)',
         onPressed: onPressed,
         style: IconButton.styleFrom(
           side: BorderSide(
@@ -493,7 +558,7 @@ class _ReaderTopBarAction extends StatelessWidget {
             borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
           ),
         ),
-        icon: Icon(icon, size: 20),
+        icon: iconWidget,
       ),
     );
   }

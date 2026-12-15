@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,9 +12,12 @@ import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
+import 'package:wise/features/reading/domain/bookmark.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
+import 'package:wise/features/reading/domain/reading_locator.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
+import 'package:wise/features/reading/presentation/widgets/reader_bookmarks_panel.dart';
 
 import '../../../helpers/fake_reader.dart';
 import '../../../helpers/test_database.dart';
@@ -422,4 +426,298 @@ void main() {
     expect(fake.createdSearchSessions, hasLength(1));
     expect(find.byKey(const ValueKey('search-field')), findsOneWidget);
   });
+
+  PdfLocator bookmarkLocator(int page) {
+    return PdfLocator(page: page, offsetX: 0.1, offsetY: 0.2, zoom: 1);
+  }
+
+  testWidgets(
+    'bookmarks panel adds at the current position and updates count',
+    (tester) async {
+      await seedBook();
+      await pumpReader(tester);
+      fake.emitPosition(bookmarkLocator(3));
+      await tester.pump();
+
+      await openPanel(tester, 'bookmarks');
+      expect(find.byKey(const ValueKey('bookmarks-empty')), findsOneWidget);
+      expect(find.text('Bookmarks 0'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('bookmark-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bookmarks-empty')), findsNothing);
+      expect(find.text('Page 3'), findsWidgets);
+      expect(find.text('Bookmarks 1'), findsOneWidget);
+
+      final row = await database.select(database.bookmarkEntries).getSingle();
+      expect(ReadingLocator.decode(row.locator), bookmarkLocator(3));
+      expect(row.label, isNull);
+    },
+  );
+
+  testWidgets('bookmark labels can be edited and cleared', (tester) async {
+    await seedBook();
+    final created = await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: bookmarkLocator(4),
+      label: 'Start',
+    );
+    await pumpReader(tester);
+    await openPanel(tester, 'bookmarks');
+    expect(
+      find.byKey(ValueKey('bookmark-title-${created.id}')),
+      findsOneWidget,
+    );
+    expect(find.text('Start'), findsOneWidget);
+    expect(find.text('Bookmarks 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('bookmark-edit-${created.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit bookmark label'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('bookmark-label-field')),
+      '  Chapter 3  ',
+    );
+    await tester.tap(find.byKey(const ValueKey('bookmark-label-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Chapter 3'), findsOneWidget);
+    var row = await database.select(database.bookmarkEntries).getSingle();
+    expect(row.label, 'Chapter 3');
+    expect(row.createdAt, created.createdAt);
+    expect(ReadingLocator.decode(row.locator), created.locator);
+
+    await tester.tap(find.byKey(ValueKey('bookmark-edit-${created.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bookmark-label-clear')));
+    await tester.tap(find.byKey(const ValueKey('bookmark-label-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Page 4'), findsWidgets);
+    row = await database.select(database.bookmarkEntries).getSingle();
+    expect(row.label, isNull);
+  });
+
+  testWidgets('deleting a bookmark asks for confirmation and removes it', (
+    tester,
+  ) async {
+    await seedBook();
+    final created = await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: bookmarkLocator(2),
+    );
+    await pumpReader(tester);
+    await openPanel(tester, 'bookmarks');
+
+    await tester.tap(find.byKey(ValueKey('bookmark-delete-${created.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this bookmark?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('bookmark-item-${created.id}')), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('bookmark-delete-${created.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bookmark-delete-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('bookmark-item-${created.id}')), findsNothing);
+    expect(find.byKey(const ValueKey('bookmarks-empty')), findsOneWidget);
+    expect(find.text('Bookmarks 0'), findsOneWidget);
+
+    final rows = await database.select(database.bookmarkEntries).get();
+    expect(rows.single.deletedAt, isNotNull);
+  });
+
+  testWidgets('jumping to a bookmark restores its locator', (tester) async {
+    await seedBook();
+    final locator = bookmarkLocator(6);
+    final created = await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: locator,
+    );
+    await pumpReader(tester);
+    await openPanel(tester, 'bookmarks');
+
+    await tester.tap(find.byKey(ValueKey('bookmark-jump-${created.id}')));
+    await tester.pumpAndSettle();
+    expect(fake.restoreCalls, contains(locator));
+    expect(find.byKey(const ValueKey('reader-panel')), findsOneWidget);
+  });
+
+  testWidgets('jumping to a bookmark closes the compact panel', (tester) async {
+    await seedBook();
+    final locator = bookmarkLocator(7);
+    final created = await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: locator,
+    );
+    await pumpReader(tester, size: const Size(360, 800));
+    await openPanel(tester, 'bookmarks');
+
+    await tester.tap(find.byKey(ValueKey('bookmark-jump-${created.id}')));
+    await tester.pumpAndSettle();
+    expect(fake.restoreCalls, contains(locator));
+    expect(find.byKey(const ValueKey('reader-panel-sheet')), findsNothing);
+    expect(find.text('Page 7 / 12'), findsOneWidget);
+  });
+
+  testWidgets('add bookmark is disabled before the viewer is ready', (
+    tester,
+  ) async {
+    fake = FakeReaderDocumentController(isReady: false);
+    await seedBook();
+    await pumpReader(tester);
+    await openPanel(tester, 'bookmarks');
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('bookmark-add')))
+          .onPressed,
+      isNull,
+    );
+
+    fake.isReady = true;
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('bookmark-add')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('failed bookmark write shows a message and keeps the list', (
+    tester,
+  ) async {
+    await seedBook();
+    final existing = await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: bookmarkLocator(2),
+      label: 'Existing',
+    );
+    readerRepository = FailingBookmarkRepository(database, clock: clock.call);
+    await pumpReader(tester);
+    await openPanel(tester, 'bookmarks');
+    expect(
+      find.byKey(ValueKey('bookmark-item-${existing.id}')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('bookmark-add')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bookmark-error')), findsOneWidget);
+    expect(find.text('The bookmark could not be saved.'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('bookmark-item-${existing.id}')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+  });
+
+  testWidgets('bookmarks panel fits at 360, 800 and 1400 pixels', (
+    tester,
+  ) async {
+    await seedBook();
+    await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: bookmarkLocator(3),
+      label: 'A very long bookmark label that must wrap or truncate cleanly',
+    );
+    await pumpReader(tester, size: const Size(360, 800));
+    await openPanel(tester, 'bookmarks');
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(800, 900);
+    await tester.pumpAndSettle();
+    await openPanel(tester, 'bookmarks');
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(1400, 900);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bookmarks panel shows loading and error states', (tester) async {
+    readerRepository = PendingBookmarksRepository(database, clock: clock.call);
+    final localFake = FakeReaderDocumentController();
+    addTearDown(localFake.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          readerRepositoryProvider.overrideWithValue(readerRepository),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              height: 600,
+              child: ReaderBookmarksPanel(
+                bookId: 'book',
+                controller: localFake,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('bookmarks-loading')), findsOneWidget);
+
+    readerRepository = ErrorBookmarksRepository(database, clock: clock.call);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          readerRepositoryProvider.overrideWithValue(readerRepository),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              height: 600,
+              child: ReaderBookmarksPanel(
+                bookId: 'book',
+                controller: localFake,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bookmarks-error')), findsOneWidget);
+  });
+}
+
+class FailingBookmarkRepository extends ReaderRepository {
+  FailingBookmarkRepository(super.db, {super.clock});
+
+  @override
+  Future<Bookmark> addBookmark({
+    required String bookId,
+    required ReadingLocator locator,
+    String? label,
+  }) async {
+    throw StateError('write failed');
+  }
+}
+
+class PendingBookmarksRepository extends ReaderRepository {
+  PendingBookmarksRepository(super.db, {super.clock});
+
+  final Completer<List<Bookmark>> _pending = Completer<List<Bookmark>>();
+
+  @override
+  Stream<List<Bookmark>> watchBookmarks(String bookId) {
+    return Stream<List<Bookmark>>.fromFuture(_pending.future);
+  }
+}
+
+class ErrorBookmarksRepository extends ReaderRepository {
+  ErrorBookmarksRepository(super.db, {super.clock});
+
+  @override
+  Stream<List<Bookmark>> watchBookmarks(String bookId) {
+    return Stream<List<Bookmark>>.error(StateError('load failed'));
+  }
 }

@@ -328,3 +328,11 @@ final readerProgressProvider = StreamProvider.family<ReadingProgress?, String>((
 ) {
   return ref.watch(readerRepositoryProvider).watchProgress(bookId);
 });
+
+/// Watches the active bookmarks for one book.
+final readerBookmarksProvider = StreamProvider.family<List<Bookmark>, String>((
+  ref,
+  bookId,
+) {
+  return ref.watch(readerRepositoryProvider).watchBookmarks(bookId);
+});

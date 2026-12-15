@@ -299,6 +299,21 @@ PDF search, selection and highlights require the PDF's text layer. A scanned
 PDF without OCR shows a clear unavailable-text message instead of failing, and
 OCR is out of scope.
 
+### Bookmarks
+
+The Bookmarks tab in the reader panel has an Add bookmark action that saves the
+current reading locator, including the page, normalized offset and zoom. A
+bookmark without a label is shown as `Page N`; the label can be edited or cleared
+from the bookmark's edit dialog. The list is ordered by page and creation time
+and the top bar action shows the active bookmark count.
+
+Tapping a bookmark restores its locator through the document controller,
+clamping a page that no longer exists. On compact widths the bottom sheet
+closes after a jump; on wide windows the side panel stays open. Deleting a
+bookmark asks for confirmation, then soft-deletes the row by setting its
+tombstone; it is never physically removed. Removing the book from the library
+tombstones its bookmarks in the same transaction as the book row.
+
 ## Known limits
 
 - EPUB page counts and word counts are empty because EPUB is reflowable.
