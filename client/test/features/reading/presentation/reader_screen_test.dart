@@ -1,0 +1,382 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wise/app/app.dart';
+import 'package:wise/core/database/app_database.dart';
+import 'package:wise/design/theme.dart';
+import 'package:wise/features/library/data/book_repository.dart';
+import 'package:wise/features/library/data/book_storage.dart';
+import 'package:wise/features/library/data/library_providers.dart';
+import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
+import 'package:wise/features/reading/data/pdf_reader_document_controller.dart';
+import 'package:wise/features/reading/domain/reading_locator.dart';
+import 'package:wise/features/reading/presentation/reader_providers.dart';
+import 'package:wise/features/reading/presentation/reader_screen.dart';
+
+import '../../../helpers/fake_reader.dart';
+import '../../../helpers/test_database.dart';
+
+void main() {
+  late Directory root;
+  late BookStorage storage;
+  late AppDatabase database;
+  late TestClock clock;
+  late BookRepository repository;
+  late FakeReaderDocumentController fake;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('wise_reader_');
+    storage = BookStorage(root);
+    database = openTestDatabase();
+    clock = TestClock();
+    repository = BookRepository(database, clock: clock.call);
+    fake = FakeReaderDocumentController();
+  });
+
+  tearDown(() async {
+    if (!fake.disposed) fake.dispose();
+    await database.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  Future<void> seedBook({
+    required String id,
+    String title = 'The Quiet Slope',
+    BookFormat format = BookFormat.pdf,
+    bool writeFile = true,
+  }) async {
+    final relativePath = 'books/$id.${format.extension}';
+    await repository.insertImportedBook(
+      id: id,
+      title: title,
+      authors: const ['Ada Lovelace'],
+      format: format,
+      fileHash: id.padRight(64, '0').substring(0, 64),
+      fileSize: 100,
+      filePath: relativePath,
+    );
+    if (writeFile) {
+      final file = storage.resolve(relativePath);
+      file.parent.createSync(recursive: true);
+      file.writeAsBytesSync([1, 2, 3]);
+    }
+  }
+
+  Widget readerApp(String bookId) {
+    final router = GoRouter(
+      initialLocation: '/reader/$bookId',
+      routes: [
+        GoRoute(
+          path: '/reader/:bookId',
+          builder: (context, state) =>
+              ReaderScreen(bookId: state.pathParameters['bookId']!),
+        ),
+        GoRoute(
+          path: '/library',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Library route')),
+        ),
+      ],
+    );
+    return ProviderScope(
+      overrides: [
+        bookRepositoryProvider.overrideWithValue(repository),
+        bookStorageProvider.overrideWith((ref) => storage),
+        readerDocumentControllerFactoryProvider.overrideWithValue(
+          (book, filePath) => fake,
+        ),
+        readerSurfaceBuilderProvider.overrideWithValue(
+          ({
+            required context,
+            required controller,
+            required filePath,
+            required initialPageNumber,
+            required onBack,
+          }) => const FakeReaderSurface(),
+        ),
+      ],
+      child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
+    );
+  }
+
+  Future<void> pumpReader(
+    WidgetTester tester, {
+    String bookId = 'book',
+    Size size = const Size(800, 900),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(readerApp(bookId));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('shows the loading state while details load', (tester) async {
+    await seedBook(id: 'book');
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(readerApp('book'));
+    expect(find.byKey(const ValueKey('reader-loading')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+  });
+
+  testWidgets('shows a not-found state for a missing book', (tester) async {
+    await pumpReader(tester, bookId: 'missing');
+
+    expect(find.text('This book is not in the library.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsNothing);
+  });
+
+  testWidgets('shows the EPUB message instead of a PDF viewer', (tester) async {
+    await seedBook(id: 'epub', format: BookFormat.epub);
+    await pumpReader(tester, bookId: 'epub');
+
+    expect(find.text('The EPUB reader arrives in stage 400.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsNothing);
+  });
+
+  testWidgets('shows a file-missing state when the stored file is absent', (
+    tester,
+  ) async {
+    await seedBook(id: 'book', writeFile: false);
+    await pumpReader(tester);
+
+    expect(find.text('The book file is missing.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsNothing);
+  });
+
+  testWidgets('opens a PDF reader with title and page controls', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+    expect(find.text('The Quiet Slope'), findsOneWidget);
+    expect(find.text('Page 1 / 12'), findsOneWidget);
+    expect(find.text('8% read'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(BottomNavigationBar), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('moves between pages and disables the boundaries', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+
+    final previous = find.byKey(const ValueKey('reader-previous-page'));
+    final next = find.byKey(const ValueKey('reader-next-page'));
+    expect(tester.widget<IconButton>(previous).onPressed, isNull);
+    expect(tester.widget<IconButton>(next).onPressed, isNotNull);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2]);
+    expect(find.text('Page 2 / 12'), findsOneWidget);
+
+    fake.emitPosition(PdfLocator(page: 12, offsetX: 0, offsetY: 0, zoom: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Page 12 / 12'), findsOneWidget);
+    expect(tester.widget<IconButton>(next).onPressed, isNull);
+    expect(tester.widget<IconButton>(previous).onPressed, isNotNull);
+
+    await tester.tap(previous);
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2, 11]);
+  });
+
+  testWidgets('validates and applies the page jump dialog', (tester) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reader-page-label')));
+    await tester.pumpAndSettle();
+    expect(find.text('Jump to page'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('reader-jump-field')),
+      'abc',
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-jump-go')));
+    await tester.pump();
+    expect(find.text('Enter a page number.'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('reader-jump-field')),
+      '99',
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-jump-go')));
+    await tester.pump();
+    expect(find.text('Enter a page from 1 to 12.'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('reader-jump-field')),
+      '5',
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-jump-go')));
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [5]);
+    expect(find.text('Page 5 / 12'), findsOneWidget);
+  });
+
+  testWidgets('page slider only commits on drag end', (tester) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+
+    final sliderFinder = find.byKey(const ValueKey('reader-page-slider'));
+    final slider = tester.widget<Slider>(sliderFinder);
+    slider.onChanged!(9);
+    await tester.pump();
+    expect(fake.goToPageCalls, isEmpty);
+
+    tester.widget<Slider>(sliderFinder).onChangeEnd!(7);
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [7]);
+    expect(find.text('Page 7 / 12'), findsOneWidget);
+  });
+
+  testWidgets('wide layout shows zoom and fit controls inline', (tester) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester, size: const Size(800, 900));
+
+    expect(find.byKey(const ValueKey('reader-view-menu')), findsNothing);
+    expect(find.text('100%'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader-zoom-in')));
+    await tester.pumpAndSettle();
+    expect(fake.zoomInCalls, 1);
+    expect(find.text('125%'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader-zoom-out')));
+    await tester.pumpAndSettle();
+    expect(fake.zoomOutCalls, 1);
+    expect(find.text('100%'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader-fit-fitPage')));
+    await tester.pumpAndSettle();
+    expect(fake.fitMode, PdfReaderFitMode.fitPage);
+    expect(fake.fitModeCalls, [PdfReaderFitMode.fitPage]);
+
+    await tester.tap(find.byKey(const ValueKey('reader-fit-actualSize')));
+    await tester.pumpAndSettle();
+    expect(fake.fitMode, PdfReaderFitMode.actualSize);
+  });
+
+  testWidgets('compact layout puts zoom and fit in the View menu', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester, size: const Size(360, 800));
+
+    expect(find.byKey(const ValueKey('reader-zoom-in')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-view-menu')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader-view-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fit page'));
+    await tester.pumpAndSettle();
+    expect(fake.fitMode, PdfReaderFitMode.fitPage);
+    expect(fake.fitModeCalls, [PdfReaderFitMode.fitPage]);
+
+    await tester.tap(find.byKey(const ValueKey('reader-view-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zoom in'));
+    await tester.pumpAndSettle();
+    expect(fake.zoomInCalls, 1);
+  });
+
+  testWidgets('hides page controls for a one-page document', (tester) async {
+    fake.dispose();
+    fake = FakeReaderDocumentController(pageCount: 1);
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+
+    expect(find.byKey(const ValueKey('reader-page-slider')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-previous-page')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-next-page')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-page-label')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reader layouts do not overflow at 360, 800 and 1400 widths', (
+    tester,
+  ) async {
+    await seedBook(
+      id: 'book',
+      title: 'A very long book title that must truncate instead of overflowing',
+    );
+    await pumpReader(tester, size: const Size(360, 800));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(800, 900);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(1400, 900);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Book details Read opens the reader outside the shell', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bookRepositoryProvider.overrideWithValue(repository),
+          bookStorageProvider.overrideWith((ref) => storage),
+          readerDocumentControllerFactoryProvider.overrideWithValue(
+            (book, filePath) => fake,
+          ),
+          readerSurfaceBuilderProvider.overrideWithValue(
+            ({
+              required context,
+              required controller,
+              required filePath,
+              required initialPageNumber,
+              required onBack,
+            }) => const FakeReaderSurface(),
+          ),
+        ],
+        child: const WiseApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(LibraryBookRow).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('read-book')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('read-book')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(BottomNavigationBar), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('reader-back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('read-book')), findsOneWidget);
+    expect(fake.disposed, isTrue);
+  });
+}

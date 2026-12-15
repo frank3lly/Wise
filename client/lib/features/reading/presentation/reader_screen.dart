@@ -1,0 +1,794 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../design/tokens.dart';
+import '../../library/data/library_providers.dart';
+import '../../library/domain/book_details.dart';
+import '../../library/domain/book_format.dart';
+import '../data/pdf_reader_document_controller.dart';
+import '../domain/reader_document_controller.dart';
+import '../domain/reader_position.dart';
+import '../domain/reader_selection.dart';
+import 'reader_providers.dart';
+
+/// Full-screen reader route for `/reader/:bookId`.
+class ReaderScreen extends ConsumerWidget {
+  const ReaderScreen({super.key, required this.bookId});
+
+  final String bookId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final details = ref.watch(bookDetailsProvider(bookId));
+    final storage = ref.watch(bookStorageProvider);
+
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: SafeArea(
+        child: details.when(
+          loading: () => _ReaderLoading(onBack: () => _goBack(context)),
+          error: (error, stackTrace) => _ReaderMessage(
+            eyebrow: 'READER / ERROR',
+            title: 'The book could not be loaded.',
+            message: 'The local library could not be read. Try again from the library.',
+            onBack: () => _goBack(context),
+          ),
+          data: (book) {
+            if (book == null) {
+              return _ReaderMessage(
+                eyebrow: 'READER / NOT FOUND',
+                title: 'This book is not in the library.',
+                message: 'It may have been removed from this device.',
+                onBack: () => _goBack(context),
+              );
+            }
+            if (book.format == BookFormat.epub) {
+              return _ReaderMessage(
+                eyebrow: 'READER / EPUB',
+                title: 'The EPUB reader arrives in stage 400.',
+                message:
+                    'This build reads PDF books. EPUB rendering comes next.',
+                onBack: () => _goBack(context),
+              );
+            }
+
+            return storage.when(
+              loading: () => _ReaderLoading(onBack: () => _goBack(context)),
+              error: (error, stackTrace) => _ReaderMessage(
+                eyebrow: 'READER / ERROR',
+                title: 'The book could not be loaded.',
+                message: 'The local storage could not be read.',
+                onBack: () => _goBack(context),
+              ),
+              data: (bookStorage) {
+                final file = bookStorage.resolve(book.filePath);
+                if (!file.existsSync()) {
+                  return _ReaderMessage(
+                    eyebrow: 'READER / FILE MISSING',
+                    title: 'The book file is missing.',
+                    message: 'It may have been removed from this device.',
+                    onBack: () => _goBack(context),
+                  );
+                }
+                return _PdfReaderView(
+                  key: ValueKey('${book.id}:${book.filePath}'),
+                  book: book,
+                  filePath: file.path,
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _goBack(BuildContext context) {
+    final router = GoRouter.of(context);
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go('/library');
+    }
+  }
+}
+
+class _PdfReaderView extends ConsumerStatefulWidget {
+  const _PdfReaderView({super.key, required this.book, required this.filePath});
+
+  final BookDetails book;
+  final String filePath;
+
+  @override
+  ConsumerState<_PdfReaderView> createState() => _PdfReaderViewState();
+}
+
+class _PdfReaderViewState extends ConsumerState<_PdfReaderView> {
+  late final ReaderDocumentController _controller;
+  StreamSubscription<ReaderPosition>? _positionSubscription;
+  StreamSubscription<ReaderSelection?>? _selectionSubscription;
+  ReaderPosition? _position;
+  ReaderSelection? _selection;
+  double? _dragPage;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = ref.read(readerDocumentControllerFactoryProvider)(
+      widget.book,
+      widget.filePath,
+    );
+    _position = _controller.position;
+    _selection = _controller.selection;
+    _positionSubscription = _controller.positionStream.listen(_onPosition);
+    _selectionSubscription = _controller.selectionStream.listen(_onSelection);
+    final controller = _controller;
+    if (controller is Listenable) {
+      (controller as Listenable).addListener(_onControllerChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _positionSubscription?.cancel();
+    _selectionSubscription?.cancel();
+    final controller = _controller;
+    if (controller is Listenable) {
+      (controller as Listenable).removeListener(_onControllerChanged);
+    }
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onPosition(ReaderPosition position) {
+    if (!mounted) return;
+    if (position == _position) return;
+    setState(() => _position = position);
+  }
+
+  void _onSelection(ReaderSelection? selection) {
+    if (!mounted) return;
+    setState(() => _selection = selection);
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _goBack() {
+    final router = GoRouter.of(context);
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go('/library');
+    }
+  }
+
+  Future<void> _openJumpDialog(int pageCount, int currentPage) async {
+    final controls = _controller is PdfReaderControls
+        ? _controller as PdfReaderControls
+        : null;
+    if (controls == null) return;
+    final page = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) =>
+          _JumpPageDialog(pageCount: pageCount, currentPage: currentPage),
+    );
+    if (page == null || !mounted) return;
+    await controls.goToPage(page);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controls = _controller is PdfReaderControls
+        ? _controller as PdfReaderControls
+        : null;
+    final pageCount = controls?.pageCount ?? _controller.pageCount ?? 0;
+    final currentPage = (_position?.locator.sortIndex ?? 1).clamp(
+      1,
+      pageCount > 0 ? pageCount : 1,
+    );
+    final percent = _position?.percent ?? 0;
+    final surfaceBuilder = ref.watch(readerSurfaceBuilderProvider);
+
+    return Column(
+      children: [
+        _ReaderTopBar(
+          title: widget.book.title,
+          onBack: _goBack,
+          actions: const [],
+        ),
+        Expanded(
+          child: surfaceBuilder(
+            context: context,
+            controller: _controller,
+            filePath: widget.filePath,
+            initialPageNumber: 1,
+            onBack: _goBack,
+          ),
+        ),
+        if (controls != null)
+          _ReaderControlsBar(
+            controls: controls,
+            currentPage: currentPage,
+            pageCount: pageCount,
+            percent: percent,
+            dragPage: _dragPage,
+            onDragChanged: (value) => setState(() => _dragPage = value),
+            onDragEnd: (value) async {
+              setState(() => _dragPage = null);
+              await controls.goToPage(value.round());
+            },
+            onJump: () => _openJumpDialog(pageCount, currentPage),
+          ),
+        if (_selection != null &&
+            _selection!.isNotEmpty &&
+            _controller is PdfReaderControls)
+          _SelectionHint(
+            selection: _selection!,
+            onClear: () => unawaited(_controller.clearSelection()),
+          ),
+      ],
+    );
+  }
+}
+
+class _ReaderTopBar extends StatelessWidget {
+  const _ReaderTopBar({
+    required this.title,
+    required this.onBack,
+    this.actions = const [],
+  });
+
+  final String title;
+  final VoidCallback onBack;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final outline = theme.colorScheme.outline;
+    return Container(
+      key: const ValueKey('reader-top-bar'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.space4,
+        vertical: AppSpacing.space4,
+      ),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: outline, width: AppBorders.width),
+        ),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            key: const ValueKey('reader-back'),
+            tooltip: 'Back',
+            onPressed: onBack,
+            icon: const Icon(Icons.arrow_back, size: 20),
+          ),
+          Container(
+            width: AppBorders.width,
+            height: AppSpacing.space24,
+            color: outline,
+          ),
+          const SizedBox(width: AppSpacing.space12),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.bookTitle.copyWith(
+                fontSize: 18,
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+          ),
+          ...actions,
+        ],
+      ),
+    );
+  }
+}
+
+class _ReaderControlsBar extends StatelessWidget {
+  const _ReaderControlsBar({
+    required this.controls,
+    required this.currentPage,
+    required this.pageCount,
+    required this.percent,
+    required this.dragPage,
+    required this.onDragChanged,
+    required this.onDragEnd,
+    required this.onJump,
+  });
+
+  final PdfReaderControls controls;
+  final int currentPage;
+  final int pageCount;
+  final double percent;
+  final double? dragPage;
+  final ValueChanged<double> onDragChanged;
+  final ValueChanged<double> onDragEnd;
+  final VoidCallback onJump;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final outline = theme.colorScheme.outline;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final foreground = theme.colorScheme.onSurface;
+    final hasPages = pageCount > 1;
+    final zoomPercent = '${(controls.currentZoom * 100).round()}%';
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= AppBreakpoints.medium;
+        return Container(
+          key: const ValueKey('reader-controls'),
+          decoration: BoxDecoration(
+            color: theme.scaffoldBackgroundColor,
+            border: Border(
+              top: BorderSide(color: outline, width: AppBorders.width),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.space8,
+            AppSpacing.space4,
+            AppSpacing.space8,
+            AppSpacing.space8,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasPages)
+                Row(
+                  children: [
+                    IconButton(
+                      key: const ValueKey('reader-previous-page'),
+                      tooltip: 'Previous page',
+                      onPressed: currentPage > 1
+                          ? () => unawaited(controls.goToPage(currentPage - 1))
+                          : null,
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: TextButton(
+                          key: const ValueKey('reader-page-label'),
+                          onPressed: onJump,
+                          child: Text(
+                            'Page $currentPage / $pageCount',
+                            style: AppTypography.small.copyWith(
+                              color: foreground,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('reader-next-page'),
+                      tooltip: 'Next page',
+                      onPressed: currentPage < pageCount
+                          ? () => unawaited(controls.goToPage(currentPage + 1))
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
+              if (hasPages)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.space4,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: AppBorders.width,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 5,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 14,
+                          ),
+                          activeTrackColor: foreground,
+                          inactiveTrackColor: outline,
+                          thumbColor: foreground,
+                          overlayColor: foreground.withValues(alpha: 0.12),
+                        ),
+                        child: Slider(
+                          key: const ValueKey('reader-page-slider'),
+                          min: 1,
+                          max: pageCount.toDouble(),
+                          divisions: pageCount - 1,
+                          value: (dragPage ?? currentPage.toDouble()).clamp(
+                            1.0,
+                            pageCount.toDouble(),
+                          ),
+                          onChanged: onDragChanged,
+                          onChangeEnd: onDragEnd,
+                        ),
+                      ),
+                      Text(
+                        '${(percent * 100).round()}% read',
+                        key: const ValueKey('reader-progress-label'),
+                        style: AppTypography.meta.copyWith(color: muted),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.space4),
+              if (wide)
+                Wrap(
+                  spacing: AppSpacing.space8,
+                  runSpacing: AppSpacing.space4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    IconButton(
+                      key: const ValueKey('reader-zoom-out'),
+                      tooltip: 'Zoom out',
+                      onPressed: controls.isReady
+                          ? () => unawaited(controls.zoomOut())
+                          : null,
+                      icon: const Icon(Icons.remove),
+                    ),
+                    Text(
+                      zoomPercent,
+                      key: const ValueKey('reader-zoom-label'),
+                      style: AppTypography.small.copyWith(color: foreground),
+                    ),
+                    IconButton(
+                      key: const ValueKey('reader-zoom-in'),
+                      tooltip: 'Zoom in',
+                      onPressed: controls.isReady
+                          ? () => unawaited(controls.zoomIn())
+                          : null,
+                      icon: const Icon(Icons.add),
+                    ),
+                    const SizedBox(width: AppSpacing.space8),
+                    for (final mode in PdfReaderFitMode.values)
+                      _FitModeButton(
+                        mode: mode,
+                        selected: controls.fitMode == mode,
+                        onPressed: controls.isReady
+                            ? () => controls.setFitMode(mode)
+                            : null,
+                      ),
+                  ],
+                )
+              else
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      zoomPercent,
+                      key: const ValueKey('reader-zoom-label'),
+                      style: AppTypography.small.copyWith(color: foreground),
+                    ),
+                    const SizedBox(width: AppSpacing.space8),
+                    PopupMenuButton<String>(
+                      key: const ValueKey('reader-view-menu'),
+                      tooltip: 'View options',
+                      icon: const Icon(Icons.tune),
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'zoomIn':
+                            unawaited(controls.zoomIn());
+                          case 'zoomOut':
+                            unawaited(controls.zoomOut());
+                          case 'fitWidth':
+                            controls.setFitMode(PdfReaderFitMode.fitWidth);
+                          case 'fitPage':
+                            controls.setFitMode(PdfReaderFitMode.fitPage);
+                          case 'actualSize':
+                            controls.setFitMode(PdfReaderFitMode.actualSize);
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: 'zoomOut',
+                          enabled: controls.isReady,
+                          child: const Text('Zoom out'),
+                        ),
+                        PopupMenuItem(
+                          value: 'zoomIn',
+                          enabled: controls.isReady,
+                          child: const Text('Zoom in'),
+                        ),
+                        const PopupMenuDivider(),
+                        for (final mode in PdfReaderFitMode.values)
+                          PopupMenuItem(
+                            value: switch (mode) {
+                              PdfReaderFitMode.fitWidth => 'fitWidth',
+                              PdfReaderFitMode.fitPage => 'fitPage',
+                              PdfReaderFitMode.actualSize => 'actualSize',
+                            },
+                            enabled: controls.isReady,
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 20,
+                                  child: controls.fitMode == mode
+                                      ? const Icon(Icons.check, size: 16)
+                                      : null,
+                                ),
+                                const SizedBox(width: AppSpacing.space8),
+                                Text(mode.label),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FitModeButton extends StatelessWidget {
+  const _FitModeButton({
+    required this.mode,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final PdfReaderFitMode mode;
+  final bool selected;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final outline = theme.colorScheme.outline;
+    return OutlinedButton(
+      key: ValueKey('reader-fit-${mode.name}'),
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: foreground,
+        backgroundColor: selected
+            ? foreground.withValues(alpha: 0.14)
+            : Colors.transparent,
+        side: BorderSide(
+          color: selected ? foreground : outline,
+          width: AppBorders.width,
+        ),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+        ),
+        minimumSize: const Size(48, 40),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space12),
+        textStyle: AppTypography.small,
+      ),
+      child: Text(mode.label),
+    );
+  }
+}
+
+class _JumpPageDialog extends StatefulWidget {
+  const _JumpPageDialog({required this.pageCount, required this.currentPage});
+
+  final int pageCount;
+  final int currentPage;
+
+  @override
+  State<_JumpPageDialog> createState() => _JumpPageDialogState();
+}
+
+class _JumpPageDialogState extends State<_JumpPageDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: '${widget.currentPage}');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = int.tryParse(_controller.text.trim());
+    if (value == null) {
+      setState(() => _error = 'Enter a page number.');
+      return;
+    }
+    if (value < 1 || value > widget.pageCount) {
+      setState(() => _error = 'Enter a page from 1 to ${widget.pageCount}.');
+      return;
+    }
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+      ),
+      title: const Text('Jump to page'),
+      content: SizedBox(
+        width: 220,
+        child: TextField(
+          key: const ValueKey('reader-jump-field'),
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
+            labelText: 'Page',
+            errorText: _error,
+            errorMaxLines: 2,
+            border: const OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          key: const ValueKey('reader-jump-go'),
+          onPressed: _submit,
+          child: const Text('Go'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SelectionHint extends StatelessWidget {
+  const _SelectionHint({required this.selection, required this.onClear});
+
+  final ReaderSelection selection;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.space16,
+        vertical: AppSpacing.space8,
+      ),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outline,
+            width: AppBorders.width,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${selection.text.trim().length} characters selected',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.small.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('reader-clear-selection'),
+            onPressed: onClear,
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReaderLoading extends StatelessWidget {
+  const _ReaderLoading({required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _ReaderTopBar(title: 'Reader', onBack: onBack),
+        const Expanded(
+          child: Center(
+            key: ValueKey('reader-loading'),
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReaderMessage extends StatelessWidget {
+  const _ReaderMessage({
+    required this.eyebrow,
+    required this.title,
+    required this.message,
+    required this.onBack,
+  });
+
+  final String eyebrow;
+  final String title;
+  final String message;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        _ReaderTopBar(title: 'Reader', onBack: onBack),
+        Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.space24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      eyebrow,
+                      style: AppTypography.meta.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        letterSpacing: 2,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.space16),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.h2.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.space8),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.small.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.space24),
+                    OutlinedButton.icon(
+                      onPressed: onBack,
+                      icon: const Icon(Icons.arrow_back, size: 16),
+                      label: const Text('Back to the library'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

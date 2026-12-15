@@ -6,6 +6,7 @@ import '../../../design/tokens.dart';
 import '../data/book_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/book_details.dart';
+import '../domain/book_format.dart';
 import '../domain/reading_status.dart';
 import 'widgets/book_cover.dart';
 
@@ -152,9 +153,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
       builder: (dialogContext) {
         return AlertDialog(
           shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(
-              Radius.circular(AppRadii.none),
-            ),
+            borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
           ),
           title: const Text('Remove this book?'),
           content: const Text(
@@ -180,9 +179,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
     try {
-      final service = await ref.read(
-        libraryManagementServiceProvider.future,
-      );
+      final service = await ref.read(libraryManagementServiceProvider.future);
       final result = await service.remove(widget.book);
       if (!mounted) return;
       if (router.canPop()) {
@@ -209,9 +206,8 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
   }
 
   void _message(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -220,6 +216,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final theme = Theme.of(context);
         final wide = constraints.maxWidth >= AppBreakpoints.medium;
 
         final cover = SizedBox(
@@ -237,6 +234,34 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
         final controls = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (book.format == BookFormat.pdf) ...[
+              FilledButton.icon(
+                key: const ValueKey('read-book'),
+                onPressed: () =>
+                    GoRouter.of(context).push('/reader/${book.id}'),
+                icon: const Icon(Icons.chrome_reader_mode_outlined, size: 16),
+                label: const Text('Read'),
+                style: FilledButton.styleFrom(
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(
+                      Radius.circular(AppRadii.none),
+                    ),
+                  ),
+                  minimumSize: const Size(48, 48),
+                  textStyle: AppTypography.small,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.space24),
+            ] else ...[
+              Text(
+                'The EPUB reader arrives in the next stage.',
+                key: const ValueKey('epub-reader-note'),
+                style: AppTypography.small.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.space24),
+            ],
             _StatusControl(
               status: book.status,
               enabled: !_savingStatus,
@@ -407,16 +432,8 @@ class _MetadataBlock extends StatelessWidget {
           muted: muted,
         ),
         if (book.pageCount != null)
-          _MetaRow(
-            label: 'PAGES',
-            value: '${book.pageCount}',
-            muted: muted,
-          ),
-        _MetaRow(
-          label: 'STATUS',
-          value: book.status.label,
-          muted: muted,
-        ),
+          _MetaRow(label: 'PAGES', value: '${book.pageCount}', muted: muted),
+        _MetaRow(label: 'STATUS', value: book.status.label, muted: muted),
         _MetaRow(
           label: 'RATING',
           value: book.rating == null ? 'Unrated' : '${book.rating} / 5',
@@ -493,10 +510,7 @@ class _StatusControl extends StatelessWidget {
       children: [
         Text(
           'READING STATUS',
-          style: AppTypography.meta.copyWith(
-            color: muted,
-            letterSpacing: 2,
-          ),
+          style: AppTypography.meta.copyWith(color: muted, letterSpacing: 2),
         ),
         const SizedBox(height: AppSpacing.space8),
         Wrap(
@@ -512,7 +526,9 @@ class _StatusControl extends StatelessWidget {
                 backgroundColor: Colors.transparent,
                 selectedColor: foreground.withValues(alpha: 0.14),
                 side: BorderSide(
-                  color: value == status ? foreground : theme.colorScheme.outline,
+                  color: value == status
+                      ? foreground
+                      : theme.colorScheme.outline,
                   width: AppBorders.width,
                 ),
                 shape: const RoundedRectangleBorder(
@@ -558,10 +574,7 @@ class _RatingControl extends StatelessWidget {
       children: [
         Text(
           'RATING',
-          style: AppTypography.meta.copyWith(
-            color: muted,
-            letterSpacing: 2,
-          ),
+          style: AppTypography.meta.copyWith(color: muted, letterSpacing: 2),
         ),
         const SizedBox(height: AppSpacing.space4),
         Wrap(

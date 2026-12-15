@@ -124,6 +124,28 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('shows Read for a PDF and no Read action for an EPUB', (
+    tester,
+  ) async {
+    writeBookFile('books/plain.pdf');
+    await seedBook(id: 'plain', title: 'Plain PDF');
+    await pumpApp(tester);
+    await openFirstBook(tester);
+
+    expect(find.byKey(const ValueKey('read-book')), findsOneWidget);
+    expect(find.byKey(const ValueKey('epub-reader-note')), findsNothing);
+  });
+
+  testWidgets('shows the EPUB note instead of a Read action', (tester) async {
+    writeBookFile('books/quiet.epub');
+    await seedBook(id: 'quiet', title: 'Quiet EPUB', format: BookFormat.epub);
+    await pumpApp(tester);
+    await openFirstBook(tester);
+
+    expect(find.byKey(const ValueKey('read-book')), findsNothing);
+    expect(find.byKey(const ValueKey('epub-reader-note')), findsOneWidget);
+  });
+
   testWidgets('shows the stored metadata, status and rating', (tester) async {
     final cover = writeCover('quiet');
     writeBookFile('books/quiet.epub');
@@ -234,11 +256,7 @@ void main() {
   ) async {
     final cover = writeCover('remove');
     final bookFile = writeBookFile('books/remove.pdf');
-    await seedBook(
-      id: 'remove',
-      title: 'Remove Me',
-      coverPath: cover,
-    );
+    await seedBook(id: 'remove', title: 'Remove Me', coverPath: cover);
 
     await pumpApp(tester);
     await openFirstBook(tester);
@@ -262,11 +280,7 @@ void main() {
   testWidgets('a failed file deletion still hides the book', (tester) async {
     final cover = writeCover('stuck');
     final bookFile = writeBookFile('books/stuck.pdf');
-    await seedBook(
-      id: 'stuck',
-      title: 'Stuck File',
-      coverPath: cover,
-    );
+    await seedBook(id: 'stuck', title: 'Stuck File', coverPath: cover);
     final failingStorage = FailingDeleteStorage(root);
 
     await tester.pumpWidget(
@@ -353,7 +367,9 @@ void main() {
     expect(find.byKey(const ValueKey('details-compact')), findsOneWidget);
     expect(find.byKey(const ValueKey('details-wide')), findsNothing);
     expect(
-      tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar)).currentIndex,
+      tester
+          .widget<BottomNavigationBar>(find.byType(BottomNavigationBar))
+          .currentIndex,
       0,
     );
     expect(tester.takeException(), isNull);

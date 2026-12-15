@@ -16,6 +16,11 @@ content and are public domain.
 - `encrypted.epub`: the same EPUB with a `META-INF/encryption.xml` declaration,
   used to test that DRM-protected EPUBs are rejected with a clear message. Its
   content is not actually encrypted.
+- `reader.pdf`: a twelve-page PDF with selectable text on every page, a nested
+  outline (Part One with Chapter 1 and 2, Part Two with Chapter 3 and 4),
+  varying page sizes, a page rotated 90 degrees and a page rotated 270
+  degrees. The word `needle` appears on pages 4, 9 and 12 for search tests.
+  Generate or regenerate it with `python3 generate_reader_pdf.py`.
 
 Regenerate the files with the same structure if the parser fixtures need to
 change. Keep the generated covers small; the EPUB parser reads the archive into
