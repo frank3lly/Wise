@@ -1,10 +1,11 @@
 # Wise client
 
 The Wise client is a Flutter application for Android and Windows. It is
-the reading application: it holds the local library, and later the PDF and
-EPUB readers, annotations and reading statistics. This version contains the
-application shell, navigation, design tokens, the monochrome theme and the
-typefaces from the design reference.
+the reading application: it holds the local library, opens PDF books, remembers
+reading progress, and stores bookmarks and highlights with notes. The EPUB
+reader, reading statistics and sync are added in later stages. This version
+contains the application shell, navigation, design tokens, the monochrome theme,
+the bundled typefaces, the local library and the PDF reader.
 
 ## Requirements
 
@@ -264,6 +265,23 @@ renders pages with pdfrx, remembers the page, normalized offset and zoom, shows
 `Read` or `Continue reading` on Book details, and resumes the last opened PDF
 from the Reading section.
 
+### Progress and continue reading
+
+Opening a PDF from Book details calls `BookRepository.markOpened`; a `to_read`
+or `paused` book becomes `reading` with a start date. The saved locator is
+loaded before the viewer starts, and its page is passed as the initial page so
+page 1 does not flash before the saved offset and zoom are restored. If the
+saved page is outside the current document it is clamped; invalid progress is
+ignored and the reader starts at page 1.
+
+Position changes are saved to SQLite after a 500 millisecond debounce, and also
+on page changes, interaction end, the app leaving the foreground, going back
+and disposing the reader. Writes never block reading; a failed write keeps the
+latest position in memory and retries on the next change. The bottom bar shows
+the current page and progress percentage. Book details offers Read or Continue
+reading based on whether progress exists, and the Reading section shows the
+last opened PDF with its cover, progress bar, percentage and Continue action.
+
 ### Page navigation, zoom and fit
 
 The bottom bar offers previous and next page actions, a page label that opens a
@@ -350,7 +368,12 @@ tombstones its highlights in the same transaction as the book row.
 - Windows builds require a Windows host with Visual Studio. pdfrx also requires
   Windows Developer Mode for its native build.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- The EPUB reader, reading time and statistics arrive in later stages.
+- The EPUB reader, EPUB typography, reading themes and its CFI locators arrive
+  in the next stage.
+- Reading sessions, time tracking and statistics arrive in a later stage.
+- Sync with the server arrives after the local readers and statistics.
+- Manual Android checks need a physical device or a fresh emulator; the
+  `wise_api36` emulator was unstable during the library work.
 
 ## Tests and generated code
 
@@ -364,10 +387,13 @@ flutter build apk --debug
 ```
 
 Tests use an in-memory Drift database, a temporary storage root and fake
-pickers, so they never open the native file picker. The PDF fixture and the EPUB
-fixtures in `test/fixtures/` are generated for the project; their README records
-what each one contains. A host test renders the first page of the sample PDF
-with the real pdfrx renderer.
+pickers, so they never open the native file picker. Reader widget tests use a
+fake document controller and a fake surface, so they never open the native PDF
+viewer. The PDF and EPUB fixtures in `test/fixtures/` are generated for the
+project; their README records what each one contains and how to regenerate
+them. Host tests render the first page of the sample PDF with pdfrx and open
+the reader PDF fixture to check pages, rotation, outline, text extraction and
+the empty text layer of the image-only fixture.
 
 ## Layout
 
@@ -391,7 +417,10 @@ client/
       library/domain/       Library value types
       library/data/         Repository and import pipeline
       library/presentation/library_screen.dart
-      reading/presentation/reading_screen.dart
+      reading/domain/       Locators, reader documents, search and annotations
+      reading/data/         Reader repositories, pdfrx document and search
+      reading/application/  Progress controller and draft builders
+      reading/presentation/ Reader screen, panels, sheets and Reading section
       stats/presentation/stats_screen.dart
       settings/presentation/settings_screen.dart
     shared/
