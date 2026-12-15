@@ -7,6 +7,7 @@ import 'package:wise/features/reading/domain/reader_document_controller.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
 import 'package:wise/features/reading/domain/reader_position.dart';
 import 'package:wise/features/reading/domain/reader_position_commit_notifier.dart';
+import 'package:wise/features/reading/domain/reader_search_session.dart';
 import 'package:wise/features/reading/domain/reader_selection.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 
@@ -49,6 +50,8 @@ class FakeReaderDocumentController extends ChangeNotifier
   List<int> goToPageCalls = [];
   List<ReaderOutlineEntry> outlineEntries = const [];
   int loadOutlineCalls = 0;
+  FakeReaderSearchSession Function()? searchSessionFactory;
+  final List<FakeReaderSearchSession> createdSearchSessions = [];
   ReaderOutlineEntry? jumpedOutline;
   int zoomInCalls = 0;
   int zoomOutCalls = 0;
@@ -122,6 +125,13 @@ class FakeReaderDocumentController extends ChangeNotifier
   Future<List<ReaderOutlineEntry>> loadOutline() async {
     loadOutlineCalls++;
     return outlineEntries;
+  }
+
+  @override
+  ReaderSearchSession createSearchSession() {
+    final session = (searchSessionFactory ?? FakeReaderSearchSession.new)();
+    createdSearchSessions.add(session);
+    return session;
   }
 
   @override
@@ -210,6 +220,111 @@ class FakeReaderDocumentController extends ChangeNotifier
     _selectionController.close();
     _commitController.close();
     super.dispose();
+  }
+}
+
+/// An in-memory search session used by reader panel tests.
+class FakeReaderSearchSession implements ReaderSearchSession {
+  final StreamController<void> _changes = StreamController<void>.broadcast();
+  final List<String> startCalls = [];
+  int clearCalls = 0;
+  int nextCalls = 0;
+  int previousCalls = 0;
+  bool disposed = false;
+
+  @override
+  String query = '';
+
+  @override
+  int matchCount = 0;
+
+  @override
+  int? currentIndex;
+
+  @override
+  bool isSearching = false;
+
+  @override
+  bool isComplete = false;
+
+  @override
+  bool hasUnavailableText = false;
+
+  @override
+  bool hasPartialText = false;
+
+  @override
+  Object? error;
+
+  @override
+  int? searchingPageNumber;
+
+  @override
+  int? totalPageCount;
+
+  @override
+  double? progress;
+
+  @override
+  Stream<void> get changes => _changes.stream;
+
+  @override
+  void start(String query) {
+    startCalls.add(query);
+    this.query = query;
+    emitChange();
+  }
+
+  @override
+  void clear() {
+    clearCalls++;
+    query = '';
+    matchCount = 0;
+    currentIndex = null;
+    isSearching = false;
+    isComplete = false;
+    hasUnavailableText = false;
+    hasPartialText = false;
+    error = null;
+    searchingPageNumber = null;
+    totalPageCount = null;
+    progress = null;
+    emitChange();
+  }
+
+  @override
+  Future<void> goToNext() async {
+    nextCalls++;
+    if (matchCount > 0) {
+      currentIndex = currentIndex == null
+          ? 0
+          : (currentIndex! + 1) % matchCount;
+      emitChange();
+    }
+  }
+
+  @override
+  Future<void> goToPrevious() async {
+    previousCalls++;
+    if (matchCount > 0) {
+      currentIndex = currentIndex == null
+          ? matchCount - 1
+          : (currentIndex! - 1 + matchCount) % matchCount;
+      emitChange();
+    }
+  }
+
+  void emitChange() {
+    if (!disposed && !_changes.isClosed) {
+      _changes.add(null);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (disposed) return;
+    disposed = true;
+    _changes.close();
   }
 }
 

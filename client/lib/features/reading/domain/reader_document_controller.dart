@@ -1,6 +1,7 @@
 import '../../library/domain/book_format.dart';
 import 'reader_outline_entry.dart';
 import 'reader_position.dart';
+import 'reader_search_session.dart';
 import 'reader_selection.dart';
 import 'reading_locator.dart';
 
@@ -28,6 +29,9 @@ abstract interface class ReaderDocumentController {
 
   /// Jumps to an outline entry that has a destination.
   Future<void> goToOutline(ReaderOutlineEntry entry);
+
+  /// Creates a search session once the viewer is ready.
+  ReaderSearchSession createSearchSession();
 
   /// The current selection, or null when nothing is selected.
   ReaderSelection? get selection;

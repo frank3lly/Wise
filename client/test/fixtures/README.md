@@ -20,7 +20,9 @@ content and are public domain.
   outline (Part One with Chapter 1 and 2, Part Two with Chapter 3 and 4),
   varying page sizes, a page rotated 90 degrees and a page rotated 270
   degrees. The word `needle` appears on pages 4, 9 and 12 for search tests.
-  Generate or regenerate it with `python3 generate_reader_pdf.py`.
+- `reader_no_text.pdf`: a one-page image-only PDF with no text operators, used
+  to test search and text selection when a PDF has no text layer. Generate or
+  regenerate both PDF fixtures with `python3 generate_reader_pdf.py`.
 
 Regenerate the files with the same structure if the parser fixtures need to
 change. Keep the generated covers small; the EPUB parser reads the archive into

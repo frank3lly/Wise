@@ -16,6 +16,14 @@ import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
 import '../domain/reader_selection.dart';
 import 'reader_providers.dart';
+import 'widgets/reader_contents_panel.dart';
+import 'widgets/reader_panel.dart';
+import 'widgets/reader_search_panel.dart';
+
+const List<ReaderPanelTabInfo> _readerPanelTabs = [
+  ReaderPanelTabInfo(id: 'contents', label: 'Contents', icon: Icons.toc),
+  ReaderPanelTabInfo(id: 'search', label: 'Search', icon: Icons.search),
+];
 
 /// Full-screen reader route for `/reader/:bookId`.
 class ReaderScreen extends ConsumerWidget {
@@ -121,6 +129,8 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
   double? _dragPage;
   bool _progressLoaded = false;
   int _initialPage = 1;
+  bool _panelOpen = false;
+  String? _openPanelTabId;
 
   @override
   void initState() {
@@ -218,6 +228,75 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
     }
   }
 
+  void _togglePanel(String tabId) {
+    final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.medium;
+    if (!wide) {
+      unawaited(_openCompactPanel(tabId));
+      return;
+    }
+    setState(() {
+      if (_panelOpen && _openPanelTabId == tabId) {
+        _panelOpen = false;
+        _openPanelTabId = null;
+      } else {
+        _panelOpen = true;
+        _openPanelTabId = tabId;
+      }
+    });
+  }
+
+  Future<void> _openCompactPanel(String tabId) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+      ),
+      builder: (sheetContext) {
+        final height = MediaQuery.sizeOf(sheetContext).height * 0.72;
+        return SafeArea(
+          top: false,
+          child: SizedBox(
+            height: height,
+            child: ReaderPanel(
+              key: const ValueKey('reader-panel-sheet'),
+              showHandle: true,
+              tabs: _readerPanelTabs,
+              initialTabId: tabId,
+              onTabChanged: (id) => _openPanelTabId = id,
+              onClose: () => Navigator.of(sheetContext).pop(),
+              builder: (context, activeTabId) =>
+                  _buildPanelContent(activeTabId),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPanelContent(String tabId) {
+    return switch (tabId) {
+      'contents' => ReaderContentsPanel(controller: _controller),
+      'search' => ReaderSearchPanel(controller: _controller),
+      _ => const SizedBox.shrink(),
+    };
+  }
+
+  List<Widget> _panelActions(bool wide) {
+    return [
+      for (final tab in _readerPanelTabs)
+        _ReaderTopBarAction(
+          buttonKey: ValueKey('reader-action-${tab.id}'),
+          icon: tab.icon,
+          label: tab.label,
+          showLabel: wide,
+          active: wide && _panelOpen && _openPanelTabId == tab.id,
+          onPressed: () => _togglePanel(tab.id),
+        ),
+    ];
+  }
+
   Future<void> _openJumpDialog(int pageCount, int currentPage) async {
     final controls = _controller is PdfReaderControls
         ? _controller as PdfReaderControls
@@ -255,6 +334,8 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
       );
     }
 
+    final theme = Theme.of(context);
+    final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.medium;
     final controls = _controller is PdfReaderControls
         ? _controller as PdfReaderControls
         : null;
@@ -266,13 +347,8 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
     final percent = _position?.percent ?? 0;
     final surfaceBuilder = ref.watch(readerSurfaceBuilderProvider);
 
-    return Column(
+    final readerColumn = Column(
       children: [
-        _ReaderTopBar(
-          title: widget.book.title,
-          onBack: () => unawaited(_goBack()),
-          actions: const [],
-        ),
         Expanded(
           child: surfaceBuilder(
             context: context,
@@ -296,6 +372,52 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
             },
             onJump: () => _openJumpDialog(pageCount, currentPage),
           ),
+      ],
+    );
+
+    return Column(
+      children: [
+        _ReaderTopBar(
+          title: widget.book.title,
+          onBack: () => unawaited(_goBack()),
+          actions: _panelActions(wide),
+        ),
+        Expanded(
+          child: wide && _panelOpen
+              ? Row(
+                  children: [
+                    Expanded(child: readerColumn),
+                    Container(
+                      key: const ValueKey('reader-panel-side'),
+                      width: 340,
+                      decoration: BoxDecoration(
+                        color: theme.scaffoldBackgroundColor,
+                        border: Border(
+                          left: BorderSide(
+                            color: theme.colorScheme.outline,
+                            width: AppBorders.width,
+                          ),
+                        ),
+                      ),
+                      child: ReaderPanel(
+                        tabs: _readerPanelTabs,
+                        initialTabId: _openPanelTabId ?? 'contents',
+                        onTabChanged: (id) {
+                          if (mounted) setState(() => _openPanelTabId = id);
+                        },
+                        onClose: () {
+                          setState(() {
+                            _panelOpen = false;
+                            _openPanelTabId = null;
+                          });
+                        },
+                        builder: (context, tabId) => _buildPanelContent(tabId),
+                      ),
+                    ),
+                  ],
+                )
+              : readerColumn,
+        ),
         if (_selection != null &&
             _selection!.isNotEmpty &&
             _controller is PdfReaderControls)
@@ -304,6 +426,75 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
             onClear: () => unawaited(_controller.clearSelection()),
           ),
       ],
+    );
+  }
+}
+
+class _ReaderTopBarAction extends StatelessWidget {
+  const _ReaderTopBarAction({
+    required this.buttonKey,
+    required this.icon,
+    required this.label,
+    required this.showLabel,
+    required this.active,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final IconData icon;
+  final String label;
+  final bool showLabel;
+  final bool active;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final outline = theme.colorScheme.outline;
+    if (showLabel) {
+      return TextButton.icon(
+        key: buttonKey,
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: foreground,
+          backgroundColor: active
+              ? foreground.withValues(alpha: 0.14)
+              : Colors.transparent,
+          side: BorderSide(
+            color: active ? foreground : Colors.transparent,
+            width: AppBorders.width,
+          ),
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+          ),
+          minimumSize: const Size(48, 44),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space8),
+          textStyle: AppTypography.small,
+        ),
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+      );
+    }
+    return Semantics(
+      label: label,
+      button: true,
+      selected: active,
+      child: IconButton(
+        key: buttonKey,
+        tooltip: label,
+        onPressed: onPressed,
+        style: IconButton.styleFrom(
+          side: BorderSide(
+            color: active ? foreground : outline,
+            width: AppBorders.width,
+          ),
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+          ),
+        ),
+        icon: Icon(icon, size: 20),
+      ),
     );
   }
 }

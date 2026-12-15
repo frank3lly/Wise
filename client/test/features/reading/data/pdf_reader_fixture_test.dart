@@ -71,4 +71,20 @@ void main() {
       expect(rect.bottom, lessThanOrEqualTo(1));
     }
   });
+
+  test('reader_no_text.pdf has an empty text layer', () async {
+    final cache = await Directory.systemTemp.createTemp('wise_pdfrx_notext_');
+    addTearDown(() => cache.delete(recursive: true));
+    Pdfrx.cacheDirectoryPath = cache.path;
+    await pdfrxFlutterInitialize();
+
+    final document = await PdfDocument.openFile(
+      File('test/fixtures/reader_no_text.pdf').absolute.path,
+    );
+    addTearDown(document.dispose);
+
+    expect(document.pages, hasLength(1));
+    final text = await document.pages.first.loadText();
+    expect(text == null || text.fullText.trim().isEmpty, isTrue);
+  });
 }

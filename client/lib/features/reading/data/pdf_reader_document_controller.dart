@@ -9,9 +9,11 @@ import '../domain/reader_document_controller.dart';
 import '../domain/reader_outline_entry.dart';
 import '../domain/reader_position.dart';
 import '../domain/reader_position_commit_notifier.dart';
+import '../domain/reader_search_session.dart';
 import '../domain/reader_selection.dart';
 import '../domain/reading_locator.dart';
 import 'pdf_reader_math.dart';
+import 'pdf_reader_search_session.dart';
 
 /// The fit modes exposed by the PDF reader.
 enum PdfReaderFitMode {
@@ -71,6 +73,8 @@ class PdfReaderDocumentController extends ChangeNotifier
   ReaderPosition? _position;
   ReaderSelection? _selection;
   List<ReaderOutlineEntry>? _outline;
+  PdfReaderSearchSession? _activeSearchSession;
+  int _paintRevision = 0;
   PdfReaderFitMode _fitMode = PdfReaderFitMode.fitWidth;
 
   int _selectionGeneration = 0;
@@ -119,6 +123,14 @@ class PdfReaderDocumentController extends ChangeNotifier
 
   @override
   PdfReaderFitMode get fitMode => _fitMode;
+
+  /// Increments when the set of page paint callbacks changes.
+  int get paintRevision => _paintRevision;
+
+  /// Page paint callbacks contributed by the active reader tools.
+  List<PdfViewerPagePaintCallback> get pagePaintCallbacks => [
+    if (_activeSearchSession != null) _activeSearchSession!.paintCallback,
+  ];
 
   /// Attaches the viewer created by the PDF surface.
   void attach(PdfViewerController viewer) {
@@ -265,6 +277,29 @@ class PdfReaderDocumentController extends ChangeNotifier
       destination: node.dest,
       children: [for (final child in node.children) _mapOutlineNode(child)],
     );
+  }
+
+  @override
+  ReaderSearchSession createSearchSession() {
+    if (!isReady) {
+      throw StateError('The PDF viewer is not ready.');
+    }
+    final previous = _activeSearchSession;
+    if (previous != null) {
+      previous.dispose();
+    }
+    late final PdfReaderSearchSession session;
+    session = PdfReaderSearchSession(_viewer!, () {
+      if (identical(_activeSearchSession, session)) {
+        _activeSearchSession = null;
+        _paintRevision++;
+        _notify();
+      }
+    });
+    _activeSearchSession = session;
+    _paintRevision++;
+    _notify();
+    return session;
   }
 
   @override
@@ -451,6 +486,9 @@ class PdfReaderDocumentController extends ChangeNotifier
     _selectionGeneration++;
     _pendingRestoreCompleter?.complete();
     _pendingRestoreCompleter = null;
+    final searchSession = _activeSearchSession;
+    _activeSearchSession = null;
+    searchSession?.dispose();
     _viewer?.removeListener(_handleViewerChanged);
     _viewer = null;
     _positionController.close();

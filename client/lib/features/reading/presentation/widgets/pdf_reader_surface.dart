@@ -29,11 +29,13 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
   final PdfViewerController _viewer = PdfViewerController();
   late PdfViewerParams _params;
   late PdfReaderFitMode _lastFitMode;
+  late int _lastPaintRevision;
 
   @override
   void initState() {
     super.initState();
     _lastFitMode = widget.controller.fitMode;
+    _lastPaintRevision = widget.controller.paintRevision;
     widget.controller.attach(_viewer);
     widget.controller.addListener(_handleControllerChanged);
     _params = _buildParams();
@@ -47,6 +49,7 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
       widget.controller.attach(_viewer);
       widget.controller.addListener(_handleControllerChanged);
       _lastFitMode = widget.controller.fitMode;
+      _lastPaintRevision = widget.controller.paintRevision;
       _params = _buildParams();
     }
   }
@@ -60,14 +63,17 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
   void _handleControllerChanged() {
     if (!mounted) return;
     final mode = widget.controller.fitMode;
-    if (mode == _lastFitMode) return;
+    final revision = widget.controller.paintRevision;
+    if (mode == _lastFitMode && revision == _lastPaintRevision) return;
     setState(() {
       _lastFitMode = mode;
+      _lastPaintRevision = revision;
       _params = _buildParams();
     });
   }
 
   PdfViewerParams _buildParams() {
+    final paintCallbacks = widget.controller.pagePaintCallbacks;
     return PdfViewerParams(
       backgroundColor: AppColors.surfaceDark,
       layoutStrategy: SequentialPagesLayout(
@@ -79,6 +85,9 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
       pageDropShadow: null,
       limitRenderingCache: true,
       maxImageBytesCachedOnMemory: 100 * 1024 * 1024,
+      matchTextColor: AppColors.highlightYellow.withValues(alpha: 0.42),
+      activeMatchTextColor: AppColors.highlightYellow.withValues(alpha: 0.8),
+      pagePaintCallbacks: paintCallbacks.isEmpty ? null : paintCallbacks,
       textSelectionParams: PdfTextSelectionParams(
         enabled: true,
         onTextSelectionChange: _handleSelectionChanged,

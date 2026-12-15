@@ -94,5 +94,41 @@ def build_pdf(path: Path) -> None:
     path.write_bytes(b"".join(chunks + xref + [trailer]))
 
 
+def build_image_only_pdf(path: Path) -> None:
+    """Writes a one-page PDF with only a rectangle and no text operators."""
+    stream = b"0.5 0.5 0.5 rg 40 40 220 320 re f\n"
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] "
+            b"/Resources << >> /Contents 4 0 R >>"
+        ),
+        4: (
+            f"<< /Length {len(stream)} >>\nstream\n".encode("latin-1")
+            + stream
+            + b"endstream"
+        ),
+    }
+    chunks = [b"%PDF-1.4\n"]
+    offsets: dict[int, int] = {}
+    cursor = len(chunks[0])
+    for obj_id in sorted(objects):
+        offsets[obj_id] = cursor
+        chunk = f"{obj_id} 0 obj\n".encode("latin-1") + objects[obj_id] + b"\nendobj\n"
+        chunks.append(chunk)
+        cursor += len(chunk)
+    xref_offset = cursor
+    xref = [b"xref\n0 5\n0000000000 65535 f \n"]
+    for obj_id in range(1, 5):
+        xref.append(f"{offsets[obj_id]:010d} 00000 n \n".encode("latin-1"))
+    trailer = (
+        f"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
+    ).encode("latin-1")
+    path.write_bytes(b"".join(chunks + xref + [trailer]))
+
+
 if __name__ == "__main__":
-    build_pdf(Path(__file__).with_name("reader.pdf"))
+    fixture_dir = Path(__file__).parent
+    build_pdf(fixture_dir / "reader.pdf")
+    build_image_only_pdf(fixture_dir / "reader_no_text.pdf")

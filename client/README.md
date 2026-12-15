@@ -256,6 +256,49 @@ column. Long descriptions scroll with the page.
 `LibraryManagementService` owns that write order so the screen never touches the
 file system directly.
 
+## PDF reader
+
+PDF books open at `/reader/<book id>` outside the application shell, so the
+bottom navigation bar and navigation rail are hidden while reading. The reader
+renders pages with pdfrx, remembers the page, normalized offset and zoom, shows
+`Read` or `Continue reading` on Book details, and resumes the last opened PDF
+from the Reading section.
+
+### Page navigation, zoom and fit
+
+The bottom bar offers previous and next page actions, a page label that opens a
+validated jump-to-page dialog, a page slider that commits when the drag ends,
+and a progress percentage. A PDF with one page or no page count hides the page
+actions and slider. Zoom in, zoom out, the current zoom percentage, and the three
+fit modes — Fit width, Fit page and Actual size — are shown inline on wide
+windows. On compact widths they live in the View menu so the bottom bar does not
+overflow. Fit width maps to pdfrx's fill mode, Fit page to fit, and Actual size
+to none.
+
+### Contents and search
+
+Top bar actions open the shared reader panel. At 720 logical pixels and wider
+the panel is a fixed 340 pixel side panel beside the viewer; below 720 it opens
+as a modal bottom sheet with a drag handle and a close action. Tapping the active
+top bar action closes the panel; tapping another action switches to that tab.
+The panel keeps the current page when it opens or closes.
+
+- **Contents** loads the document outline once per open document, shows nested
+  entries with indentation and expand/collapse controls, jumps to entries with a
+  destination and disables entries without one. A PDF without an outline shows a
+  deliberate empty message.
+- **Search** debounces typed queries by 250 milliseconds, searches
+  case-insensitively, shows the current match and total (`3 / 17`), moves
+  through matches with next and previous that wrap at the ends, and shows the
+  page being scanned. Clearing the field or closing the panel clears the
+  matches and removes the painted search highlights. Search matches use the
+  reserved reading highlight yellow, with a stronger yellow for the active
+  match.
+
+PDF search, selection and highlights require the PDF's text layer. A scanned
+PDF without OCR shows a clear unavailable-text message instead of failing, and
+OCR is out of scope.
+
 ## Known limits
 
 - EPUB page counts and word counts are empty because EPUB is reflowable.
@@ -263,10 +306,12 @@ file system directly.
   falls back to the file name; a missing author leaves the author list empty.
 - Encrypted or password-protected PDFs are reported as failed imports. DRM or
   encrypted EPUBs are reported the same way.
+- PDF search, selection and highlights need a text layer; scanned PDFs have
+  none. OCR is out of scope.
 - Windows builds require a Windows host with Visual Studio. pdfrx also requires
   Windows Developer Mode for its native build.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- The readers and reading progress are not part of this version yet.
+- The EPUB reader, reading time and statistics arrive in later stages.
 
 ## Tests and generated code
 
