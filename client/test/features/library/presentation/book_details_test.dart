@@ -14,6 +14,8 @@ import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/library/domain/reading_status.dart';
 import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
+import 'package:wise/features/reading/data/reader_repository.dart';
+import 'package:wise/features/reading/domain/reading_locator.dart';
 
 import '../../../helpers/test_database.dart';
 
@@ -23,6 +25,7 @@ void main() {
   late AppDatabase database;
   late TestClock clock;
   late BookRepository repository;
+  late ReaderRepository readerRepository;
   late FakeBookFilePicker picker;
 
   setUp(() async {
@@ -31,6 +34,7 @@ void main() {
     database = openTestDatabase();
     clock = TestClock();
     repository = BookRepository(database, clock: clock.call);
+    readerRepository = ReaderRepository(database, clock: clock.call);
     picker = FakeBookFilePicker();
   });
 
@@ -93,6 +97,7 @@ void main() {
         bookRepositoryProvider.overrideWithValue(repository),
         bookStorageProvider.overrideWith((ref) => storage),
         bookFilePickerProvider.overrideWithValue(picker),
+        readerRepositoryProvider.overrideWithValue(readerRepository),
       ],
       child: const WiseApp(),
     );
@@ -144,6 +149,25 @@ void main() {
 
     expect(find.byKey(const ValueKey('read-book')), findsNothing);
     expect(find.byKey(const ValueKey('epub-reader-note')), findsOneWidget);
+  });
+
+  testWidgets('Read changes to Continue reading when progress exists', (
+    tester,
+  ) async {
+    writeBookFile('books/plain.pdf');
+    await seedBook(id: 'plain', title: 'Plain PDF', pageCount: 12);
+    await pumpApp(tester);
+    await openFirstBook(tester);
+    expect(find.text('Read'), findsOneWidget);
+
+    await readerRepository.saveProgress(
+      bookId: 'plain',
+      locator: PdfLocator(page: 3, offsetX: 0, offsetY: 0, zoom: 1),
+      percent: 0.25,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Continue reading'), findsOneWidget);
+    expect(find.text('Read'), findsNothing);
   });
 
   testWidgets('shows the stored metadata, status and rating', (tester) async {
@@ -289,6 +313,7 @@ void main() {
           bookRepositoryProvider.overrideWithValue(repository),
           bookStorageProvider.overrideWith((ref) => storage),
           bookFilePickerProvider.overrideWithValue(picker),
+          readerRepositoryProvider.overrideWithValue(readerRepository),
           libraryManagementServiceProvider.overrideWith(
             (ref) async => LibraryManagementService(
               repository: repository,

@@ -295,6 +295,66 @@ class BookRepository {
         .write(BooksCompanion(rating: Value(rating), updatedAt: Value(now)));
   }
 
+  /// Records that the reader opened the book.
+  ///
+  /// A `to_read` or `paused` book moves to `reading` with a start date. Other
+  /// statuses only update `lastOpenedAt` and do not churn `updatedAt`.
+  Future<void> markOpened(String id) async {
+    final now = _clock();
+    await _db.transaction(() async {
+      final current = await (_db.select(_db.books)
+            ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
+          .getSingleOrNull();
+      if (current == null) return;
+
+      final movesToReading =
+          current.status == ReadingStatus.toRead ||
+          current.status == ReadingStatus.paused;
+      if (movesToReading) {
+        await (_db.update(_db.books)
+              ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
+            .write(
+              BooksCompanion(
+                lastOpenedAt: Value(now),
+                status: Value(ReadingStatus.reading),
+                startedAt: Value(current.startedAt ?? now),
+                updatedAt: Value(now),
+              ),
+            );
+      } else {
+        await (_db.update(_db.books)
+              ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
+            .write(BooksCompanion(lastOpenedAt: Value(now)));
+      }
+    });
+  }
+
+  /// Watches the active book with the latest `lastOpenedAt`, or null.
+  Stream<LibraryBook?> watchLastOpenedBook() {
+    final query = _db.select(_db.books).join([
+      leftOuterJoin(
+        _db.bookAuthors,
+        _db.bookAuthors.bookId.equalsExp(_db.books.id),
+      ),
+      leftOuterJoin(
+        _db.authors,
+        _db.authors.id.equalsExp(_db.bookAuthors.authorId),
+      ),
+    ])
+      ..where(_db.books.deletedAt.isNull() & _db.books.lastOpenedAt.isNotNull())
+      ..orderBy([
+        OrderingTerm.desc(_db.books.lastOpenedAt),
+        OrderingTerm.asc(_db.books.id),
+        OrderingTerm.asc(_db.bookAuthors.position),
+        OrderingTerm.asc(_db.authors.name),
+      ]);
+
+    return query.watch().map((rows) {
+      final books = _groupRows(rows);
+      return books.isEmpty ? null : books.first;
+    });
+  }
+
   /// Hides the book from the shelf and keeps its row as a tombstone.
   ///
   /// Reader progress, bookmarks and highlights belonging to the book are

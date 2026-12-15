@@ -6,12 +6,16 @@ import 'package:wise/features/reading/data/pdf_reader_document_controller.dart';
 import 'package:wise/features/reading/domain/reader_document_controller.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
 import 'package:wise/features/reading/domain/reader_position.dart';
+import 'package:wise/features/reading/domain/reader_position_commit_notifier.dart';
 import 'package:wise/features/reading/domain/reader_selection.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 
 /// An in-memory reader controller used by widget tests.
 class FakeReaderDocumentController extends ChangeNotifier
-    implements ReaderDocumentController, PdfReaderControls {
+    implements
+        ReaderDocumentController,
+        PdfReaderControls,
+        ReaderPositionCommitNotifier {
   FakeReaderDocumentController({
     this.format = BookFormat.pdf,
     int? pageCount = 12,
@@ -40,6 +44,8 @@ class FakeReaderDocumentController extends ChangeNotifier
   bool disposed = false;
 
   List<ReadingLocator> restoreCalls = [];
+  Completer<void>? restoreGate;
+  int commitCount = 0;
   List<int> goToPageCalls = [];
   List<ReaderOutlineEntry> outlineEntries = const [];
   int loadOutlineCalls = 0;
@@ -53,6 +59,11 @@ class FakeReaderDocumentController extends ChangeNotifier
       StreamController<ReaderPosition>.broadcast();
   final StreamController<ReaderSelection?> _selectionController =
       StreamController<ReaderSelection?>.broadcast();
+  final StreamController<void> _commitController =
+      StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get positionCommitStream => _commitController.stream;
 
   @override
   int? get pageCount => _pageCount;
@@ -91,6 +102,8 @@ class FakeReaderDocumentController extends ChangeNotifier
   @override
   Future<void> restore(ReadingLocator locator) async {
     restoreCalls.add(locator);
+    final gate = restoreGate;
+    if (gate != null) await gate.future;
     if (locator is! PdfLocator) return;
     final count = _pageCount ?? 0;
     final page = count > 0 ? locator.page.clamp(1, count) : locator.page;
@@ -182,12 +195,20 @@ class FakeReaderDocumentController extends ChangeNotifier
     notifyListeners();
   }
 
+  void emitCommit() {
+    commitCount++;
+    if (!_commitController.isClosed) {
+      _commitController.add(null);
+    }
+  }
+
   @override
   void dispose() {
     if (disposed) return;
     disposed = true;
     _positionController.close();
     _selectionController.close();
+    _commitController.close();
     super.dispose();
   }
 }

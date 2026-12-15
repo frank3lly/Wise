@@ -103,11 +103,11 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
   }
 
   void _handlePageChanged(int? pageNumber) {
-    widget.controller.refreshPosition();
+    widget.controller.notifyPageChanged();
   }
 
   void _handleInteractionEnd(ScaleEndDetails details) {
-    widget.controller.refreshPosition();
+    widget.controller.notifyInteractionEnd();
   }
 
   Widget _buildLoadingBanner(

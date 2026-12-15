@@ -123,6 +123,11 @@ final bookDetailsProvider = FutureProvider.family<BookDetails?, String>((
   return ref.watch(bookRepositoryProvider).getBook(bookId);
 });
 
+/// The active book with the latest opened timestamp, if any.
+final lastOpenedBookProvider = StreamProvider<LibraryBook?>((ref) {
+  return ref.watch(bookRepositoryProvider).watchLastOpenedBook();
+});
+
 /// Coordinates tombstone writes and local file removal.
 final libraryManagementServiceProvider =
     FutureProvider<LibraryManagementService>((ref) async {

@@ -289,10 +289,94 @@ void main() {
     clock.advance();
     await repository.updateStatus('one', ReadingStatus.finished);
     await repository.updateRating('one', 5);
+    await repository.markOpened('one');
 
     final unchanged = await database.select(database.books).getSingle();
     expect(unchanged.status, ReadingStatus.toRead);
     expect(unchanged.rating, isNull);
     expect(unchanged.updatedAt, tombstone.updatedAt);
+    expect(unchanged.lastOpenedAt, isNull);
+  });
+
+  test('markOpened moves to_read and paused books to reading', () async {
+    await addBook(id: 'one', title: 'One');
+    clock.advance();
+    await repository.markOpened('one');
+
+    var book = await repository.getBook('one');
+    expect(book!.status, ReadingStatus.reading);
+    expect(book.startedAt, clock.current);
+    expect(book.lastOpenedAt, clock.current);
+    expect(book.updatedAt, clock.current);
+
+    final startedAt = book.startedAt;
+    final firstUpdatedAt = book.updatedAt;
+    clock.advance();
+    await repository.markOpened('one');
+    book = await repository.getBook('one');
+    expect(book!.status, ReadingStatus.reading);
+    expect(book.startedAt, startedAt);
+    expect(book.updatedAt, firstUpdatedAt);
+    expect(book.lastOpenedAt, clock.current);
+
+    await repository.updateStatus('one', ReadingStatus.paused);
+    final pausedUpdatedAt = (await repository.getBook('one'))!.updatedAt;
+    clock.advance();
+    await repository.markOpened('one');
+    book = await repository.getBook('one');
+    expect(book!.status, ReadingStatus.reading);
+    expect(book.startedAt, startedAt);
+    expect(book.updatedAt, clock.current);
+    expect(book.updatedAt, isNot(pausedUpdatedAt));
+    expect(book.lastOpenedAt, clock.current);
+  });
+
+  test('markOpened does not change finished, abandoned or missing books', () async {
+    await addBook(id: 'done', title: 'Done', status: ReadingStatus.finished);
+    await addBook(id: 'gone', title: 'Gone', status: ReadingStatus.abandoned);
+    final doneBefore = await repository.getBook('done');
+    final goneBefore = await repository.getBook('gone');
+
+    clock.advance();
+    await repository.markOpened('done');
+    await repository.markOpened('gone');
+    await repository.markOpened('missing');
+
+    final done = await repository.getBook('done');
+    final gone = await repository.getBook('gone');
+    expect(done!.status, ReadingStatus.finished);
+    expect(done.updatedAt, doneBefore!.updatedAt);
+    expect(done.lastOpenedAt, clock.current);
+    expect(gone!.status, ReadingStatus.abandoned);
+    expect(gone.updatedAt, goneBefore!.updatedAt);
+    expect(gone.lastOpenedAt, clock.current);
+  });
+
+  test('watchLastOpenedBook returns the latest active book with authors', () async {
+    expect(await repository.watchLastOpenedBook().first, isNull);
+
+    await addBook(
+      id: 'first',
+      title: 'First',
+      authors: ['Ada Lovelace', 'Grace Hopper'],
+    );
+    clock.advance(const Duration(minutes: 5));
+    await addBook(id: 'second', title: 'Second', authors: ['Neil Gaiman']);
+    clock.advance(const Duration(minutes: 5));
+    await repository.markOpened('first');
+
+    var latest = await repository.watchLastOpenedBook().first;
+    expect(latest!.id, 'first');
+    expect(latest.authors, ['Ada Lovelace', 'Grace Hopper']);
+
+    clock.advance(const Duration(minutes: 5));
+    await repository.markOpened('second');
+    latest = await repository.watchLastOpenedBook().first;
+    expect(latest!.id, 'second');
+    expect(latest.authors, ['Neil Gaiman']);
+
+    await repository.softDelete('second');
+    latest = await repository.watchLastOpenedBook().first;
+    expect(latest!.id, 'first');
   });
 }

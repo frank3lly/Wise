@@ -8,6 +8,7 @@ import '../../library/domain/book_format.dart';
 import '../domain/reader_document_controller.dart';
 import '../domain/reader_outline_entry.dart';
 import '../domain/reader_position.dart';
+import '../domain/reader_position_commit_notifier.dart';
 import '../domain/reader_selection.dart';
 import '../domain/reading_locator.dart';
 import 'pdf_reader_math.dart';
@@ -52,7 +53,10 @@ PdfFitMode pdfFitModeFor(PdfReaderFitMode mode) {
 
 /// [ReaderDocumentController] backed by pdfrx.
 class PdfReaderDocumentController extends ChangeNotifier
-    implements ReaderDocumentController, PdfReaderControls {
+    implements
+        ReaderDocumentController,
+        PdfReaderControls,
+        ReaderPositionCommitNotifier {
   PdfReaderDocumentController({required this.filePath});
 
   final String filePath;
@@ -75,6 +79,8 @@ class PdfReaderDocumentController extends ChangeNotifier
       StreamController<ReaderPosition>.broadcast();
   final StreamController<ReaderSelection?> _selectionController =
       StreamController<ReaderSelection?>.broadcast();
+  final StreamController<void> _commitController =
+      StreamController<void>.broadcast();
 
   @override
   BookFormat get format => BookFormat.pdf;
@@ -107,6 +113,9 @@ class PdfReaderDocumentController extends ChangeNotifier
 
   @override
   Stream<ReaderSelection?> get selectionStream => _selectionController.stream;
+
+  @override
+  Stream<void> get positionCommitStream => _commitController.stream;
 
   @override
   PdfReaderFitMode get fitMode => _fitMode;
@@ -283,6 +292,28 @@ class PdfReaderDocumentController extends ChangeNotifier
     _notify();
   }
 
+  /// Called by the viewer when the current page changes.
+  void notifyPageChanged() {
+    if (_disposed) return;
+    _refreshPosition();
+    _notify();
+    _emitCommit();
+  }
+
+  /// Called by the viewer when a pan, zoom or scroll gesture ends.
+  void notifyInteractionEnd() {
+    if (_disposed) return;
+    _refreshPosition();
+    _notify();
+    _emitCommit();
+  }
+
+  void _emitCommit() {
+    if (!_commitController.isClosed) {
+      _commitController.add(null);
+    }
+  }
+
   /// Converts a pdfrx text selection into normalized page locators.
   Future<void> handleTextSelectionChanged(PdfTextSelection selection) async {
     final generation = ++_selectionGeneration;
@@ -424,6 +455,7 @@ class PdfReaderDocumentController extends ChangeNotifier
     _viewer = null;
     _positionController.close();
     _selectionController.close();
+    _commitController.close();
     super.dispose();
   }
 }

@@ -5,10 +5,13 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
+import '../../library/data/book_repository.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/domain/book_details.dart';
 import '../../library/domain/book_format.dart';
+import '../application/reader_progress_controller.dart';
 import '../data/pdf_reader_document_controller.dart';
+import '../data/reader_repository.dart';
 import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
 import '../domain/reader_selection.dart';
@@ -29,6 +32,7 @@ class ReaderScreen extends ConsumerWidget {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: details.when(
+          skipLoadingOnReload: true,
           loading: () => _ReaderLoading(onBack: () => _goBack(context)),
           error: (error, stackTrace) => _ReaderMessage(
             eyebrow: 'READER / ERROR',
@@ -106,20 +110,30 @@ class _PdfReaderView extends ConsumerStatefulWidget {
   ConsumerState<_PdfReaderView> createState() => _PdfReaderViewState();
 }
 
-class _PdfReaderViewState extends ConsumerState<_PdfReaderView> {
+class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
+    with WidgetsBindingObserver {
   late final ReaderDocumentController _controller;
+  late final ReaderProgressController _progress;
   StreamSubscription<ReaderPosition>? _positionSubscription;
   StreamSubscription<ReaderSelection?>? _selectionSubscription;
   ReaderPosition? _position;
   ReaderSelection? _selection;
   double? _dragPage;
+  bool _progressLoaded = false;
+  int _initialPage = 1;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = ref.read(readerDocumentControllerFactoryProvider)(
       widget.book,
       widget.filePath,
+    );
+    _progress = ReaderProgressController(
+      bookId: widget.book.id,
+      repository: ref.read(readerRepositoryProvider),
+      document: _controller,
     );
     _position = _controller.position;
     _selection = _controller.selection;
@@ -129,16 +143,50 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView> {
     if (controller is Listenable) {
       (controller as Listenable).addListener(_onControllerChanged);
     }
+    unawaited(_loadProgress());
+    unawaited(_markOpened());
+  }
+
+  Future<void> _loadProgress() async {
+    try {
+      await _progress.load();
+    } catch (_) {
+      // Invalid or unreadable progress starts the reader at page 1.
+    }
+    if (!mounted) return;
+    setState(() {
+      _progressLoaded = true;
+      _initialPage = _progress.initialPage;
+    });
+    _progress.start();
+  }
+
+  Future<void> _markOpened() async {
+    try {
+      await ref.read(bookRepositoryProvider).markOpened(widget.book.id);
+      if (mounted) {
+        ref.invalidate(bookDetailsProvider(widget.book.id));
+      }
+    } catch (_) {
+      // Recording the open time must never interrupt reading.
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _progress.handleAppLifecycleState(state);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _selectionSubscription?.cancel();
     final controller = _controller;
     if (controller is Listenable) {
       (controller as Listenable).removeListener(_onControllerChanged);
     }
+    unawaited(_progress.dispose());
     _controller.dispose();
     super.dispose();
   }
@@ -159,7 +207,9 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView> {
     setState(() {});
   }
 
-  void _goBack() {
+  Future<void> _goBack() async {
+    await _progress.flush();
+    if (!mounted) return;
     final router = GoRouter.of(context);
     if (router.canPop()) {
       router.pop();
@@ -184,6 +234,27 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_progressLoaded) {
+      return Column(
+        children: [
+          _ReaderTopBar(
+            title: widget.book.title,
+            onBack: () => unawaited(_goBack()),
+          ),
+          const Expanded(
+            child: Center(
+              key: ValueKey('reader-progress-loading'),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 1.5),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     final controls = _controller is PdfReaderControls
         ? _controller as PdfReaderControls
         : null;
@@ -199,7 +270,7 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView> {
       children: [
         _ReaderTopBar(
           title: widget.book.title,
-          onBack: _goBack,
+          onBack: () => unawaited(_goBack()),
           actions: const [],
         ),
         Expanded(
@@ -207,8 +278,8 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView> {
             context: context,
             controller: _controller,
             filePath: widget.filePath,
-            initialPageNumber: 1,
-            onBack: _goBack,
+            initialPageNumber: _initialPage,
+            onBack: () => unawaited(_goBack()),
           ),
         ),
         if (controls != null)
@@ -743,7 +814,7 @@ class _ReaderMessage extends StatelessWidget {
     final theme = Theme.of(context);
     return Column(
       children: [
-        _ReaderTopBar(title: 'Reader', onBack: onBack),
+        _ReaderTopBar(title: 'Reader', onBack: onBack, actions: const []),
         Expanded(
           child: Center(
             child: SingleChildScrollView(

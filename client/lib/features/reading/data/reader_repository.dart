@@ -320,3 +320,11 @@ class ReaderRepository {
 final readerRepositoryProvider = Provider<ReaderRepository>((ref) {
   return ReaderRepository(ref.watch(appDatabaseProvider));
 });
+
+/// Watches the active reading progress for one book.
+final readerProgressProvider = StreamProvider.family<ReadingProgress?, String>((
+  ref,
+  bookId,
+) {
+  return ref.watch(readerRepositoryProvider).watchProgress(bookId);
+});

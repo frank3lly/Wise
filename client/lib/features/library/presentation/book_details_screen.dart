@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../design/tokens.dart';
+import '../../reading/data/reader_repository.dart';
 import '../data/book_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/book_details.dart';
@@ -218,6 +219,9 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
       builder: (context, constraints) {
         final theme = Theme.of(context);
         final wide = constraints.maxWidth >= AppBreakpoints.medium;
+        final progress = book.format == BookFormat.pdf
+            ? ref.watch(readerProgressProvider(book.id)).asData?.value
+            : null;
 
         final cover = SizedBox(
           width: wide ? 280 : 200,
@@ -240,7 +244,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
                 onPressed: () =>
                     GoRouter.of(context).push('/reader/${book.id}'),
                 icon: const Icon(Icons.chrome_reader_mode_outlined, size: 16),
-                label: const Text('Read'),
+                label: Text(progress == null ? 'Read' : 'Continue reading'),
                 style: FilledButton.styleFrom(
                   shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.all(

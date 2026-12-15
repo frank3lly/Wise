@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,9 +12,12 @@ import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/library/domain/reading_status.dart';
 import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
 import 'package:wise/features/reading/data/pdf_reader_document_controller.dart';
+import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
+import 'package:wise/features/reading/domain/reading_progress.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
 
@@ -26,6 +30,7 @@ void main() {
   late AppDatabase database;
   late TestClock clock;
   late BookRepository repository;
+  late ReaderRepository readerRepository;
   late FakeReaderDocumentController fake;
 
   setUp(() async {
@@ -34,6 +39,7 @@ void main() {
     database = openTestDatabase();
     clock = TestClock();
     repository = BookRepository(database, clock: clock.call);
+    readerRepository = ReaderRepository(database, clock: clock.call);
     fake = FakeReaderDocumentController();
   });
 
@@ -68,7 +74,11 @@ void main() {
     }
   }
 
-  Widget readerApp(String bookId) {
+  Widget readerApp(
+    String bookId, {
+    ReaderRepository? progressRepository,
+    ValueChanged<int>? onInitialPage,
+  }) {
     final router = GoRouter(
       initialLocation: '/reader/$bookId',
       routes: [
@@ -88,18 +98,22 @@ void main() {
       overrides: [
         bookRepositoryProvider.overrideWithValue(repository),
         bookStorageProvider.overrideWith((ref) => storage),
+        readerRepositoryProvider.overrideWithValue(
+          progressRepository ?? readerRepository,
+        ),
         readerDocumentControllerFactoryProvider.overrideWithValue(
           (book, filePath) => fake,
         ),
-        readerSurfaceBuilderProvider.overrideWithValue(
-          ({
-            required context,
-            required controller,
-            required filePath,
-            required initialPageNumber,
-            required onBack,
-          }) => const FakeReaderSurface(),
-        ),
+        readerSurfaceBuilderProvider.overrideWithValue(({
+          required context,
+          required controller,
+          required filePath,
+          required initialPageNumber,
+          required onBack,
+        }) {
+          onInitialPage?.call(initialPageNumber);
+          return const FakeReaderSurface();
+        }),
       ],
       child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
     );
@@ -109,12 +123,20 @@ void main() {
     WidgetTester tester, {
     String bookId = 'book',
     Size size = const Size(800, 900),
+    ReaderRepository? progressRepository,
+    ValueChanged<int>? onInitialPage,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(readerApp(bookId));
+    await tester.pumpWidget(
+      readerApp(
+        bookId,
+        progressRepository: progressRepository,
+        onInitialPage: onInitialPage,
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -129,6 +151,92 @@ void main() {
     expect(find.byKey(const ValueKey('reader-loading')), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+  });
+
+  testWidgets('shows loading while saved progress loads and restores it', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    final savedLocator = PdfLocator(
+      page: 5,
+      offsetX: 0.2,
+      offsetY: 0.3,
+      zoom: 1.5,
+    );
+    await readerRepository.saveProgress(
+      bookId: 'book',
+      locator: savedLocator,
+      percent: 5 / 12,
+    );
+    final delayed = DelayedReaderRepository(database, clock: clock.call);
+    delayed.gate = Completer<void>();
+    int? initialPage;
+
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      readerApp(
+        'book',
+        progressRepository: delayed,
+        onInitialPage: (page) => initialPage = page,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('reader-progress-loading')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsNothing);
+
+    delayed.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+    expect(initialPage, 5);
+    expect(fake.restoreCalls.single, savedLocator);
+    expect(find.text('Page 5 / 12'), findsOneWidget);
+  });
+
+  testWidgets('starts at page 1 when there is no saved progress', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    int? initialPage;
+    await pumpReader(tester, onInitialPage: (page) => initialPage = page);
+
+    expect(initialPage, 1);
+    expect(fake.restoreCalls, isEmpty);
+    expect(find.text('Page 1 / 12'), findsOneWidget);
+  });
+
+  testWidgets('opening a PDF marks it as reading', (tester) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    final book = await repository.getBook('book');
+    expect(book!.status, ReadingStatus.reading);
+    expect(book.lastOpenedAt, isNotNull);
+    expect(book.startedAt, isNotNull);
+  });
+
+  testWidgets('flushes pending progress before the back action leaves', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+
+    fake.emitPosition(PdfLocator(page: 4, offsetX: 0.1, offsetY: 0.2, zoom: 1));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('reader-back')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Library route'), findsOneWidget);
+    final progress = await readerRepository.getProgress('book');
+    expect((progress!.locator as PdfLocator).page, 4);
   });
 
   testWidgets('shows a not-found state for a missing book', (tester) async {
@@ -346,6 +454,7 @@ void main() {
         overrides: [
           bookRepositoryProvider.overrideWithValue(repository),
           bookStorageProvider.overrideWith((ref) => storage),
+          readerRepositoryProvider.overrideWithValue(readerRepository),
           readerDocumentControllerFactoryProvider.overrideWithValue(
             (book, filePath) => fake,
           ),
@@ -379,4 +488,17 @@ void main() {
     expect(find.byKey(const ValueKey('read-book')), findsOneWidget);
     expect(fake.disposed, isTrue);
   });
+}
+
+class DelayedReaderRepository extends ReaderRepository {
+  DelayedReaderRepository(super.db, {super.clock});
+
+  Completer<void>? gate;
+
+  @override
+  Future<ReadingProgress?> getProgress(String bookId) async {
+    final pending = gate;
+    if (pending != null) await pending.future;
+    return super.getProgress(bookId);
+  }
 }
