@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:wise/features/reading/data/pdf_reader_math.dart';
+import 'package:wise/features/reading/domain/reading_locator.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -71,6 +72,50 @@ void main() {
       expect(rect.bottom, lessThanOrEqualTo(1));
     }
   });
+
+  test(
+    'reader.pdf text selection rects round-trip through the locator codec',
+    () async {
+      final cache = await Directory.systemTemp.createTemp('wise_pdfrx_select_');
+      addTearDown(() => cache.delete(recursive: true));
+      Pdfrx.cacheDirectoryPath = cache.path;
+      await pdfrxFlutterInitialize();
+
+      final document = await PdfDocument.openFile(
+        File('test/fixtures/reader.pdf').absolute.path,
+      );
+      addTearDown(document.dispose);
+
+      final page = document.pages[3];
+      final pageText = await page.loadStructuredText();
+      expect(pageText, isNotNull);
+      final start = pageText.fullText.indexOf('needle');
+      expect(start, greaterThanOrEqualTo(0));
+      final range = PdfPageTextRange(
+        pageText: pageText,
+        start: start,
+        end: start + 'needle'.length,
+      );
+      const pageRect = Rect.fromLTWH(0, 0, 420, 595);
+      final rects = <Rect>[];
+      for (final fragment in range.enumerateFragmentBoundingRects()) {
+        rects.add(
+          fragment.bounds.toRect(page: page, scaledPageSize: pageRect.size),
+        );
+      }
+      final normalized = normalizePageRects(rects, pageSize: pageRect.size);
+      expect(normalized, isNotEmpty);
+      final locator = PdfLocator(
+        page: 4,
+        offsetX: normalized.first.x,
+        offsetY: normalized.first.y,
+        zoom: 1.5,
+        rects: normalized,
+      );
+      final decoded = ReadingLocator.decode(locator.encode());
+      expect(decoded, locator);
+    },
+  );
 
   test('reader_no_text.pdf has an empty text layer', () async {
     final cache = await Directory.systemTemp.createTemp('wise_pdfrx_notext_');

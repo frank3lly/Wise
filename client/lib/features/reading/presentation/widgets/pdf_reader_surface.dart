@@ -5,6 +5,8 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../design/tokens.dart';
 import '../../data/pdf_reader_document_controller.dart';
+import '../../domain/highlight.dart';
+import 'pdf_highlight_painter.dart';
 
 /// Hosts the native pdfrx viewer and wires it to a document controller.
 class PdfReaderSurface extends StatefulWidget {
@@ -13,12 +15,18 @@ class PdfReaderSurface extends StatefulWidget {
     required this.controller,
     required this.filePath,
     required this.onBack,
+    required this.highlights,
+    required this.onHighlightTap,
+    required this.onCreateHighlight,
     this.initialPageNumber = 1,
   });
 
   final PdfReaderDocumentController controller;
   final String filePath;
   final VoidCallback onBack;
+  final List<Highlight> highlights;
+  final ValueChanged<Highlight> onHighlightTap;
+  final VoidCallback onCreateHighlight;
   final int initialPageNumber;
 
   @override
@@ -51,6 +59,8 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
       _lastFitMode = widget.controller.fitMode;
       _lastPaintRevision = widget.controller.paintRevision;
       _params = _buildParams();
+    } else if (!identical(oldWidget.highlights, widget.highlights)) {
+      _params = _buildParams();
     }
   }
 
@@ -73,7 +83,14 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
   }
 
   PdfViewerParams _buildParams() {
-    final paintCallbacks = widget.controller.pagePaintCallbacks;
+    final searchCallbacks = widget.controller.pagePaintCallbacks;
+    final highlightPainter = widget.highlights.isEmpty
+        ? null
+        : PdfHighlightPainter(widget.highlights);
+    final paintCallbacks = <PdfViewerPagePaintCallback>[
+      if (highlightPainter != null) highlightPainter.paint,
+      ...searchCallbacks,
+    ];
     return PdfViewerParams(
       backgroundColor: AppColors.surfaceDark,
       layoutStrategy: SequentialPagesLayout(
@@ -92,12 +109,60 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
         enabled: true,
         onTextSelectionChange: _handleSelectionChanged,
       ),
+      onGeneralTap: _handleGeneralTap,
+      customizeContextMenuItems: _customizeContextMenu,
       onViewerReady: _handleViewerReady,
       onPageChanged: _handlePageChanged,
       onInteractionEnd: _handleInteractionEnd,
       loadingBannerBuilder: _buildLoadingBanner,
       errorBannerBuilder: _buildErrorBanner,
     );
+  }
+
+  void _customizeContextMenu(
+    PdfViewerContextMenuBuilderParams params,
+    List<ContextMenuButtonItem> items,
+  ) {
+    items.add(
+      ContextMenuButtonItem(
+        label: 'Highlight',
+        onPressed: () {
+          params.dismissContextMenu();
+          widget.onCreateHighlight();
+        },
+      ),
+    );
+  }
+
+  bool _handleGeneralTap(
+    BuildContext context,
+    PdfViewerController controller,
+    PdfViewerGeneralTapHandlerDetails details,
+  ) {
+    if (details.type != PdfViewerGeneralTapType.tap) return false;
+    final selection = widget.controller.selection;
+    if (selection != null && selection.isNotEmpty) return false;
+    if (widget.highlights.isEmpty) return false;
+    final hit = controller.getPdfPageHitTestResult(
+      details.documentPosition,
+      useDocumentLayoutCoordinates: true,
+    );
+    if (hit == null) return false;
+    final layout = controller.layout;
+    final index = hit.page.pageNumber - 1;
+    if (index < 0 || index >= layout.pageLayouts.length) return false;
+    final pageRect = layout.pageLayouts[index];
+    if (pageRect.width <= 0 || pageRect.height <= 0) return false;
+    final local = details.documentPosition - pageRect.topLeft;
+    final highlight = highlightAtNormalizedPoint(
+      highlights: widget.highlights,
+      pageNumber: hit.page.pageNumber,
+      x: local.dx / pageRect.width,
+      y: local.dy / pageRect.height,
+    );
+    if (highlight == null) return false;
+    widget.onHighlightTap(highlight);
+    return true;
   }
 
   void _handleSelectionChanged(PdfTextSelection selection) {

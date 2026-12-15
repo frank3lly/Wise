@@ -336,3 +336,10 @@ final readerBookmarksProvider = StreamProvider.family<List<Bookmark>, String>((
 ) {
   return ref.watch(readerRepositoryProvider).watchBookmarks(bookId);
 });
+
+/// Watches the active highlights for one book.
+final readerHighlightsProvider = StreamProvider.family<List<Highlight>, String>(
+  (ref, bookId) {
+    return ref.watch(readerRepositoryProvider).watchHighlights(bookId);
+  },
+);

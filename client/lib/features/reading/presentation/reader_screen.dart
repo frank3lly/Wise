@@ -9,15 +9,19 @@ import '../../library/data/book_repository.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/domain/book_details.dart';
 import '../../library/domain/book_format.dart';
+import '../application/highlight_draft_builder.dart';
 import '../application/reader_progress_controller.dart';
 import '../data/pdf_reader_document_controller.dart';
 import '../data/reader_repository.dart';
+import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
 import '../domain/reader_selection.dart';
 import 'reader_providers.dart';
+import 'widgets/highlight_sheet.dart';
 import 'widgets/reader_bookmarks_panel.dart';
 import 'widgets/reader_contents_panel.dart';
+import 'widgets/reader_highlights_panel.dart';
 import 'widgets/reader_panel.dart';
 import 'widgets/reader_search_panel.dart';
 
@@ -28,6 +32,11 @@ const List<ReaderPanelTabInfo> _readerPanelTabs = [
     id: 'bookmarks',
     label: 'Bookmarks',
     icon: Icons.bookmark_border,
+  ),
+  ReaderPanelTabInfo(
+    id: 'highlights',
+    label: 'Highlights',
+    icon: Icons.format_color_fill,
   ),
 ];
 
@@ -298,11 +307,19 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
         compact: compact,
         onClosePanel: onClosePanel,
       ),
+      'highlights' => ReaderHighlightsPanel(
+        bookId: widget.book.id,
+        controller: _controller,
+      ),
       _ => const SizedBox.shrink(),
     };
   }
 
-  List<Widget> _panelActions(bool wide, {required int bookmarkCount}) {
+  List<Widget> _panelActions(
+    bool wide, {
+    required int bookmarkCount,
+    required int highlightCount,
+  }) {
     return [
       for (final tab in _readerPanelTabs)
         _ReaderTopBarAction(
@@ -311,10 +328,76 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
           label: tab.label,
           showLabel: wide,
           active: wide && _panelOpen && _openPanelTabId == tab.id,
-          badgeCount: tab.id == 'bookmarks' ? bookmarkCount : null,
+          badgeCount: switch (tab.id) {
+            'bookmarks' => bookmarkCount,
+            'highlights' => highlightCount,
+            _ => null,
+          },
           onPressed: () => _togglePanel(tab.id),
         ),
     ];
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _createHighlightFromSelection() async {
+    final selection = _selection;
+    final controls = _controller is PdfReaderControls
+        ? _controller as PdfReaderControls
+        : null;
+    final baseDrafts = selection == null
+        ? const <HighlightDraft>[]
+        : highlightDraftsFromSelection(
+            selection: selection,
+            color: HighlightColor.yellow,
+            zoom: controls?.currentZoom,
+          );
+    if (baseDrafts.isEmpty) {
+      _showMessage(
+        'Select text to highlight. Scanned PDFs need OCR, which is not '
+        'available.',
+      );
+      return;
+    }
+    final preview = baseDrafts.map((draft) => draft.text ?? '').join(' ');
+    final repository = ref.read(readerRepositoryProvider);
+    await showHighlightSheet(
+      context,
+      previewText: preview,
+      initialColor: HighlightColor.yellow,
+      onSave: (color, note) async {
+        final drafts = highlightDraftsFromSelection(
+          selection: selection!,
+          color: color,
+          note: note,
+          zoom: controls?.currentZoom,
+        );
+        await repository.addHighlights(bookId: widget.book.id, drafts: drafts);
+      },
+    );
+    if (!mounted) return;
+    unawaited(_controller.clearSelection());
+  }
+
+  Future<void> _editHighlight(Highlight highlight) async {
+    final repository = ref.read(readerRepositoryProvider);
+    await showHighlightSheet(
+      context,
+      previewText: highlight.text ?? 'Page ${highlight.sortIndex}',
+      initialColor: highlight.color,
+      initialNote: highlight.note,
+      allowDelete: true,
+      onSave: (color, note) => repository.updateHighlight(
+        id: highlight.id,
+        color: color,
+        note: note,
+      ),
+      onDelete: () => repository.deleteHighlight(highlight.id),
+    );
   }
 
   Future<void> _openJumpDialog(int pageCount, int currentPage) async {
@@ -340,6 +423,10 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
             ?.value
             .length ??
         0;
+    final highlights =
+        ref.watch(readerHighlightsProvider(widget.book.id)).asData?.value ??
+        const <Highlight>[];
+    final highlightCount = highlights.length;
     if (!_progressLoaded) {
       return Column(
         children: [
@@ -382,6 +469,9 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
             controller: _controller,
             filePath: widget.filePath,
             initialPageNumber: _initialPage,
+            highlights: highlights,
+            onHighlightTap: (highlight) => unawaited(_editHighlight(highlight)),
+            onCreateHighlight: () => unawaited(_createHighlightFromSelection()),
             onBack: () => unawaited(_goBack()),
           ),
         ),
@@ -407,7 +497,11 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
         _ReaderTopBar(
           title: widget.book.title,
           onBack: () => unawaited(_goBack()),
-          actions: _panelActions(wide, bookmarkCount: bookmarkCount),
+          actions: _panelActions(
+            wide,
+            bookmarkCount: bookmarkCount,
+            highlightCount: highlightCount,
+          ),
         ),
         Expanded(
           child: wide && _panelOpen
@@ -451,6 +545,7 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
             _controller is PdfReaderControls)
           _SelectionHint(
             selection: _selection!,
+            onHighlight: () => unawaited(_createHighlightFromSelection()),
             onClear: () => unawaited(_controller.clearSelection()),
           ),
       ],
@@ -982,9 +1077,14 @@ class _JumpPageDialogState extends State<_JumpPageDialog> {
 }
 
 class _SelectionHint extends StatelessWidget {
-  const _SelectionHint({required this.selection, required this.onClear});
+  const _SelectionHint({
+    required this.selection,
+    required this.onHighlight,
+    required this.onClear,
+  });
 
   final ReaderSelection selection;
+  final VoidCallback onHighlight;
   final VoidCallback onClear;
 
   @override
@@ -993,8 +1093,8 @@ class _SelectionHint extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.space16,
-        vertical: AppSpacing.space8,
+        horizontal: AppSpacing.space12,
+        vertical: AppSpacing.space4,
       ),
       decoration: BoxDecoration(
         border: Border(
@@ -1009,17 +1109,31 @@ class _SelectionHint extends StatelessWidget {
           Expanded(
             child: Text(
               '${selection.text.trim().length} characters selected',
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppTypography.small.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           ),
+          const SizedBox(width: AppSpacing.space8),
           TextButton(
             key: const ValueKey('reader-clear-selection'),
             onPressed: onClear,
             child: const Text('Clear'),
+          ),
+          const SizedBox(width: AppSpacing.space4),
+          FilledButton(
+            key: const ValueKey('reader-highlight-selection'),
+            onPressed: onHighlight,
+            style: FilledButton.styleFrom(
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+              ),
+              minimumSize: const Size(48, 44),
+              textStyle: AppTypography.small,
+            ),
+            child: const Text('Highlight'),
           ),
         ],
       ),

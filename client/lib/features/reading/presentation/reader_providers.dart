@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../library/domain/book_details.dart';
 import '../data/pdf_reader_document_controller.dart';
+import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
 import 'widgets/pdf_reader_surface.dart';
 
@@ -18,6 +19,9 @@ typedef ReaderSurfaceBuilder = Widget Function({
   required ReaderDocumentController controller,
   required String filePath,
   required int initialPageNumber,
+  required List<Highlight> highlights,
+  required ValueChanged<Highlight> onHighlightTap,
+  required VoidCallback onCreateHighlight,
   required VoidCallback onBack,
 });
 
@@ -35,6 +39,9 @@ final readerSurfaceBuilderProvider = Provider<ReaderSurfaceBuilder>((ref) {
     required controller,
     required filePath,
     required initialPageNumber,
+    required highlights,
+    required onHighlightTap,
+    required onCreateHighlight,
     required onBack,
   }) {
     final pdfController = controller;
@@ -45,6 +52,9 @@ final readerSurfaceBuilderProvider = Provider<ReaderSurfaceBuilder>((ref) {
       controller: pdfController,
       filePath: filePath,
       initialPageNumber: initialPageNumber,
+      highlights: highlights,
+      onHighlightTap: onHighlightTap,
+      onCreateHighlight: onCreateHighlight,
       onBack: onBack,
     );
   };

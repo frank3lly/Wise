@@ -109,6 +109,9 @@ void main() {
           required controller,
           required filePath,
           required initialPageNumber,
+          required highlights,
+          required onHighlightTap,
+          required onCreateHighlight,
           required onBack,
         }) {
           onInitialPage?.call(initialPageNumber);
@@ -464,6 +467,9 @@ void main() {
               required controller,
               required filePath,
               required initialPageNumber,
+              required highlights,
+              required onHighlightTap,
+              required onCreateHighlight,
               required onBack,
             }) => const FakeReaderSurface(),
           ),

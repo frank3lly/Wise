@@ -314,6 +314,30 @@ bookmark asks for confirmation, then soft-deletes the row by setting its
 tombstone; it is never physically removed. Removing the book from the library
 tombstones its bookmarks in the same transaction as the book row.
 
+### Highlights and notes
+
+Selecting text in a PDF shows a Highlight action in the reader chrome and adds a
+Highlight item to the PDF text selection context menu while keeping the copy
+action available. The action opens a sheet with a preview of the selected text,
+four colors (yellow, green, blue and pink from the reading palette), an optional
+multiline note, Cancel and Save. A selection that crosses pages is stored as one
+highlight per page in a single transaction; each row keeps a text snapshot and
+anchored normalized page rectangles.
+
+Highlights are painted over the page from their normalized rectangles, so they
+stay over the same words when the page is zoomed, panned or resized. Search
+matches paint above highlights. A highlight whose page no longer exists is
+ignored when painting and kept in storage. With no text selection active, a
+single tap on a painted highlight opens the editor. Editing changes only the
+color and note; the text snapshot and locator stay fixed. Deleting a highlight
+asks for confirmation and soft-deletes it by setting its tombstone. The
+Highlights tab lists active highlights with their color mark, page, excerpt and
+note, and the top bar action shows the active highlight count.
+
+Highlights need a selectable text layer. A scanned PDF shows a clear message
+that highlights require selectable text; OCR is not available. Removing a book
+tombstones its highlights in the same transaction as the book row.
+
 ## Known limits
 
 - EPUB page counts and word counts are empty because EPUB is reflowable.
