@@ -296,11 +296,52 @@ class BookRepository {
   }
 
   /// Hides the book from the shelf and keeps its row as a tombstone.
+  ///
+  /// Reader progress, bookmarks and highlights belonging to the book are
+  /// tombstoned in the same transaction.
   Future<void> softDelete(String id) async {
     final now = _clock();
-    await (_db.update(_db.books)
-          ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
-        .write(BooksCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+    await _db.transaction(() async {
+      await (_db.update(_db.books)
+            ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
+          .write(BooksCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+
+      await (_db.update(_db.readingProgressEntries)
+            ..where(
+              (progress) =>
+                  progress.bookId.equals(id) & progress.deletedAt.isNull(),
+            ))
+          .write(
+            ReadingProgressEntriesCompanion(
+              deletedAt: Value(now),
+              updatedAt: Value(now),
+            ),
+          );
+
+      await (_db.update(_db.bookmarkEntries)
+            ..where(
+              (bookmark) =>
+                  bookmark.bookId.equals(id) & bookmark.deletedAt.isNull(),
+            ))
+          .write(
+            BookmarkEntriesCompanion(
+              deletedAt: Value(now),
+              updatedAt: Value(now),
+            ),
+          );
+
+      await (_db.update(_db.highlightEntries)
+            ..where(
+              (highlight) =>
+                  highlight.bookId.equals(id) & highlight.deletedAt.isNull(),
+            ))
+          .write(
+            HighlightEntriesCompanion(
+              deletedAt: Value(now),
+              updatedAt: Value(now),
+            ),
+          );
+    });
   }
 
   Future<LibraryBook?> _libraryBookFor(BookRow book) async {

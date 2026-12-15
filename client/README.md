@@ -103,17 +103,41 @@ Tables:
   relative book and cover paths.
 - `authors`: unique authors shared between books.
 - `book_authors`: ordered links between books and authors.
+- `reading_progress`: one active position per book, with a JSON locator, a
+  normalized percent, timestamps, tombstone and nullable device identifier.
+- `bookmarks`: saved reading locators with an optional label, ordered by sort
+  index (the PDF page number) and creation time.
+- `highlights`: saved locators with normalized rectangles, a wire colour
+  (`yellow`, `green`, `blue`, `pink`), an optional note and a text snapshot.
 
 Book and cover paths in the database are relative to the application support
 directory, so moving the application container does not break the library.
 Reading statuses are stored with their wire values (`to_read`, `reading`,
 `finished`, `paused`, `abandoned`). Date-time values are stored as ISO 8601
-text in UTC.
+text in UTC. Reader colour values are stored with their wire names.
 
-The schema starts at version 1. A later stage that changes a table must bump
-`schemaVersion` and add a migration to the `MigrationStrategy` in
+The schema is version 2. A version 1 database upgrades in place without
+losing its books, authors or links. A later stage that changes a table must
+bump `schemaVersion` and add a migration to the `MigrationStrategy` in
 `lib/core/database/app_database.dart`; installed databases are migrated in
 place, never recreated.
+
+### Reading data conventions
+
+- Page numbers are one-based everywhere: in the database, locators, interfaces
+  and page labels.
+- Normalized values use the top-left corner of the rendered page as the
+  origin. X grows to the right and Y grows down, and values are clamped to 0
+  through 1.
+- PDF locators are JSON objects with the contract fields `kind: "pdf"`,
+  `page`, `offset_x`, `offset_y`, `zoom` and an optional `rects` array of
+  `{x, y, width, height}` objects. Empty rectangles are omitted.
+- Reading progress is a single row per book. For PDFs, `percent` is
+  `page / pageCount`, clamped to 0 through 1.
+- Every reader row has a UUID version 4 identifier, UTC timestamps and a
+  nullable tombstone. `deviceId` stays null until sync exists. Deleting a
+  bookmark or highlight sets `deletedAt`; removing a book tombstones its
+  progress, bookmarks and highlights in the same transaction as the book.
 
 Generated Drift code lives next to the schema and is committed. After changing
 a table or converter, regenerate it:

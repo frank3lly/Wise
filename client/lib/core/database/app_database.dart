@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../features/library/domain/book_format.dart';
 import '../../features/library/domain/reading_status.dart';
+import '../../features/reading/domain/highlight.dart';
 import 'converters.dart';
 
 part 'app_database.g.dart';
@@ -99,19 +100,137 @@ class BookAuthors extends Table {
   Set<Column<Object>> get primaryKey => {bookId, authorId};
 }
 
-/// The local source of truth for the library.
-@DriftDatabase(tables: [Books, Authors, BookAuthors])
+/// The saved position for one book.
+@DataClassName('ReadingProgressRow')
+@TableIndex(name: 'reading_progress_book', columns: {#bookId}, unique: true)
+class ReadingProgressEntries extends Table {
+  @override
+  String get tableName => 'reading_progress';
+
+  TextColumn get id => text()();
+
+  TextColumn get bookId => text().references(Books, #id)();
+
+  /// JSON encoded reading locator.
+  TextColumn get locator => text()();
+
+  RealColumn get percent => real()();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  DateTimeColumn get updatedAt => dateTime()();
+
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  TextColumn get deviceId => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Saved reading positions with optional labels.
+@DataClassName('BookmarkRow')
+@TableIndex(name: 'bookmarks_book', columns: {#bookId})
+@TableIndex(name: 'bookmarks_book_sort', columns: {#bookId, #sortIndex})
+class BookmarkEntries extends Table {
+  @override
+  String get tableName => 'bookmarks';
+
+  TextColumn get id => text()();
+
+  TextColumn get bookId => text().references(Books, #id)();
+
+  /// JSON encoded reading locator.
+  TextColumn get locator => text()();
+
+  /// Page number for PDF bookmarks.
+  IntColumn get sortIndex => integer()();
+
+  TextColumn get label => text().nullable()();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  DateTimeColumn get updatedAt => dateTime()();
+
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  TextColumn get deviceId => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Text highlights with optional notes and text snapshots.
+@DataClassName('HighlightRow')
+@TableIndex(name: 'highlights_book', columns: {#bookId})
+@TableIndex(name: 'highlights_book_sort', columns: {#bookId, #sortIndex})
+class HighlightEntries extends Table {
+  @override
+  String get tableName => 'highlights';
+
+  TextColumn get id => text()();
+
+  TextColumn get bookId => text().references(Books, #id)();
+
+  /// JSON encoded reading locator with normalized rectangles.
+  TextColumn get locator => text()();
+
+  /// Page number for PDF highlights.
+  IntColumn get sortIndex => integer()();
+
+  TextColumn get color => text().map(const HighlightColorConverter())();
+
+  TextColumn get note => text().nullable()();
+
+  /// Snapshot of the selected text.
+  TextColumn get textContent => text().named('text').nullable()();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  DateTimeColumn get updatedAt => dateTime()();
+
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  TextColumn get deviceId => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// The local source of truth for the library and reader.
+@DriftDatabase(
+  tables: [
+    Books,
+    Authors,
+    BookAuthors,
+    ReadingProgressEntries,
+    BookmarkEntries,
+    HighlightEntries,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration {
     return MigrationStrategy(
       onCreate: (migrator) async {
         await migrator.createAll();
+      },
+      onUpgrade: (migrator, from, to) async {
+        if (from < 2) {
+          await migrator.createTable(readingProgressEntries);
+          await migrator.createTable(bookmarkEntries);
+          await migrator.createTable(highlightEntries);
+          await migrator.createIndex(readingProgressBook);
+          await migrator.createIndex(bookmarksBook);
+          await migrator.createIndex(bookmarksBookSort);
+          await migrator.createIndex(highlightsBook);
+          await migrator.createIndex(highlightsBookSort);
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
