@@ -1,0 +1,2231 @@
+openapi: 3.1.0
+
+info:
+  title: Wise API
+  version: 1.0.0
+  description: |
+    The version 1 HTTP surface of Wise, a personal reading hub. The
+    client stores book files locally; the server stores library metadata,
+    reading progress, annotations, reading sessions and the change feed used
+    to synchronize devices.
+
+    One owner is supported in the first version. Health, ping and device
+    registration are public. Every other operation requires a device bearer
+    token.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Wise-Proprietary
+
+servers:
+  - url: /
+    description: The deployment origin. The client supplies the server host.
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: System
+    description: Liveness, readiness and keepalive endpoints.
+  - name: Devices
+    description: Device registration and token revocation.
+  - name: Authors
+    description: Author records shared by books.
+  - name: Books
+    description: Book metadata and library records.
+  - name: Progress
+    description: One reading position per book and owner.
+  - name: Bookmarks
+    description: Saved positions in a book.
+  - name: Highlights
+    description: Highlighted ranges and their notes.
+  - name: Collections
+    description: Named groups of books.
+  - name: Reading Sessions
+    description: Append-only reading time records.
+  - name: Sync
+    description: Push, pull and cursor state for device synchronization.
+  - name: Statistics
+    description: Reading time summaries computed from stored sessions.
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Report infrastructure liveness
+      description: Returns the service identity and time without touching the database.
+      security: []
+      responses:
+        '200':
+          description: The service is alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/ping:
+    get:
+      tags: [System]
+      operationId: ping
+      summary: Keep the service awake
+      description: Cheap keepalive used by the client while it reads. It does not touch the database.
+      security: []
+      responses:
+        '204':
+          description: The service is awake.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/ready:
+    get:
+      tags: [System]
+      operationId: getReadiness
+      summary: Report database readiness
+      description: Checks that the database is reachable. A failed check returns 503.
+      responses:
+        '200':
+          description: The database is reachable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: The database is not reachable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+
+  /api/v1/devices/register:
+    post:
+      tags: [Devices]
+      operationId: registerDevice
+      summary: Register a device
+      description: |
+        Exchanges the bootstrap secret for a device record and a long-lived
+        token. The token is returned once and stored hashed on the server.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+      responses:
+        '201':
+          description: The device was registered. The token is shown only in this response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/devices:
+    get:
+      tags: [Devices]
+      operationId: listDevices
+      summary: List registered devices
+      description: Returns the devices owned by the current user, including revoked devices.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: The device list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/devices/{device_id}:
+    delete:
+      tags: [Devices]
+      operationId: revokeDevice
+      summary: Revoke a device token
+      description: Revokes the device token and keeps the device record and its data.
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '204':
+          description: The device token was revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/authors:
+    get:
+      tags: [Authors]
+      operationId: listAuthors
+      summary: List authors
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IncludeDeleted'
+      responses:
+        '200':
+          description: The author list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Authors]
+      operationId: createAuthor
+      summary: Create an author
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorCreate'
+      responses:
+        '201':
+          description: The created author.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Author'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/authors/{author_id}:
+    get:
+      tags: [Authors]
+      operationId: getAuthor
+      summary: Get an author
+      parameters:
+        - $ref: '#/components/parameters/AuthorId'
+      responses:
+        '200':
+          description: The author.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Author'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Authors]
+      operationId: updateAuthor
+      summary: Update an author
+      parameters:
+        - $ref: '#/components/parameters/AuthorId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorUpdate'
+      responses:
+        '200':
+          description: The updated author.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Author'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Authors]
+      operationId: deleteAuthor
+      summary: Delete an author
+      description: Soft-deletes the author by setting its tombstone timestamp.
+      parameters:
+        - $ref: '#/components/parameters/AuthorId'
+      responses:
+        '204':
+          description: The author was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/books:
+    get:
+      tags: [Books]
+      operationId: listBooks
+      summary: List books
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IncludeDeleted'
+        - name: status
+          in: query
+          description: Filter by reading status.
+          schema:
+            $ref: '#/components/schemas/ReadingStatus'
+        - name: search
+          in: query
+          description: Case-insensitive title and author search.
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: The book list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Books]
+      operationId: createBook
+      summary: Create a book
+      description: Creates a book record. A file with the same hash, format and owner reuses the existing record.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookCreate'
+      responses:
+        '201':
+          description: The created or matched book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/books/{book_id}:
+    get:
+      tags: [Books]
+      operationId: getBook
+      summary: Get a book
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+      responses:
+        '200':
+          description: The book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Books]
+      operationId: updateBook
+      summary: Update a book
+      description: Updates metadata. Supplying author_ids replaces the book's author list.
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookUpdate'
+      responses:
+        '200':
+          description: The updated book.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Books]
+      operationId: deleteBook
+      summary: Delete a book
+      description: Soft-deletes the book by setting its tombstone timestamp.
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+      responses:
+        '204':
+          description: The book was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/books/{book_id}/progress:
+    get:
+      tags: [Progress]
+      operationId: getReadingProgress
+      summary: Get the reading progress of a book
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+      responses:
+        '200':
+          description: The stored reading progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingProgress'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Progress]
+      operationId: putReadingProgress
+      summary: Replace the reading progress of a book
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadingProgressUpdate'
+      responses:
+        '200':
+          description: The stored reading progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingProgress'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/books/{book_id}/bookmarks:
+    get:
+      tags: [Bookmarks]
+      operationId: listBookmarks
+      summary: List the bookmarks of a book
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IncludeDeleted'
+      responses:
+        '200':
+          description: The bookmark list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookmarkList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Bookmarks]
+      operationId: createBookmark
+      summary: Create a bookmark
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookmarkCreate'
+      responses:
+        '201':
+          description: The created bookmark.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bookmark'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/bookmarks/{bookmark_id}:
+    patch:
+      tags: [Bookmarks]
+      operationId: updateBookmark
+      summary: Update a bookmark
+      parameters:
+        - $ref: '#/components/parameters/BookmarkId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookmarkUpdate'
+      responses:
+        '200':
+          description: The updated bookmark.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bookmark'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Bookmarks]
+      operationId: deleteBookmark
+      summary: Delete a bookmark
+      description: Soft-deletes the bookmark by setting its tombstone timestamp.
+      parameters:
+        - $ref: '#/components/parameters/BookmarkId'
+      responses:
+        '204':
+          description: The bookmark was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/books/{book_id}/highlights:
+    get:
+      tags: [Highlights]
+      operationId: listHighlights
+      summary: List the highlights of a book
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IncludeDeleted'
+      responses:
+        '200':
+          description: The highlight list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HighlightList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Highlights]
+      operationId: createHighlight
+      summary: Create a highlight
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HighlightCreate'
+      responses:
+        '201':
+          description: The created highlight.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Highlight'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/highlights/{highlight_id}:
+    patch:
+      tags: [Highlights]
+      operationId: updateHighlight
+      summary: Update a highlight
+      parameters:
+        - $ref: '#/components/parameters/HighlightId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HighlightUpdate'
+      responses:
+        '200':
+          description: The updated highlight.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Highlight'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Highlights]
+      operationId: deleteHighlight
+      summary: Delete a highlight
+      description: Soft-deletes the highlight by setting its tombstone timestamp.
+      parameters:
+        - $ref: '#/components/parameters/HighlightId'
+      responses:
+        '204':
+          description: The highlight was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/collections:
+    get:
+      tags: [Collections]
+      operationId: listCollections
+      summary: List collections
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IncludeDeleted'
+      responses:
+        '200':
+          description: The collection list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Collections]
+      operationId: createCollection
+      summary: Create a collection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionCreate'
+      responses:
+        '201':
+          description: The created collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/collections/{collection_id}:
+    get:
+      tags: [Collections]
+      operationId: getCollection
+      summary: Get a collection
+      parameters:
+        - $ref: '#/components/parameters/CollectionId'
+      responses:
+        '200':
+          description: The collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Collections]
+      operationId: updateCollection
+      summary: Update a collection
+      description: Supplying book_ids replaces the collection's membership.
+      parameters:
+        - $ref: '#/components/parameters/CollectionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionUpdate'
+      responses:
+        '200':
+          description: The updated collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Collections]
+      operationId: deleteCollection
+      summary: Delete a collection
+      description: Soft-deletes the collection by setting its tombstone timestamp.
+      parameters:
+        - $ref: '#/components/parameters/CollectionId'
+      responses:
+        '204':
+          description: The collection was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/reading-sessions:
+    get:
+      tags: [Reading Sessions]
+      operationId: listReadingSessions
+      summary: List reading sessions
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: book_id
+          in: query
+          description: Only return sessions for this book.
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          description: Only return sessions that ended on or after this date.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Only return sessions that started on or before this date.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The reading session list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingSessionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Reading Sessions]
+      operationId: createReadingSessions
+      summary: Upload a batch of reading sessions
+      description: Accepts up to five hundred immutable sessions and deduplicates them by identifier.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadingSessionBatch'
+      responses:
+        '200':
+          description: The identifiers accepted and the duplicates ignored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingSessionBatchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/sync/push:
+    post:
+      tags: [Sync]
+      operationId: syncPush
+      summary: Push local changes
+      description: Accepts up to five hundred changes, resolves conflicts and records accepted changes in the feed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncPushRequest'
+      responses:
+        '200':
+          description: The accepted and rejected changes, the next cursor and the server time.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncPushResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/sync/pull:
+    get:
+      tags: [Sync]
+      operationId: syncPull
+      summary: Pull changes after a cursor
+      description: Returns at most five hundred changes, including tombstones, and a new cursor.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/IncludeDeleted'
+        - name: limit
+          in: query
+          description: Maximum number of changes to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: The change page, the next cursor and the server time.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncPullResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/sync/state:
+    get:
+      tags: [Sync]
+      operationId: getSyncState
+      summary: Get the current sync cursor
+      responses:
+        '200':
+          description: The current cursor and the server time.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/stats/overview:
+    get:
+      tags: [Statistics]
+      operationId: getStatsOverview
+      summary: Get the reading overview
+      description: Returns reading time, session counts, books and streaks for an optional date range.
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+      responses:
+        '200':
+          description: The overview.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsOverview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/stats/daily:
+    get:
+      tags: [Statistics]
+      operationId: getDailyStats
+      summary: Get daily reading time
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+      responses:
+        '200':
+          description: The daily totals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/stats/books:
+    get:
+      tags: [Statistics]
+      operationId: getBookStats
+      summary: Get reading time per book
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: The per-book totals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Long-lived device token returned by device registration.
+
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor returned by the previous page.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      description: Maximum number of items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    IncludeDeleted:
+      name: include_deleted
+      in: query
+      description: Include tombstoned rows in the result.
+      schema:
+        type: boolean
+        default: false
+    FromDate:
+      name: from
+      in: query
+      description: Inclusive start date.
+      schema:
+        type: string
+        format: date
+    ToDate:
+      name: to
+      in: query
+      description: Inclusive end date.
+      schema:
+        type: string
+        format: date
+    AuthorId:
+      name: author_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BookId:
+      name: book_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BookmarkId:
+      name: bookmark_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    HighlightId:
+      name: highlight_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CollectionId:
+      name: collection_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DeviceId:
+      name: device_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: The request is malformed or fails validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: The bearer token is missing, invalid or revoked.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The requested entity does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The change is stale or conflicts with the stored state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalServerError:
+      description: The server could not complete the request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+              examples: [not_found]
+            message:
+              type: string
+              description: Short human-readable explanation.
+            details:
+              description: Optional field errors or context.
+              type: object
+              additionalProperties: true
+
+    Health:
+      type: object
+      required: [status, service, version, time]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+          examples: [wise-server]
+        version:
+          type: string
+          examples: [1.0.0]
+        time:
+          type: string
+          format: date-time
+
+    Ready:
+      type: object
+      required: [status, database, time]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+        database:
+          type: string
+          enum: [up, down]
+        time:
+          type: string
+          format: date-time
+
+    Device:
+      type: object
+      required: [id, name, platform, created_at, revoked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 120
+        platform:
+          type: string
+          enum: [android, windows]
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: [string, 'null']
+          format: date-time
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+
+    DeviceRegistration:
+      type: object
+      required: [bootstrap_secret, name, platform]
+      properties:
+        bootstrap_secret:
+          type: string
+          minLength: 1
+          description: Secret configured on the server for the first registration.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        platform:
+          type: string
+          enum: [android, windows]
+
+    DeviceRegistrationResponse:
+      type: object
+      required: [device, token]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        token:
+          type: string
+          description: Long-lived bearer token. Returned only once at registration.
+
+    DeviceList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+        next_cursor:
+          type: [string, 'null']
+
+    Author:
+      type: object
+      required:
+        [id, name, sort_name, bio, created_at, updated_at, deleted_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sort_name:
+          type: [string, 'null']
+        bio:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+
+    AuthorCreate:
+      type: object
+      required: [id, name, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        sort_name:
+          type: [string, 'null']
+        bio:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    AuthorUpdate:
+      type: object
+      required: [updated_at]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        sort_name:
+          type: [string, 'null']
+        bio:
+          type: [string, 'null']
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    AuthorList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Author'
+        next_cursor:
+          type: [string, 'null']
+
+    ReadingStatus:
+      type: string
+      enum: [to_read, reading, finished, paused, abandoned]
+
+    BookFormat:
+      type: string
+      enum: [pdf, epub]
+
+    BookAuthor:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+
+    Book:
+      type: object
+      required:
+        - id
+        - title
+        - format
+        - file_hash
+        - file_size
+        - status
+        - authors
+        - created_at
+        - updated_at
+        - deleted_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        subtitle:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+        format:
+          $ref: '#/components/schemas/BookFormat'
+        file_hash:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        file_size:
+          type: integer
+          minimum: 0
+        page_count:
+          type: [integer, 'null']
+          minimum: 0
+        word_count:
+          type: [integer, 'null']
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/ReadingStatus'
+        rating:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 5
+        started_at:
+          type: [string, 'null']
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+        authors:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookAuthor'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+
+    BookCreate:
+      type: object
+      required: [id, title, format, file_hash, file_size, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+        subtitle:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+        format:
+          $ref: '#/components/schemas/BookFormat'
+        file_hash:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        file_size:
+          type: integer
+          minimum: 0
+        page_count:
+          type: [integer, 'null']
+          minimum: 0
+        word_count:
+          type: [integer, 'null']
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/ReadingStatus'
+        rating:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 5
+        started_at:
+          type: [string, 'null']
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+        author_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    BookUpdate:
+      type: object
+      required: [updated_at]
+      properties:
+        title:
+          type: string
+          minLength: 1
+        subtitle:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+        page_count:
+          type: [integer, 'null']
+          minimum: 0
+        word_count:
+          type: [integer, 'null']
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/ReadingStatus'
+        rating:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 5
+        started_at:
+          type: [string, 'null']
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+        author_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    BookList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Book'
+        next_cursor:
+          type: [string, 'null']
+
+    Collection:
+      type: object
+      required:
+        [id, name, book_ids, book_count, created_at, updated_at, deleted_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: [string, 'null']
+        book_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        book_count:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+
+    CollectionCreate:
+      type: object
+      required: [id, name, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: [string, 'null']
+        book_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    CollectionUpdate:
+      type: object
+      required: [updated_at]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: [string, 'null']
+        book_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    CollectionList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Collection'
+        next_cursor:
+          type: [string, 'null']
+
+    PdfRect:
+      type: object
+      required: [x, y, width, height]
+      properties:
+        x:
+          type: number
+          minimum: 0
+          maximum: 1
+        y:
+          type: number
+          minimum: 0
+          maximum: 1
+        width:
+          type: number
+          minimum: 0
+          maximum: 1
+        height:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    PdfLocator:
+      type: object
+      required: [kind, page, offset_x, offset_y, zoom]
+      properties:
+        kind:
+          type: string
+          enum: [pdf]
+        page:
+          type: integer
+          minimum: 1
+        offset_x:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Normalized horizontal offset on the page.
+        offset_y:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Normalized vertical offset on the page.
+        zoom:
+          type: number
+          minimum: 0
+          description: Reader zoom factor.
+        rects:
+          type: array
+          description: Normalized rectangles for a highlight range.
+          items:
+            $ref: '#/components/schemas/PdfRect'
+
+    EpubLocator:
+      type: object
+      required: [kind, cfi, chapter_index, scroll_offset]
+      properties:
+        kind:
+          type: string
+          enum: [epub]
+        cfi:
+          type: string
+          description: EPUB canonical fragment identifier for the position.
+        cfi_range:
+          type: [string, 'null']
+          description: CFI range for a highlight.
+        chapter_index:
+          type: integer
+          minimum: 0
+        scroll_offset:
+          type: number
+          minimum: 0
+          description: Scroll offset within the chapter in CSS pixels.
+
+    Locator:
+      oneOf:
+        - $ref: '#/components/schemas/PdfLocator'
+        - $ref: '#/components/schemas/EpubLocator'
+      discriminator:
+        propertyName: kind
+        mapping:
+          pdf: '#/components/schemas/PdfLocator'
+          epub: '#/components/schemas/EpubLocator'
+
+    ReadingProgress:
+      type: object
+      required:
+        [id, book_id, locator, percent, created_at, updated_at, deleted_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        book_id:
+          type: string
+          format: uuid
+        locator:
+          $ref: '#/components/schemas/Locator'
+        percent:
+          type: number
+          minimum: 0
+          maximum: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+        device_id:
+          type: [string, 'null']
+          format: uuid
+
+    ReadingProgressUpdate:
+      type: object
+      required: [locator, percent, updated_at]
+      properties:
+        locator:
+          $ref: '#/components/schemas/Locator'
+        percent:
+          type: number
+          minimum: 0
+          maximum: 1
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    Bookmark:
+      type: object
+      required:
+        [id, book_id, locator, created_at, updated_at, deleted_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        book_id:
+          type: string
+          format: uuid
+        locator:
+          $ref: '#/components/schemas/Locator'
+        label:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+        device_id:
+          type: [string, 'null']
+          format: uuid
+
+    BookmarkCreate:
+      type: object
+      required: [id, locator, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        locator:
+          $ref: '#/components/schemas/Locator'
+        label:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    BookmarkUpdate:
+      type: object
+      required: [updated_at]
+      properties:
+        locator:
+          $ref: '#/components/schemas/Locator'
+        label:
+          type: [string, 'null']
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    BookmarkList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bookmark'
+        next_cursor:
+          type: [string, 'null']
+
+    HighlightColor:
+      type: string
+      enum: [yellow, green, blue, pink]
+
+    Highlight:
+      type: object
+      required:
+        [id, book_id, locator, color, created_at, updated_at, deleted_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        book_id:
+          type: string
+          format: uuid
+        locator:
+          $ref: '#/components/schemas/Locator'
+        color:
+          $ref: '#/components/schemas/HighlightColor'
+        note:
+          type: [string, 'null']
+        text:
+          type: [string, 'null']
+          description: Snapshot of the selected text.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+        device_id:
+          type: [string, 'null']
+          format: uuid
+
+    HighlightCreate:
+      type: object
+      required: [id, locator, color, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        locator:
+          $ref: '#/components/schemas/Locator'
+        color:
+          $ref: '#/components/schemas/HighlightColor'
+        note:
+          type: [string, 'null']
+        text:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    HighlightUpdate:
+      type: object
+      required: [updated_at]
+      properties:
+        locator:
+          $ref: '#/components/schemas/Locator'
+        color:
+          $ref: '#/components/schemas/HighlightColor'
+        note:
+          type: [string, 'null']
+        text:
+          type: [string, 'null']
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+
+    HighlightList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Highlight'
+        next_cursor:
+          type: [string, 'null']
+
+    ReadingSession:
+      type: object
+      required:
+        - id
+        - book_id
+        - started_at
+        - ended_at
+        - duration_seconds
+        - device_id
+        - created_at
+        - updated_at
+        - deleted_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        book_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        duration_seconds:
+          type: integer
+          minimum: 0
+        device_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+
+    ReadingSessionCreate:
+      type: object
+      required:
+        [id, book_id, started_at, ended_at, duration_seconds, device_id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        book_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        duration_seconds:
+          type: integer
+          minimum: 0
+        device_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ReadingSessionBatch:
+      type: object
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/ReadingSessionCreate'
+
+    ReadingSessionBatchResponse:
+      type: object
+      required: [accepted, duplicates, server_time]
+      properties:
+        accepted:
+          type: array
+          description: Identifiers of the sessions that were stored.
+          items:
+            type: string
+            format: uuid
+        duplicates:
+          type: array
+          description: Identifiers of the sessions that already existed.
+          items:
+            type: string
+            format: uuid
+        server_time:
+          type: string
+          format: date-time
+
+    ReadingSessionList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadingSession'
+        next_cursor:
+          type: [string, 'null']
+
+    SyncEntityType:
+      type: string
+      enum:
+        [author, book, collection, reading_progress, bookmark, highlight, reading_session]
+
+    SyncOperation:
+      type: string
+      enum: [upsert, delete]
+
+    SyncChange:
+      type: object
+      required:
+        - seq
+        - entity_type
+        - entity_id
+        - operation
+        - updated_at
+        - device_id
+        - deleted
+      properties:
+        seq:
+          type: integer
+          minimum: 0
+          description: Monotonic sequence number within the owner's change feed.
+        entity_type:
+          $ref: '#/components/schemas/SyncEntityType'
+        entity_id:
+          type: string
+          format: uuid
+        operation:
+          $ref: '#/components/schemas/SyncOperation'
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+        deleted:
+          type: boolean
+        data:
+          type: object
+          additionalProperties: true
+          description: API representation of the entity for upserts.
+
+    SyncChangeInput:
+      type: object
+      required:
+        [entity_type, entity_id, operation, updated_at, device_id, deleted]
+      properties:
+        entity_type:
+          $ref: '#/components/schemas/SyncEntityType'
+        entity_id:
+          type: string
+          format: uuid
+        operation:
+          $ref: '#/components/schemas/SyncOperation'
+        updated_at:
+          type: string
+          format: date-time
+        device_id:
+          type: string
+          format: uuid
+        deleted:
+          type: boolean
+        data:
+          type: object
+          additionalProperties: true
+          description: API representation of the entity for upserts.
+
+    SyncRejectedChange:
+      type: object
+      required: [entity_type, entity_id, reason]
+      properties:
+        entity_type:
+          $ref: '#/components/schemas/SyncEntityType'
+        entity_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          enum: [stale, invalid, not_found, deleted]
+        message:
+          type: string
+
+    SyncPushRequest:
+      type: object
+      required: [device_id, changes]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/SyncChangeInput'
+
+    SyncPushResponse:
+      type: object
+      required: [accepted, rejected, cursor, server_time]
+      properties:
+        accepted:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncChange'
+        rejected:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncRejectedChange'
+        cursor:
+          type: string
+        server_time:
+          type: string
+          format: date-time
+
+    SyncPullResponse:
+      type: object
+      required: [changes, next_cursor, has_more, server_time]
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncChange'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+        server_time:
+          type: string
+          format: date-time
+
+    SyncState:
+      type: object
+      required: [cursor, server_time]
+      properties:
+        cursor:
+          type: string
+        server_time:
+          type: string
+          format: date-time
+
+    StatsOverview:
+      type: object
+      required:
+        - from
+        - to
+        - total_seconds
+        - total_sessions
+        - books_started
+        - books_finished
+        - current_streak_days
+        - longest_streak_days
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        total_seconds:
+          type: integer
+          minimum: 0
+        total_sessions:
+          type: integer
+          minimum: 0
+        books_started:
+          type: integer
+          minimum: 0
+        books_finished:
+          type: integer
+          minimum: 0
+        current_streak_days:
+          type: integer
+          minimum: 0
+        longest_streak_days:
+          type: integer
+          minimum: 0
+
+    DailyStat:
+      type: object
+      required: [date, duration_seconds, session_count]
+      properties:
+        date:
+          type: string
+          format: date
+        duration_seconds:
+          type: integer
+          minimum: 0
+        session_count:
+          type: integer
+          minimum: 0
+
+    DailyStats:
+      type: object
+      required: [from, to, days]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyStat'
+
+    BookStat:
+      type: object
+      required: [book_id, title, duration_seconds, session_count]
+      properties:
+        book_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        duration_seconds:
+          type: integer
+          minimum: 0
+        session_count:
+          type: integer
+          minimum: 0
+        last_read_at:
+          type: [string, 'null']
+          format: date-time
+
+    BookStats:
+      type: object
+      required: [from, to, books, next_cursor]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        books:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookStat'
+        next_cursor:
+          type: [string, 'null']

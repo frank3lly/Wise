@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <title>Wise — Client prototype</title>
+    <link rel="icon" href="../brand/icons/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <div class="app" id="app" data-screen="library">
+      <!-- desktop navigation rail -->
+      <aside class="rail" aria-label="Primary">
+        <div class="brand">
+          <img class="brand__mark" src="../brand/marks/mark-primary.svg" alt="" width="40" height="40" />
+          <div class="brand__text">
+            <div class="brand__name">WISE</div>
+            <div class="brand__tag">ONE MORE PAGE.</div>
+          </div>
+        </div>
+
+        <nav class="nav">
+          <button class="nav__item" type="button" data-go="library" aria-current="page">
+            <span class="nav__index">01</span>
+            <span class="nav__label">Library</span>
+            <span class="nav__count">08</span>
+          </button>
+          <button class="nav__item" type="button" data-go="reader">
+            <span class="nav__index">02</span>
+            <span class="nav__label">Reading</span>
+            <span class="nav__count">34%</span>
+          </button>
+          <button class="nav__item" type="button" data-go="stats">
+            <span class="nav__index">03</span>
+            <span class="nav__label">Statistics</span>
+            <span class="nav__count">12h</span>
+          </button>
+          <button class="nav__item" type="button" data-go="settings">
+            <span class="nav__index">04</span>
+            <span class="nav__label">Settings</span>
+            <span class="nav__count">04</span>
+          </button>
+        </nav>
+
+        <div class="rail__foot">
+          <div class="sync-card">
+            <div class="sync-card__row">
+              <span><i class="sync-card__dot is-awake"></i><span id="railSyncLabel">Synced 2m ago</span></span>
+              <span id="railClock">22:41</span>
+            </div>
+            <div class="sync-card__device">Android · Pixel 8</div>
+            <button class="sync-card__button" type="button" data-sync-now>Sync now</button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div class="topbar__path" id="topbarPath">WISE / <strong>01 LIBRARY</strong></div>
+          <div class="topbar__actions">
+            <label class="search" for="librarySearch">
+              <span class="search__icon" data-icon="search"></span>
+              <input id="librarySearch" type="search" placeholder="Search title or author" autocomplete="off" />
+              <span class="search__key">/</span>
+            </label>
+            <button class="btn btn--ghost btn--icon topbar__search-toggle" type="button" data-open-search aria-label="Search">
+              <span data-icon="search"></span>
+            </button>
+            <button class="btn btn--import" type="button" data-open-import>
+              <span data-icon="plus"></span>
+              <span>Import</span>
+            </button>
+            <button class="btn btn--ghost btn--icon" type="button" data-sync-now aria-label="Sync now" title="Sync now">
+              <span data-icon="sync"></span>
+            </button>
+          </div>
+        </header>
+
+        <main class="viewport" id="viewport">
+          <!-- ================= LIBRARY ================= -->
+          <section class="screen screen--library screen-panel is-active" data-screen-panel="library">
+            <header class="page-head">
+              <div>
+                <div class="page-head__index">01 / LIBRARY</div>
+                <h1>Library<sup>08</sup></h1>
+                <p class="page-head__note">Everything you are reading, have read, or mean to read. Local first, synced when it can be.</p>
+              </div>
+              <div class="page-head__aside">
+                <div><span>In progress</span><strong>03</strong></div>
+                <div><span>Finished</span><strong>02</strong></div>
+                <div><span>This week</span><strong>4h 12m</strong></div>
+              </div>
+            </header>
+
+            <div class="library-toolbar">
+              <div class="filters" role="group" aria-label="Filter library">
+                <button class="chip" type="button" data-filter="all" aria-pressed="true">All 08</button>
+                <button class="chip" type="button" data-filter="reading" aria-pressed="false">Reading 03</button>
+                <button class="chip" type="button" data-filter="finished" aria-pressed="false">Finished 02</button>
+                <button class="chip" type="button" data-filter="unread" aria-pressed="false">Unread 03</button>
+              </div>
+              <div class="library-toolbar__spacer"></div>
+              <label class="sort">Sort
+                <select id="sortSelect">
+                  <option value="recent">Recently read</option>
+                  <option value="title">Title</option>
+                  <option value="author">Author</option>
+                  <option value="progress">Progress</option>
+                </select>
+              </label>
+            </div>
+
+            <a class="continue" href="#" data-open-reader="meditations">
+              <div class="continue__cover" id="continueCover"></div>
+              <div>
+                <div class="continue__kicker" id="continueKicker">Continue reading / 34%</div>
+                <h2 class="continue__title" id="continueTitle">Meditations</h2>
+                <div class="continue__author" id="continueAuthor">Marcus Aurelius · Book II</div>
+                <div class="continue__progress">
+                  <div class="continue__line"><span id="continueProgressBar" style="width: 34%"></span></div>
+                  <span class="continue__page" id="continuePage">Page 74 / 254</span>
+                </div>
+              </div>
+              <div class="continue__quote">
+                <p>“The repeated return is the point. Not the summit — the return.”</p>
+                <span>Last note · page 74</span>
+              </div>
+              <div class="continue__actions">
+                <span class="continue__time" id="continueTime">12 min left</span>
+                <span class="btn">Resume <span data-icon="arrow-right"></span></span>
+              </div>
+            </a>
+
+            <div class="shelf-head">
+              <span>All volumes</span>
+              <span id="shelfCount">08 books / 03 in progress</span>
+            </div>
+
+            <div class="book-grid" id="bookGrid" aria-live="polite"></div>
+
+            <div class="empty" id="libraryEmpty">
+              <img class="empty__mark" src="../brand/marks/mark-stencil-paper.svg" alt="" />
+              <h3 id="emptyTitle">No volumes here</h3>
+              <p id="emptyText">Nothing on the shelf matches this view. Try another filter or clear the search.</p>
+              <button class="btn btn--outline" type="button" data-clear-search>Clear search</button>
+            </div>
+          </section>
+
+          <!-- ================= READER ================= -->
+          <section class="screen screen--reader screen-panel" data-screen-panel="reader" aria-label="Reader">
+            <div class="reader" id="reader" data-theme="dark">
+              <header class="reader-top">
+                <button class="reader-top__back" type="button" data-go="library">
+                  <span data-icon="arrow-left"></span>
+                  <span>Library</span>
+                </button>
+                <div class="reader-top__title">
+                  <span id="readerBookTitle">Meditations</span>
+                  <em id="readerBookChapter">Book II</em>
+                </div>
+                <div class="reader-top__actions">
+                  <button class="reader-top__action" type="button" data-reader-panel="notes" aria-pressed="false">
+                    <span data-icon="note"></span>
+                    <span>Notes</span>
+                    <span class="reader-top__count">03</span>
+                  </button>
+                  <button class="reader-top__action reader-top__action--toc" type="button" data-reader-panel="toc" aria-pressed="false">
+                    <span data-icon="list"></span>
+                    <span>Contents</span>
+                  </button>
+                  <button class="reader-top__action" type="button" data-reader-panel="style" aria-pressed="false">
+                    <span data-icon="type"></span>
+                    <span>Style</span>
+                  </button>
+                  <button class="reader-top__action" type="button" data-zen aria-pressed="false" title="Zen mode (Z)">
+                    <span data-icon="zen"></span>
+                    <span>Zen</span>
+                  </button>
+                </div>
+              </header>
+
+              <div class="reader-body">
+                <div class="reader-main" id="readerMain">
+                  <article class="reader-page" id="readerPage">
+                    <div class="reader-chapter">
+                      <span>Book II / On the disposition of the mind</span>
+                      <span>Marcus Aurelius</span>
+                    </div>
+                    <h1 class="reader-heading">II</h1>
+                    <p class="reader-lede">Begin the morning by saying to thyself, I shall meet with the busy-body, the ungrateful, arrogant, deceitful, envious, unsocial. All these things happen to them by reason of their ignorance of what is good and evil.</p>
+                    <p>But I who have seen the nature of the good that it is beautiful, and of the bad that it is ugly, and the nature of him who does wrong, that it is akin to me, not only of the same blood or seed, but that it participates in the same intelligence and the same portion of the divinity, I can neither be injured by any of them, for no one can fix on me what is ugly, nor can I be angry with my kinsman, nor hate him.</p>
+                    <p>For <mark>we are made for co-operation, like feet, like hands, like eyelids, like the rows of the upper and lower teeth</mark><button class="reader-note-pin" type="button" data-reader-panel="notes" aria-label="Open note">1</button>. To act against one another then is contrary to nature; and it is acting against one another to be vexed and to turn away.</p>
+                    <p>This thou must always bear in mind, what is the nature of the whole, and what is my nature, and how this is related to that, and what kind of a part it is of what kind of a whole; and that there is no one who hinders thee from always doing and saying the things which are according to the nature of which thou art a part.</p>
+                    <p>Of human life the time is a point, and the substance is a flux, and the perception dull, and the composition of the whole body subject to putrefaction, and the soul a whirl, and fortune hard to divine, and fame a thing devoid of judgement. In short, everything which is of the body is a river; everything which is of the soul is a dream and vapour; life is a warfare and a stranger's sojourn, and after-fame is oblivion.</p>
+                    <p>What then is that which is able to conduct a man? One thing, and only one: philosophy. But this consists in keeping the guardian spirit within a man free from violence and unharmed, superior to pain and pleasure, doing nothing without a purpose, nor yet falsely and with hypocrisy.</p>
+                    <div class="reader-note">
+                      <strong>Margin note / page 74</strong>
+                      The repeated return is the point. Not the summit — the return.
+                    </div>
+                    <div class="reader-page__foot">
+                      <span>Wise / EPUB</span>
+                      <span>74 / 254</span>
+                    </div>
+                  </article>
+                </div>
+
+                <aside class="reader-panel" id="readerPanel" aria-label="Reading tools">
+                  <div class="reader-panel__head">
+                    <h2 id="readerPanelTitle">Contents</h2>
+                    <button class="reader-panel__close" type="button" data-close-reader-panel aria-label="Close panel">
+                      <span data-icon="close"></span>
+                    </button>
+                  </div>
+                  <div class="reader-panel__body" id="readerPanelBody"></div>
+                </aside>
+              </div>
+
+              <footer class="reader-bottom">
+                <span id="readerProgressLabel">34%</span>
+                <div class="reader-progress">
+                  <input id="readerProgress" type="range" min="0" max="100" value="34" aria-label="Reading progress" />
+                  <div class="reader-progress__fill" id="readerProgressFill" style="width: 34%"></div>
+                </div>
+                <span id="readerTimeLabel">12 min left</span>
+                <span id="readerPageLabel">Page 74 / 254</span>
+              </footer>
+            </div>
+          </section>
+
+          <!-- ================= STATISTICS ================= -->
+          <section class="screen screen--stats screen-panel" data-screen-panel="stats">
+            <header class="page-head">
+              <div>
+                <div class="page-head__index">03 / STATISTICS</div>
+                <h1>Reading time<sup>30d</sup></h1>
+                <p class="page-head__note">Counted honestly: a session starts when a book is open, pauses when you are idle, and stops when you leave.</p>
+              </div>
+              <div class="page-head__aside">
+                <div><span>Sessions</span><strong>42</strong></div>
+                <div><span>Avg. session</span><strong>18m</strong></div>
+                <div><span>Best day</span><strong>Thu</strong></div>
+              </div>
+            </header>
+
+            <div class="stats-hero">
+              <div class="stats-total">
+                <div class="mono-label muted">Total reading time / last 30 days</div>
+                <div class="stats-total__value"><span>12</span><span class="unit">h</span><span>46</span><span class="unit">m</span></div>
+                <div class="stats-total__delta"><b>+2h 18m</b> compared with the previous 30 days</div>
+              </div>
+              <div class="stats-streak">
+                <div class="mono-label muted">Current streak</div>
+                <div class="stats-streak__value">12 <small>days</small></div>
+                <div class="streak-days" id="streakDays" aria-label="Last 14 days"></div>
+              </div>
+            </div>
+
+            <div class="stats-grid">
+              <div class="stats-card">
+                <div class="stats-card__head">
+                  <h2>Daily reading</h2>
+                  <span id="chartRangeLabel">Last 30 days</span>
+                </div>
+                <div class="bar-chart" id="barChart"></div>
+                <div class="chart-axis">
+                  <span id="chartAxisStart">05 Nov</span>
+                  <span id="chartAxisEnd">04 Dec</span>
+                </div>
+                <div class="segmented" style="margin-top: 16px" role="group" aria-label="Chart range">
+                  <button type="button" data-range="7" aria-pressed="false">7d</button>
+                  <button type="button" data-range="30" aria-pressed="true">30d</button>
+                  <button type="button" data-range="90" aria-pressed="false">90d</button>
+                </div>
+              </div>
+
+              <div class="stats-card">
+                <div class="stats-card__head">
+                  <h2>Reading days</h2>
+                  <span>16 weeks</span>
+                </div>
+                <div class="heatmap-wrap">
+                  <div class="heatmap" id="heatmap"></div>
+                </div>
+                <div class="heatmap-legend">
+                  <span>Less</span>
+                  <i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i>
+                  <span>More</span>
+                </div>
+                <div class="per-book" id="perBook"></div>
+              </div>
+            </div>
+
+            <div class="stats-bottom">
+              <div class="stats-card">
+                <div class="stats-card__head">
+                  <h2>Recent sessions</h2>
+                  <span>Local + synced</span>
+                </div>
+                <div class="sessions" id="sessions"></div>
+              </div>
+              <div class="stats-card">
+                <div class="stats-card__head">
+                  <h2>Time of day</h2>
+                  <span>Last 30 days</span>
+                </div>
+                <div class="per-book" id="timeOfDay"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ================= SETTINGS ================= -->
+          <section class="screen screen--settings screen-panel" data-screen-panel="settings">
+            <header class="page-head">
+              <div>
+                <div class="page-head__index">04 / SETTINGS</div>
+                <h1>Settings<sup>v0.1</sup></h1>
+                <p class="page-head__note">Single reader. Two devices. The server is optional for reading, useful for keeping the two in step.</p>
+              </div>
+              <div class="page-head__aside">
+                <div><span>Server</span><strong>Awake</strong></div>
+                <div><span>Last sync</span><strong>2m</strong></div>
+                <div><span>Device</span><strong>Pixel 8</strong></div>
+              </div>
+            </header>
+
+            <div class="settings-grid">
+              <div class="settings-column">
+                <div class="panel">
+                  <div class="panel__head"><h2>Reading</h2><span>Applies to this device</span></div>
+                  <div class="panel__body">
+                    <div class="panel__row" style="display: block">
+                      <div class="panel__row-text"><strong>Reading surface</strong><span>Chrome stays monochrome. The page can change temperature.</span></div>
+                      <div class="theme-picker" id="settingsThemePicker">
+                        <button class="theme-choice theme-choice--dark" type="button" data-theme-choice="dark" aria-pressed="true">
+                          <span class="theme-choice__preview"><i></i><i></i><i></i></span>
+                          Night
+                        </button>
+                        <button class="theme-choice theme-choice--light" type="button" data-theme-choice="light" aria-pressed="false">
+                          <span class="theme-choice__preview"><i></i><i></i><i></i></span>
+                          Light
+                        </button>
+                        <button class="theme-choice theme-choice--sepia" type="button" data-theme-choice="sepia" aria-pressed="false">
+                          <span class="theme-choice__preview"><i></i><i></i><i></i></span>
+                          Sepia
+                        </button>
+                      </div>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Type size</strong><span>Reader text only.</span></div>
+                      <div class="font-scale" id="fontScale">
+                        <button type="button" data-font-size="16" aria-pressed="false">S</button>
+                        <button type="button" data-font-size="19" aria-pressed="true">M</button>
+                        <button type="button" data-font-size="22" aria-pressed="false">L</button>
+                        <button type="button" data-font-size="25" aria-pressed="false">XL</button>
+                      </div>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Keep the screen awake</strong><span>While a book is open.</span></div>
+                      <button class="toggle" type="button" role="switch" aria-checked="true" aria-label="Keep the screen awake"><span></span></button>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Page turn</strong><span>Slide or tap. No animation.</span></div>
+                      <div class="segmented" role="group" aria-label="Page turn">
+                        <button type="button" aria-pressed="true">Tap</button>
+                        <button type="button" aria-pressed="false">Slide</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="panel">
+                  <div class="panel__head"><h2>Storage</h2><span>12 books · 214 MB</span></div>
+                  <div class="panel__body">
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Local library</strong><span>Book files stay on this device. Metadata and annotations sync.</span></div>
+                      <span class="tag">214 MB</span>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Export data</strong><span>Library metadata, progress, annotations and sessions as JSON.</span></div>
+                      <button class="btn btn--outline" type="button" data-export>Export</button>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Clear cache</strong><span>Thumbnails and derived data. Book files are kept.</span></div>
+                      <button class="btn btn--ghost" type="button" data-clear-cache>Clear</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-column">
+                <div class="panel">
+                  <div class="panel__head"><h2>Sync</h2><span id="syncPanelState">Healthy</span></div>
+                  <div class="panel__body">
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Server</strong><span class="status-row" style="margin-top: 4px"><i class="status-dot is-live"></i><span id="serverStatus">Awake · ping 42 ms</span></span></div>
+                      <button class="btn btn--outline" type="button" data-sync-now>Sync now</button>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Last sync</strong><span id="lastSyncLabel">2 minutes ago · 0 conflicts</span></div>
+                      <span class="tag tag--solid">OK</span>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Sync on Wi-Fi only</strong><span>Reading never waits for either.</span></div>
+                      <button class="toggle" type="button" role="switch" aria-checked="false" aria-label="Sync on Wi-Fi only"><span></span></button>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Keep server awake</strong><span>Ping every 10 minutes while the app is open.</span></div>
+                      <button class="toggle" type="button" role="switch" aria-checked="true" aria-label="Keep server awake"><span></span></button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="panel">
+                  <div class="panel__head"><h2>Devices</h2><span>02 registered</span></div>
+                  <div class="panel__body">
+                    <div class="device-row">
+                      <div>
+                        <div class="device-row__name">Pixel 8</div>
+                        <div class="device-row__meta">Android 15 · this device</div>
+                      </div>
+                      <span class="tag tag--solid">Current</span>
+                    </div>
+                    <div class="device-row">
+                      <div>
+                        <div class="device-row__name">Windows desktop</div>
+                        <div class="device-row__meta">Windows 11 · last seen 2h ago</div>
+                      </div>
+                      <span class="tag">Trusted</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="panel">
+                  <div class="panel__head"><h2>About</h2><span>Wise</span></div>
+                  <div class="panel__body">
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Version</strong><span>0.1.0 · design reference build</span></div>
+                      <span class="tag">DEBUG</span>
+                    </div>
+                    <div class="panel__row">
+                      <div class="panel__row-text"><strong>Design system</strong><span>Monochrome, IBM Plex Mono, Literata. One more page.</span></div>
+                      <button class="btn btn--ghost" type="button" data-go="library">Library</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+
+      <!-- compact navigation -->
+      <nav class="bottomnav" aria-label="Primary">
+        <button class="bottomnav__item" type="button" data-go="library" aria-current="page">
+          <span data-icon="library"></span>
+          <span>Library</span>
+        </button>
+        <button class="bottomnav__item" type="button" data-go="reader">
+          <span data-icon="book"></span>
+          <span>Reading</span>
+        </button>
+        <button class="bottomnav__item" type="button" data-go="stats">
+          <span data-icon="chart"></span>
+          <span>Stats</span>
+        </button>
+        <button class="bottomnav__item" type="button" data-go="settings">
+          <span data-icon="settings"></span>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <!-- detail drawer -->
+      <div class="scrim" id="scrim" data-close-overlays></div>
+      <aside class="drawer" id="detailDrawer" role="dialog" aria-modal="true" aria-label="Book details">
+        <header class="drawer__head">
+          <span>Volume / details</span>
+          <button class="drawer__close" type="button" data-close-overlays aria-label="Close details">
+            <span data-icon="close"></span>
+          </button>
+        </header>
+        <div class="drawer__body" id="detailBody"></div>
+      </aside>
+
+      <!-- import modal -->
+      <div class="modal" id="importModal" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+        <div class="modal__head">
+          <h2 id="importTitle">Import a book</h2>
+          <button class="drawer__close" type="button" data-close-overlays aria-label="Close import">
+            <span data-icon="close"></span>
+          </button>
+        </div>
+        <div class="modal__body">
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose an EPUB or PDF file">
+            <span data-icon="upload"></span>
+            <strong>Drop EPUB or PDF</strong>
+            <span>or browse files on this device</span>
+            <span class="dropzone__browse">Choose file</span>
+          </div>
+          <input id="fileInput" class="sr-only" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf" />
+          <div class="file-row" id="fileRow">
+            <div class="file-row__icon" id="fileType">EPUB</div>
+            <div class="file-row__info">
+              <div class="file-row__name" id="fileName">essays.epub</div>
+              <div class="file-row__meta" id="fileMeta">EPUB · 1.6 MB · ready</div>
+            </div>
+            <button class="btn btn--ghost btn--icon" type="button" data-remove-file aria-label="Remove file">
+              <span data-icon="close"></span>
+            </button>
+          </div>
+          <div class="progress-track" id="importProgress"><span></span></div>
+          <p class="modal__hint" style="margin-top: 16px">The file stays on this device. Hashing and metadata extraction happen locally.</p>
+        </div>
+        <div class="modal__foot">
+          <button class="btn btn--ghost" type="button" data-use-sample style="border-bottom: 1px solid var(--line)">Use sample file</button>
+          <div style="display: flex; gap: 8px">
+            <button class="btn btn--outline" type="button" data-close-overlays>Cancel</button>
+            <button class="btn" type="button" data-import-file id="importButton" disabled>Import</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- compact search -->
+      <div class="mobile-search" id="mobileSearch">
+        <div class="mobile-search__head">
+          <span data-icon="search" style="color: var(--muted)"></span>
+          <input id="mobileSearchInput" type="search" placeholder="Search title or author" autocomplete="off" />
+          <button class="btn btn--ghost" type="button" data-close-search>Close</button>
+        </div>
+        <div class="mobile-search__results" id="mobileSearchResults"></div>
+      </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

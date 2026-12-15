@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="250 90 200 200" fill="none"><title>Wise stencil mark</title><desc>One-colour stencil of the Wise mark.</desc>
+<defs><clipPath id="above"><path d="M0 0H736V0L0 414Z"/></clipPath></defs>
+<path clip-path="url(#above)" fill="#FFFFFF" fill-rule="evenodd" d="M439 189A91 91 0 1 0 257 189A91 91 0 1 0 439 189Z M401 172A35 34 0 1 0 331 172A35 34 0 1 0 401 172Z M334 185L325 193L325 203L322 211L322 217L314 232L315 235L317 235L316 231L319 226L329 216L334 216L333 227L336 226L335 221L337 211L331 209L330 205L338 205L342 203L343 199L340 201L336 201L334 199L337 196L336 192L331 191Z"/>
+</svg>
