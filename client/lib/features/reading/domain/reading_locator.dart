@@ -89,6 +89,9 @@ sealed class ReadingLocator {
     if (kind == PdfLocator.kindValue) {
       return PdfLocator.fromJson(json);
     }
+    if (kind == EpubLocator.kindValue) {
+      return EpubLocator.fromJson(json);
+    }
     throw FormatException('Unknown or missing locator kind: $kind');
   }
 
@@ -246,6 +249,158 @@ class PdfLocator extends ReadingLocator {
   String toString() =>
       'PdfLocator(page: $page, offsetX: $offsetX, offsetY: $offsetY, '
       'zoom: $zoom, rects: ${rects.length})';
+}
+
+/// An EPUB position anchored to a canonical EPUB CFI.
+class EpubLocator extends ReadingLocator {
+  factory EpubLocator({
+    required String cfi,
+    String? cfiRange,
+    required int chapterIndex,
+    double scrollOffset = 0,
+  }) {
+    final validatedCfi = _validateCfi(cfi, 'cfi');
+    final validatedRange = cfiRange == null
+        ? null
+        : _validateCfi(cfiRange, 'cfi_range');
+    if (chapterIndex < 0) {
+      throw FormatException(
+        'chapter_index must be at least 0, got $chapterIndex.',
+      );
+    }
+    if (!scrollOffset.isFinite || scrollOffset < 0) {
+      throw const FormatException(
+        'scroll_offset must be a finite non-negative number.',
+      );
+    }
+    return EpubLocator._(
+      cfi: validatedCfi,
+      cfiRange: validatedRange,
+      chapterIndex: chapterIndex,
+      scrollOffset: scrollOffset,
+    );
+  }
+
+  const EpubLocator._({
+    required this.cfi,
+    required this.cfiRange,
+    required this.chapterIndex,
+    required this.scrollOffset,
+  });
+
+  static const String kindValue = 'epub';
+
+  factory EpubLocator.fromJson(Map<String, dynamic> json) {
+    final cfi = _validateCfi(json['cfi'], 'cfi');
+    final rawRange = json['cfi_range'];
+    final cfiRange = rawRange == null
+        ? null
+        : _validateCfi(rawRange, 'cfi_range');
+    final chapterIndex = _readNonNegativeInt(
+      json['chapter_index'],
+      'chapter_index',
+    );
+    final scrollOffset = _readNonNegativeFinite(
+      json['scroll_offset'],
+      'scroll_offset',
+    );
+    return EpubLocator(
+      cfi: cfi,
+      cfiRange: cfiRange,
+      chapterIndex: chapterIndex,
+      scrollOffset: scrollOffset,
+    );
+  }
+
+  /// Collapsed CFI at the reading position or highlight start.
+  final String cfi;
+
+  /// Full CFI range for a highlight, or null for progress and bookmarks.
+  final String? cfiRange;
+
+  /// Zero-based spine section index.
+  final int chapterIndex;
+
+  /// Scroll offset in CSS pixels. Paginated mode uses 0.
+  final double scrollOffset;
+
+  @override
+  String get kind => kindValue;
+
+  @override
+  int get sortIndex => chapterIndex;
+
+  EpubLocator copyWith({
+    String? cfi,
+    String? cfiRange,
+    bool clearCfiRange = false,
+    int? chapterIndex,
+    double? scrollOffset,
+  }) {
+    return EpubLocator(
+      cfi: cfi ?? this.cfi,
+      cfiRange: clearCfiRange ? null : (cfiRange ?? this.cfiRange),
+      chapterIndex: chapterIndex ?? this.chapterIndex,
+      scrollOffset: scrollOffset ?? this.scrollOffset,
+    );
+  }
+
+  @override
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'kind': kind,
+      'cfi': cfi,
+      if (cfiRange != null) 'cfi_range': cfiRange,
+      'chapter_index': chapterIndex,
+      'scroll_offset': scrollOffset,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is EpubLocator &&
+        other.cfi == cfi &&
+        other.cfiRange == cfiRange &&
+        other.chapterIndex == chapterIndex &&
+        other.scrollOffset == scrollOffset;
+  }
+
+  @override
+  int get hashCode => Object.hash(cfi, cfiRange, chapterIndex, scrollOffset);
+
+  @override
+  String toString() =>
+      'EpubLocator(cfi: $cfi, cfiRange: $cfiRange, '
+      'chapterIndex: $chapterIndex, scrollOffset: $scrollOffset)';
+}
+
+String _validateCfi(Object? value, String field) {
+  if (value is! String || value.isEmpty) {
+    throw FormatException('$field must be a non-empty EPUB CFI.');
+  }
+  if (!value.startsWith('epubcfi(') || !value.endsWith(')')) {
+    throw FormatException(
+      '$field must start with "epubcfi(" and end with ")".',
+    );
+  }
+  if (value.length <= 'epubcfi()'.length) {
+    throw FormatException('$field must contain a CFI path.');
+  }
+  return value;
+}
+
+double _readNonNegativeFinite(Object? value, String field) {
+  if (value is num && value.isFinite && value >= 0) return value.toDouble();
+  throw FormatException('$field must be a finite non-negative number.');
+}
+
+int _readNonNegativeInt(Object? value, String field) {
+  if (value is int && value >= 0) return value;
+  if (value is num && value.isFinite && value == value.roundToDouble()) {
+    final integer = value.toInt();
+    if (integer >= 0) return integer;
+  }
+  throw FormatException('$field must be a non-negative integer.');
 }
 
 double _readFiniteNumber(Object? value, String field) {

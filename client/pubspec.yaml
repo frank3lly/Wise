@@ -23,6 +23,7 @@ dependencies:
   dart_pdf_reader: ^2.2.0
   epub_core: ^0.2.1
   image: ^4.13.1
+  flutter_inappwebview: 6.1.5
 
 dev_dependencies:
   flutter_test:
@@ -33,6 +34,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/epub_reader/
+    - assets/epub_reader/vendor/foliate/
+    - assets/epub_reader/vendor/foliate/vendor/
+    - assets/fonts/Literata-Regular.ttf
+    - assets/fonts/Literata-Italic.ttf
   fonts:
     - family: IBMPlexMono
       fonts:

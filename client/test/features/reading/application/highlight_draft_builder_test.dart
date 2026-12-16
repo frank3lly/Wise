@@ -82,6 +82,40 @@ void main() {
     expect((drafts.single.locator as PdfLocator).zoom, 1);
   });
 
+  test('highlight draft emptiness depends on the locator format', () {
+    final pdfWithRects = HighlightDraft(
+      locator: PdfLocator(
+        page: 1,
+        offsetX: 0,
+        offsetY: 0,
+        zoom: 1,
+        rects: [NormalizedRect(x: 0.1, y: 0.2, width: 0.3, height: 0.04)],
+      ),
+      color: HighlightColor.yellow,
+    );
+    final emptyPdf = HighlightDraft(
+      locator: PdfLocator(page: 1, offsetX: 0, offsetY: 0, zoom: 1),
+      color: HighlightColor.yellow,
+    );
+    final epubWithRange = HighlightDraft(
+      locator: EpubLocator(
+        cfi: 'epubcfi(/6/2!/4/2)',
+        cfiRange: 'epubcfi(/6/2!/4/2,/1:0,/1:5)',
+        chapterIndex: 0,
+      ),
+      color: HighlightColor.green,
+    );
+    final epubWithoutRange = HighlightDraft(
+      locator: EpubLocator(cfi: 'epubcfi(/6/2!/4/2)', chapterIndex: 0),
+      color: HighlightColor.green,
+    );
+
+    expect(pdfWithRects.isEmpty, isFalse);
+    expect(emptyPdf.isEmpty, isTrue);
+    expect(epubWithRange.isEmpty, isFalse);
+    expect(epubWithoutRange.isEmpty, isTrue);
+  });
+
   test('clamps bounding offsets through the locator model', () {
     final selection = ReaderSelection([
       ReaderSelectionRange(

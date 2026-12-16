@@ -72,6 +72,9 @@ class HighlightDraft {
   /// Whether the draft has no anchor and should be ignored.
   bool get isEmpty {
     final anchor = locator;
-    return anchor is PdfLocator && anchor.rects.isEmpty;
+    return switch (anchor) {
+      PdfLocator() => anchor.rects.isEmpty,
+      EpubLocator() => anchor.cfiRange == null || anchor.cfiRange!.isEmpty,
+    };
   }
 }

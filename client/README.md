@@ -15,6 +15,10 @@ the bundled typefaces, the local library and the PDF reader.
 - For Windows builds: a Windows host with Visual Studio 2022 and the **Desktop
   development with C++** workload. Windows builds of pdfrx also require
   **Developer Mode** so the native build can create symbolic links.
+- For the EPUB WebView on Windows: the **WebView2 runtime** must be installed
+  and the **NuGet CLI** (`nuget`) must be available on `PATH`. The
+  `flutter_inappwebview_windows` plugin installs its native dependencies with
+  NuGet during the CMake build.
 - On Linux, `pdfrx` builds native PDFium assets. Clang must be installed before
   running the tests or an Android build.
 
@@ -133,8 +137,20 @@ place, never recreated.
 - PDF locators are JSON objects with the contract fields `kind: "pdf"`,
   `page`, `offset_x`, `offset_y`, `zoom` and an optional `rects` array of
   `{x, y, width, height}` objects. Empty rectangles are omitted.
+- EPUB locators are JSON objects with the contract fields `kind: "epub"`,
+  `cfi`, an optional `cfi_range`, `chapter_index` and `scroll_offset`.
+  `cfi` is a required canonical CFI string starting with `epubcfi(`; it is a
+  collapsed CFI at the start of the visible range for progress and bookmarks,
+  or the collapsed highlight start. `cfi_range` is present only for highlights
+  and holds the full selected CFI range. `chapter_index` is the zero-based
+  spine section index, and `sortIndex` is `chapter_index`.
+  `scroll_offset` is a finite non-negative number in CSS pixels; the paginated
+  EPUB reader uses `0`. `cfi_range` is omitted when null.
+- `HighlightDraft.isEmpty` treats a PDF draft with no rectangles as empty and
+  an EPUB draft with no `cfi_range` as empty.
 - Reading progress is a single row per book. For PDFs, `percent` is
-  `page / pageCount`, clamped to 0 through 1.
+  `page / pageCount`, clamped to 0 through 1. EPUB progress uses the engine's
+  overall book fraction, clamped to 0 through 1; EPUB has no page count.
 - Every reader row has a UUID version 4 identifier, UTC timestamps and a
   nullable tombstone. `deviceId` stays null until sync exists. Deleting a
   bookmark or highlight sets `deletedAt`; removing a book tombstones its
@@ -356,6 +372,76 @@ Highlights need a selectable text layer. A scanned PDF shows a clear message
 that highlights require selectable text; OCR is not available. Removing a book
 tombstones its highlights in the same transaction as the book row.
 
+## EPUB engine spike
+
+The EPUB engine decision process and its current blocked status are recorded in
+[`docs/epub_engine_decision.md`](docs/epub_engine_decision.md). The preferred
+engine is `flutter_inappwebview` 6.1.5 with a pinned vendored `foliate-js`
+commit `78914aef4466eb960965702401634c2cb348e9b1` under
+`assets/epub_reader/vendor/foliate/`. The foliate-js MIT licence and the
+zip.js BSD-3-Clause licence are kept beside the vendored files. Engine assets
+are never loaded from a CDN.
+
+The debug-only spike route is `/debug/epub-spike/:bookId`, compiled in only
+when `kDebugMode` and `--dart-define=ENABLE_EPUB_SPIKE=true` are both active.
+It is not part of the normal reader navigation or a release build. Book
+details shows its debug action only under the same flag. The fixtures
+`test/fixtures/reader.epub` and `test/fixtures/scripted.epub` exercise the
+paginated EPUB 3 reader and script blocking.
+
+### Loopback host and security rules
+
+- `EpubSpikeServer` binds `127.0.0.1` on port 0, generates a fresh random token
+  per opened book, and serves only an allowlist of engine assets and fonts
+  under `/assets/` plus the single open book under `/book/<token>`. The bridge
+  page is `/reader/<token>`. Unknown paths and wrong tokens return 404, path
+  traversal is rejected, tokens are never logged, and the listener closes when
+  the screen or host disposes.
+- The bridge page has a restrictive content security policy; the WebView blocks
+  navigation and resource requests outside the loopback origin, disables file
+  and content access, browser zoom and WebView scrolling, and leaves JavaScript
+  enabled only for the bridge and engine. Book scripts are stripped from
+  section HTML, script manifest items are rejected, and each section gets a
+  `script-src 'none'` CSP. The scripted fixture must not change its visible
+  text or emit the `scriptExecuted` alarm.
+- Android allows cleartext only for `127.0.0.1` and `localhost` through
+  `android/app/src/main/res/xml/network_security_config.xml`; its base config
+  denies cleartext globally. No global `usesCleartextTraffic` exception is
+  used. The `INTERNET` permission is present for the loopback socket.
+- The pinned `flutter_inappwebview` 6.1.5 Android plugin needs
+  `android.r8.proguardAndroidTxt.disallowed=false` in
+  `android/gradle.properties` with the current Android Gradle Plugin; remove
+  that workaround when the plugin updates its ProGuard default file.
+
+### Bridge protocol
+
+`assets/epub_reader/index.html` loads `bridge.js` and `bridge.css`. Dart sends
+JSON commands by evaluating `window.wiseEpubBridge.receive(<json string>)`;
+the page queues commands and emits JSON events through the
+`wiseEpubBridge` JavaScript handler. Commands are `ping`, `open`, `getToc`,
+`goTo`, `goToSearchResult`, `next`, `previous`, `goToFraction`, `deselect`,
+`addDebugHighlight`, `removeDebugHighlight`, `search`, `clearSearch`, `style`
+(alias `setStyle`) and `close`. Events are `pageReady`, `ready`, `relocated`,
+`selection`, `searchStarted`, `searchProgress`, `searchResults`,
+`searchComplete`, `searchCleared`, `toc`, `annotationTap`,
+`blockedNavigation`, `error` and `closed`. The full payload shapes are in the
+engine decision document. The engine reports a collapsed CFI at the start of
+the visible text, the overall fraction, the zero-based section index and the
+current chapter label. The spike applies typography and Night/Light/Sepia
+themes only to book content; the Flutter chrome stays monochrome. It serves
+the bundled Literata regular and italic fonts from `assets/fonts/` through the
+loopback host.
+
+### Current status
+
+The spike passed its Android checks on a fresh Android 36 emulator, but the
+Windows host did not meet the gate requirements (no Visual Studio C++ workload,
+no Windows Flutter SDK, no NuGet CLI and Developer Mode disabled, though the
+WebView2 runtime was present). Stage 400 stops at sub-spec 401: the production
+EPUB reader, preferences, progress UI, search, bookmarks and highlights are
+not implemented yet and their specs must not proceed until Windows
+verification is completed or the specs are revised by the owner.
+
 ## Known limits
 
 - EPUB page counts and word counts are empty because EPUB is reflowable.
@@ -366,10 +452,15 @@ tombstones its highlights in the same transaction as the book row.
 - PDF search, selection and highlights need a text layer; scanned PDFs have
   none. OCR is out of scope.
 - Windows builds require a Windows host with Visual Studio. pdfrx also requires
-  Windows Developer Mode for its native build.
+  Windows Developer Mode for its native build. EPUB verification on Windows
+  additionally needs the NuGet CLI on `PATH` and the WebView2 runtime.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- The EPUB reader, EPUB typography, reading themes and its CFI locators arrive
-  in the next stage.
+- The EPUB engine spike is blocked at sub-spec 401 pending Windows
+  verification. The production EPUB reader, typography preferences, EPUB
+  progress UI, EPUB search, bookmarks and highlights are not implemented yet;
+  `EpubLocator` and the spike host/bridge are in place.
+- Reflowable EPUB 2 and 3 are the target. Fixed-layout, scripted,
+  DRM-protected, media-overlay and TTS EPUBs are out of scope.
 - Reading sessions, time tracking and statistics arrive in a later stage.
 - Sync with the server arrives after the local readers and statistics.
 - Manual Android checks need a physical device or a fresh emulator; the
@@ -389,11 +480,16 @@ flutter build apk --debug
 Tests use an in-memory Drift database, a temporary storage root and fake
 pickers, so they never open the native file picker. Reader widget tests use a
 fake document controller and a fake surface, so they never open the native PDF
-viewer. The PDF and EPUB fixtures in `test/fixtures/` are generated for the
-project; their README records what each one contains and how to regenerate
-them. Host tests render the first page of the sample PDF with pdfrx and open
-the reader PDF fixture to check pages, rotation, outline, text extraction and
-the empty text layer of the image-only fixture.
+viewer or WebView. The EPUB locator tests cover the CFI JSON contract and the
+spike server tests cover loopback serving, tokens, traversal rejection, MIME
+types and disposal. The PDF and EPUB fixtures in `test/fixtures/` are
+generated for the project; their README records what each one contains and how
+to regenerate them (`generate_reader_pdf.py` and
+`generate_epub_reader_fixtures.py`). Host tests render the first page of the
+sample PDF with pdfrx and open the reader PDF fixture to check pages, rotation,
+outline, text extraction and the empty text layer of the image-only fixture.
+The EPUB spike was verified manually on an Android emulator; Windows spike
+checks remain blocked on the Windows host requirements.
 
 ## Layout
 
@@ -421,6 +517,7 @@ client/
       reading/data/         Reader repositories, pdfrx document and search
       reading/application/  Progress controller and draft builders
       reading/presentation/ Reader screen, panels, sheets and Reading section
+      reading/spike/        Debug-only EPUB engine spike route and server
       stats/presentation/stats_screen.dart
       settings/presentation/settings_screen.dart
     shared/
@@ -428,6 +525,8 @@ client/
         section_scaffold.dart
         empty_state.dart
   assets/fonts/             Bundled IBM Plex Mono and Literata TTF files
+  assets/epub_reader/       Bridge page, bridge scripts/styles and vendored foliate-js
+  docs/epub_engine_decision.md  EPUB engine decision, spike results and blocked Windows gate
   test/                     Unit and widget tests, fixtures and helpers
   android/                  Android project
   windows/                  Windows project

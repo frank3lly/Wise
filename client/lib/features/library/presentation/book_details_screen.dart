@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../design/tokens.dart';
 import '../../reading/data/reader_repository.dart';
+import '../../reading/spike/epub_spike_config.dart';
 import '../data/book_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/book_details.dart';
@@ -264,6 +265,30 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (kEpubSpikeEnabled) ...[
+                const SizedBox(height: AppSpacing.space12),
+                OutlinedButton.icon(
+                  key: const ValueKey('epub-spike-open'),
+                  onPressed: () =>
+                      GoRouter.of(context).push('/debug/epub-spike/${book.id}'),
+                  icon: const Icon(Icons.science_outlined, size: 16),
+                  label: const Text('Open EPUB engine spike'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: theme.colorScheme.onSurface,
+                    side: BorderSide(
+                      color: theme.colorScheme.outline,
+                      width: AppBorders.width,
+                    ),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(
+                        Radius.circular(AppRadii.none),
+                      ),
+                    ),
+                    minimumSize: const Size(48, 44),
+                    textStyle: AppTypography.small,
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpacing.space24),
             ],
             _StatusControl(
