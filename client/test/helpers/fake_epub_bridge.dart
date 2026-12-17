@@ -11,6 +11,7 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   final List<String> openBookCalls = [];
   final List<String> goToCalls = [];
   final List<double> goToFractionCalls = [];
+  final List<EpubReaderStyle> applyStyleCalls = [];
   int prepareBookUrlCalls = 0;
   int nextPageCalls = 0;
   int previousPageCalls = 0;
@@ -60,6 +61,11 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   @override
   Future<void> requestToc() async {
     requestTocCalls++;
+  }
+
+  @override
+  Future<void> applyStyle(EpubReaderStyle style) async {
+    applyStyleCalls.add(style);
   }
 
   @override

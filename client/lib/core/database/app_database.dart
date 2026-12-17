@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../../features/library/domain/book_format.dart';
 import '../../features/library/domain/reading_status.dart';
 import '../../features/reading/domain/highlight.dart';
+import '../../features/reading/domain/reader_preferences.dart';
 import 'converters.dart';
 
 part 'app_database.g.dart';
@@ -197,6 +198,30 @@ class HighlightEntries extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+
+
+/// Local EPUB reading preferences. A single row with id 1 when present.
+@DataClassName('ReaderPreferencesRow')
+class ReaderPreferencesEntries extends Table {
+  @override
+  String get tableName => 'reader_preferences';
+
+  IntColumn get id => integer()();
+
+  RealColumn get fontSize => real()();
+
+  RealColumn get lineHeight => real()();
+
+  TextColumn get margin => text().map(const ReaderMarginConverter())();
+
+  TextColumn get theme => text().map(const ReaderThemeConverter())();
+
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 /// The local source of truth for the library and reader.
 @DriftDatabase(
   tables: [
@@ -206,13 +231,14 @@ class HighlightEntries extends Table {
     ReadingProgressEntries,
     BookmarkEntries,
     HighlightEntries,
+    ReaderPreferencesEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration {
@@ -230,6 +256,9 @@ class AppDatabase extends _$AppDatabase {
           await migrator.createIndex(bookmarksBookSort);
           await migrator.createIndex(highlightsBook);
           await migrator.createIndex(highlightsBookSort);
+        }
+        if (from < 3) {
+          await migrator.createTable(readerPreferencesEntries);
         }
       },
       beforeOpen: (details) async {

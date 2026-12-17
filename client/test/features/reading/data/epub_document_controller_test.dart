@@ -3,6 +3,7 @@ import 'package:wise/features/reading/data/epub_document_controller.dart';
 import 'package:wise/features/reading/data/epub_engine_bridge.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
 import 'package:wise/features/reading/domain/reader_selection.dart';
+import 'package:wise/features/reading/domain/reader_preferences.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 
@@ -228,6 +229,40 @@ void main() {
     expect(bridge.goToFractionCalls, [1.0]);
     expect(controller.canGoNext, isTrue);
     expect(controller.canGoPrevious, isTrue);
+  });
+
+  test('sends style commands and keeps the current CFI on restyle', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    bridge.emitReady();
+    await pumpEventQueue();
+    bridge.emitRelocated(
+      cfi: 'epubcfi(/6/8!/4/2)',
+      sectionIndex: 3,
+      fraction: 0.65,
+    );
+    await pumpEventQueue();
+    final before = controller.position!.locator;
+
+    for (final theme in ReaderTheme.values) {
+      final style = EpubReaderStyle.fromPreferences(
+        ReaderPreferences(
+          fontSize: 22,
+          lineHeight: 1.6,
+          margin: ReaderMargin.wide,
+          theme: theme,
+        ),
+      );
+      await controller.applyStyle(style);
+      expect(controller.currentStyle, style);
+      expect(controller.position!.locator, before);
+    }
+    expect(bridge.applyStyleCalls, hasLength(ReaderTheme.values.length));
+    expect(bridge.applyStyleCalls.last.margin, ReaderMargin.wide);
+    expect(bridge.applyStyleCalls.last.fontSize, 22);
+    expect(bridge.applyStyleCalls.last.lineHeight, 1.6);
+    expect(bridge.applyStyleCalls.last.fontFamily, 'Literata');
+    expect(bridge.goToCalls, isEmpty);
   });
 
   test('placeholder search session reports a clear error', () async {

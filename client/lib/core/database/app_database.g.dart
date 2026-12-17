@@ -3595,6 +3595,413 @@ class HighlightEntriesCompanion extends UpdateCompanion<HighlightRow> {
   }
 }
 
+class $ReaderPreferencesEntriesTable extends ReaderPreferencesEntries
+    with TableInfo<$ReaderPreferencesEntriesTable, ReaderPreferencesRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ReaderPreferencesEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fontSizeMeta = const VerificationMeta(
+    'fontSize',
+  );
+  @override
+  late final GeneratedColumn<double> fontSize = GeneratedColumn<double>(
+    'font_size',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lineHeightMeta = const VerificationMeta(
+    'lineHeight',
+  );
+  @override
+  late final GeneratedColumn<double> lineHeight = GeneratedColumn<double>(
+    'line_height',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<ReaderMargin, String> margin =
+      GeneratedColumn<String>(
+        'margin',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<ReaderMargin>(
+        $ReaderPreferencesEntriesTable.$convertermargin,
+      );
+  @override
+  late final GeneratedColumnWithTypeConverter<ReaderTheme, String> theme =
+      GeneratedColumn<String>(
+        'theme',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<ReaderTheme>(
+        $ReaderPreferencesEntriesTable.$convertertheme,
+      );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    fontSize,
+    lineHeight,
+    margin,
+    theme,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'reader_preferences';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ReaderPreferencesRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('font_size')) {
+      context.handle(
+        _fontSizeMeta,
+        fontSize.isAcceptableOrUnknown(data['font_size']!, _fontSizeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fontSizeMeta);
+    }
+    if (data.containsKey('line_height')) {
+      context.handle(
+        _lineHeightMeta,
+        lineHeight.isAcceptableOrUnknown(data['line_height']!, _lineHeightMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lineHeightMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ReaderPreferencesRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ReaderPreferencesRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      fontSize: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}font_size'],
+      )!,
+      lineHeight: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}line_height'],
+      )!,
+      margin: $ReaderPreferencesEntriesTable.$convertermargin.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}margin'],
+        )!,
+      ),
+      theme: $ReaderPreferencesEntriesTable.$convertertheme.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}theme'],
+        )!,
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ReaderPreferencesEntriesTable createAlias(String alias) {
+    return $ReaderPreferencesEntriesTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<ReaderMargin, String> $convertermargin =
+      const ReaderMarginConverter();
+  static TypeConverter<ReaderTheme, String> $convertertheme =
+      const ReaderThemeConverter();
+}
+
+class ReaderPreferencesRow extends DataClass
+    implements Insertable<ReaderPreferencesRow> {
+  final int id;
+  final double fontSize;
+  final double lineHeight;
+  final ReaderMargin margin;
+  final ReaderTheme theme;
+  final DateTime updatedAt;
+  const ReaderPreferencesRow({
+    required this.id,
+    required this.fontSize,
+    required this.lineHeight,
+    required this.margin,
+    required this.theme,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['font_size'] = Variable<double>(fontSize);
+    map['line_height'] = Variable<double>(lineHeight);
+    {
+      map['margin'] = Variable<String>(
+        $ReaderPreferencesEntriesTable.$convertermargin.toSql(margin),
+      );
+    }
+    {
+      map['theme'] = Variable<String>(
+        $ReaderPreferencesEntriesTable.$convertertheme.toSql(theme),
+      );
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  ReaderPreferencesEntriesCompanion toCompanion(bool nullToAbsent) {
+    return ReaderPreferencesEntriesCompanion(
+      id: Value(id),
+      fontSize: Value(fontSize),
+      lineHeight: Value(lineHeight),
+      margin: Value(margin),
+      theme: Value(theme),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory ReaderPreferencesRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ReaderPreferencesRow(
+      id: serializer.fromJson<int>(json['id']),
+      fontSize: serializer.fromJson<double>(json['fontSize']),
+      lineHeight: serializer.fromJson<double>(json['lineHeight']),
+      margin: serializer.fromJson<ReaderMargin>(json['margin']),
+      theme: serializer.fromJson<ReaderTheme>(json['theme']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'fontSize': serializer.toJson<double>(fontSize),
+      'lineHeight': serializer.toJson<double>(lineHeight),
+      'margin': serializer.toJson<ReaderMargin>(margin),
+      'theme': serializer.toJson<ReaderTheme>(theme),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  ReaderPreferencesRow copyWith({
+    int? id,
+    double? fontSize,
+    double? lineHeight,
+    ReaderMargin? margin,
+    ReaderTheme? theme,
+    DateTime? updatedAt,
+  }) => ReaderPreferencesRow(
+    id: id ?? this.id,
+    fontSize: fontSize ?? this.fontSize,
+    lineHeight: lineHeight ?? this.lineHeight,
+    margin: margin ?? this.margin,
+    theme: theme ?? this.theme,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  ReaderPreferencesRow copyWithCompanion(
+    ReaderPreferencesEntriesCompanion data,
+  ) {
+    return ReaderPreferencesRow(
+      id: data.id.present ? data.id.value : this.id,
+      fontSize: data.fontSize.present ? data.fontSize.value : this.fontSize,
+      lineHeight: data.lineHeight.present
+          ? data.lineHeight.value
+          : this.lineHeight,
+      margin: data.margin.present ? data.margin.value : this.margin,
+      theme: data.theme.present ? data.theme.value : this.theme,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReaderPreferencesRow(')
+          ..write('id: $id, ')
+          ..write('fontSize: $fontSize, ')
+          ..write('lineHeight: $lineHeight, ')
+          ..write('margin: $margin, ')
+          ..write('theme: $theme, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, fontSize, lineHeight, margin, theme, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ReaderPreferencesRow &&
+          other.id == this.id &&
+          other.fontSize == this.fontSize &&
+          other.lineHeight == this.lineHeight &&
+          other.margin == this.margin &&
+          other.theme == this.theme &&
+          other.updatedAt == this.updatedAt);
+}
+
+class ReaderPreferencesEntriesCompanion
+    extends UpdateCompanion<ReaderPreferencesRow> {
+  final Value<int> id;
+  final Value<double> fontSize;
+  final Value<double> lineHeight;
+  final Value<ReaderMargin> margin;
+  final Value<ReaderTheme> theme;
+  final Value<DateTime> updatedAt;
+  const ReaderPreferencesEntriesCompanion({
+    this.id = const Value.absent(),
+    this.fontSize = const Value.absent(),
+    this.lineHeight = const Value.absent(),
+    this.margin = const Value.absent(),
+    this.theme = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  ReaderPreferencesEntriesCompanion.insert({
+    this.id = const Value.absent(),
+    required double fontSize,
+    required double lineHeight,
+    required ReaderMargin margin,
+    required ReaderTheme theme,
+    required DateTime updatedAt,
+  }) : fontSize = Value(fontSize),
+       lineHeight = Value(lineHeight),
+       margin = Value(margin),
+       theme = Value(theme),
+       updatedAt = Value(updatedAt);
+  static Insertable<ReaderPreferencesRow> custom({
+    Expression<int>? id,
+    Expression<double>? fontSize,
+    Expression<double>? lineHeight,
+    Expression<String>? margin,
+    Expression<String>? theme,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (fontSize != null) 'font_size': fontSize,
+      if (lineHeight != null) 'line_height': lineHeight,
+      if (margin != null) 'margin': margin,
+      if (theme != null) 'theme': theme,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  ReaderPreferencesEntriesCompanion copyWith({
+    Value<int>? id,
+    Value<double>? fontSize,
+    Value<double>? lineHeight,
+    Value<ReaderMargin>? margin,
+    Value<ReaderTheme>? theme,
+    Value<DateTime>? updatedAt,
+  }) {
+    return ReaderPreferencesEntriesCompanion(
+      id: id ?? this.id,
+      fontSize: fontSize ?? this.fontSize,
+      lineHeight: lineHeight ?? this.lineHeight,
+      margin: margin ?? this.margin,
+      theme: theme ?? this.theme,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (fontSize.present) {
+      map['font_size'] = Variable<double>(fontSize.value);
+    }
+    if (lineHeight.present) {
+      map['line_height'] = Variable<double>(lineHeight.value);
+    }
+    if (margin.present) {
+      map['margin'] = Variable<String>(
+        $ReaderPreferencesEntriesTable.$convertermargin.toSql(margin.value),
+      );
+    }
+    if (theme.present) {
+      map['theme'] = Variable<String>(
+        $ReaderPreferencesEntriesTable.$convertertheme.toSql(theme.value),
+      );
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReaderPreferencesEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('fontSize: $fontSize, ')
+          ..write('lineHeight: $lineHeight, ')
+          ..write('margin: $margin, ')
+          ..write('theme: $theme, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3609,6 +4016,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $HighlightEntriesTable highlightEntries = $HighlightEntriesTable(
     this,
   );
+  late final $ReaderPreferencesEntriesTable readerPreferencesEntries =
+      $ReaderPreferencesEntriesTable(this);
   late final Index booksStatus = Index(
     'books_status',
     'CREATE INDEX books_status ON books (status)',
@@ -3656,6 +4065,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     readingProgressEntries,
     bookmarkEntries,
     highlightEntries,
+    readerPreferencesEntries,
     booksStatus,
     booksTitle,
     booksFileIdentity,
@@ -6492,6 +6902,254 @@ typedef $$HighlightEntriesTableProcessedTableManager =
       HighlightRow,
       PrefetchHooks Function({bool bookId})
     >;
+typedef $$ReaderPreferencesEntriesTableCreateCompanionBuilder =
+    ReaderPreferencesEntriesCompanion Function({
+      Value<int> id,
+      required double fontSize,
+      required double lineHeight,
+      required ReaderMargin margin,
+      required ReaderTheme theme,
+      required DateTime updatedAt,
+    });
+typedef $$ReaderPreferencesEntriesTableUpdateCompanionBuilder =
+    ReaderPreferencesEntriesCompanion Function({
+      Value<int> id,
+      Value<double> fontSize,
+      Value<double> lineHeight,
+      Value<ReaderMargin> margin,
+      Value<ReaderTheme> theme,
+      Value<DateTime> updatedAt,
+    });
+
+class $$ReaderPreferencesEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $ReaderPreferencesEntriesTable> {
+  $$ReaderPreferencesEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get fontSize => $composableBuilder(
+    column: $table.fontSize,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get lineHeight => $composableBuilder(
+    column: $table.lineHeight,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<ReaderMargin, ReaderMargin, String>
+  get margin => $composableBuilder(
+    column: $table.margin,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<ReaderTheme, ReaderTheme, String> get theme =>
+      $composableBuilder(
+        column: $table.theme,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ReaderPreferencesEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ReaderPreferencesEntriesTable> {
+  $$ReaderPreferencesEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get fontSize => $composableBuilder(
+    column: $table.fontSize,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get lineHeight => $composableBuilder(
+    column: $table.lineHeight,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get margin => $composableBuilder(
+    column: $table.margin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get theme => $composableBuilder(
+    column: $table.theme,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ReaderPreferencesEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ReaderPreferencesEntriesTable> {
+  $$ReaderPreferencesEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<double> get fontSize =>
+      $composableBuilder(column: $table.fontSize, builder: (column) => column);
+
+  GeneratedColumn<double> get lineHeight => $composableBuilder(
+    column: $table.lineHeight,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<ReaderMargin, String> get margin =>
+      $composableBuilder(column: $table.margin, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<ReaderTheme, String> get theme =>
+      $composableBuilder(column: $table.theme, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$ReaderPreferencesEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ReaderPreferencesEntriesTable,
+          ReaderPreferencesRow,
+          $$ReaderPreferencesEntriesTableFilterComposer,
+          $$ReaderPreferencesEntriesTableOrderingComposer,
+          $$ReaderPreferencesEntriesTableAnnotationComposer,
+          $$ReaderPreferencesEntriesTableCreateCompanionBuilder,
+          $$ReaderPreferencesEntriesTableUpdateCompanionBuilder,
+          (
+            ReaderPreferencesRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ReaderPreferencesEntriesTable,
+              ReaderPreferencesRow
+            >,
+          ),
+          ReaderPreferencesRow,
+          PrefetchHooks Function()
+        > {
+  $$ReaderPreferencesEntriesTableTableManager(
+    _$AppDatabase db,
+    $ReaderPreferencesEntriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ReaderPreferencesEntriesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$ReaderPreferencesEntriesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ReaderPreferencesEntriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<double> fontSize = const Value.absent(),
+                Value<double> lineHeight = const Value.absent(),
+                Value<ReaderMargin> margin = const Value.absent(),
+                Value<ReaderTheme> theme = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => ReaderPreferencesEntriesCompanion(
+                id: id,
+                fontSize: fontSize,
+                lineHeight: lineHeight,
+                margin: margin,
+                theme: theme,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required double fontSize,
+                required double lineHeight,
+                required ReaderMargin margin,
+                required ReaderTheme theme,
+                required DateTime updatedAt,
+              }) => ReaderPreferencesEntriesCompanion.insert(
+                id: id,
+                fontSize: fontSize,
+                lineHeight: lineHeight,
+                margin: margin,
+                theme: theme,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $ReaderPreferencesEntriesTable,
+                    ReaderPreferencesRow
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ReaderPreferencesEntriesTable,
+                    ReaderPreferencesRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ReaderPreferencesEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ReaderPreferencesEntriesTable,
+      ReaderPreferencesRow,
+      $$ReaderPreferencesEntriesTableFilterComposer,
+      $$ReaderPreferencesEntriesTableOrderingComposer,
+      $$ReaderPreferencesEntriesTableAnnotationComposer,
+      $$ReaderPreferencesEntriesTableCreateCompanionBuilder,
+      $$ReaderPreferencesEntriesTableUpdateCompanionBuilder,
+      (
+        ReaderPreferencesRow,
+        BaseReferences<
+          _$AppDatabase,
+          $ReaderPreferencesEntriesTable,
+          ReaderPreferencesRow
+        >,
+      ),
+      ReaderPreferencesRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -6511,4 +7169,9 @@ class $AppDatabaseManager {
       $$BookmarkEntriesTableTableManager(_db, _db.bookmarkEntries);
   $$HighlightEntriesTableTableManager get highlightEntries =>
       $$HighlightEntriesTableTableManager(_db, _db.highlightEntries);
+  $$ReaderPreferencesEntriesTableTableManager get readerPreferencesEntries =>
+      $$ReaderPreferencesEntriesTableTableManager(
+        _db,
+        _db.readerPreferencesEntries,
+      );
 }

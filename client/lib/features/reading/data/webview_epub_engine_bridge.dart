@@ -219,6 +219,11 @@ class WebViewEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   }
 
   @override
+  Future<void> applyStyle(EpubReaderStyle style) {
+    return _sendCommand(style.toCommand());
+  }
+
+  @override
   Future<void> deselect() {
     return _sendCommand({'type': 'deselect'});
   }

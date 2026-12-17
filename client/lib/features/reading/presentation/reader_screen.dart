@@ -5,17 +5,21 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
+import '../../library/domain/book_format.dart';
 import '../../library/data/book_repository.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/domain/book_details.dart';
 import '../application/highlight_draft_builder.dart';
 import '../application/reader_progress_controller.dart';
 import '../data/epub_document_controller.dart';
+import '../data/epub_engine_bridge.dart';
 import '../data/pdf_reader_document_controller.dart';
+import '../data/reader_preferences_repository.dart';
 import '../data/reader_repository.dart';
 import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
+import '../domain/reader_preferences.dart';
 import '../domain/reader_selection.dart';
 import 'reader_location_label.dart';
 import 'reader_providers.dart';
@@ -25,8 +29,9 @@ import 'widgets/reader_contents_panel.dart';
 import 'widgets/reader_highlights_panel.dart';
 import 'widgets/reader_panel.dart';
 import 'widgets/reader_search_panel.dart';
+import 'widgets/reader_style_panel.dart';
 
-const List<ReaderPanelTabInfo> _readerPanelTabs = [
+const List<ReaderPanelTabInfo> _baseReaderPanelTabs = [
   ReaderPanelTabInfo(id: 'contents', label: 'Contents', icon: Icons.toc),
   ReaderPanelTabInfo(id: 'search', label: 'Search', icon: Icons.search),
   ReaderPanelTabInfo(
@@ -40,6 +45,16 @@ const List<ReaderPanelTabInfo> _readerPanelTabs = [
     icon: Icons.format_color_fill,
   ),
 ];
+
+const ReaderPanelTabInfo _stylePanelTab = ReaderPanelTabInfo(
+  id: 'style',
+  label: 'Style',
+  icon: Icons.format_size,
+);
+
+List<ReaderPanelTabInfo> _panelTabsFor(bool isEpub) {
+  return [..._baseReaderPanelTabs, if (isEpub) _stylePanelTab];
+}
 
 /// Full-screen reader route for `/reader/:bookId`.
 class ReaderScreen extends ConsumerWidget {
@@ -138,6 +153,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   int _initialPage = 1;
   bool _panelOpen = false;
   String? _openPanelTabId;
+  ReaderPreferences _preferences = ReaderPreferences.defaults;
 
   @override
   void initState() {
@@ -162,6 +178,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
     unawaited(_loadProgress());
     unawaited(_markOpened());
+    if (widget.book.format == BookFormat.epub) {
+      unawaited(_loadPreferences());
+    }
   }
 
   Future<void> _loadProgress() async {
@@ -224,6 +243,49 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     setState(() {});
   }
 
+  Future<void> _loadPreferences() async {
+    try {
+      final preferences = await ref
+          .read(readerPreferencesRepositoryProvider)
+          .getOrDefault();
+      if (!mounted) return;
+      setState(() => _preferences = preferences);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _preferences = ReaderPreferences.defaults);
+    }
+    if (!mounted) return;
+    await _applyPreferences();
+  }
+
+  Future<void> _applyPreferences() async {
+    final controls = _controller is EpubReaderControls
+        ? _controller as EpubReaderControls
+        : null;
+    if (controls == null) return;
+    try {
+      await controls.applyStyle(EpubReaderStyle.fromPreferences(_preferences));
+    } catch (_) {
+      // A style failure must never interrupt reading.
+    }
+  }
+
+  void _changePreferences(ReaderPreferences preferences) {
+    if (widget.book.format != BookFormat.epub) return;
+    setState(() => _preferences = preferences);
+    unawaited(_applyPreferences());
+    unawaited(_savePreferences(preferences));
+  }
+
+  Future<void> _savePreferences(ReaderPreferences preferences) async {
+    try {
+      await ref.read(readerPreferencesRepositoryProvider).save(preferences);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Reading preferences could not be saved.');
+    }
+  }
+
   Future<void> _goBack() async {
     await _progress.flush();
     if (!mounted) return;
@@ -253,6 +315,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   Future<void> _openCompactPanel(String tabId) async {
+    final tabs = _panelTabsFor(widget.book.format == BookFormat.epub);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -269,7 +332,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             child: ReaderPanel(
               key: const ValueKey('reader-panel-sheet'),
               showHandle: true,
-              tabs: _readerPanelTabs,
+              tabs: tabs,
               initialTabId: tabId,
               onTabChanged: (id) => _openPanelTabId = id,
               onClose: () => Navigator.of(sheetContext).pop(),
@@ -303,6 +366,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         bookId: widget.book.id,
         controller: _controller,
       ),
+      'style' => ReaderStylePanel(
+        preferences: _preferences,
+        onChanged: _changePreferences,
+      ),
       _ => const SizedBox.shrink(),
     };
   }
@@ -311,9 +378,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     bool wide, {
     required int bookmarkCount,
     required int highlightCount,
+    required List<ReaderPanelTabInfo> tabs,
   }) {
     return [
-      for (final tab in _readerPanelTabs)
+      for (final tab in tabs)
         _ReaderTopBarAction(
           buttonKey: ValueKey('reader-action-${tab.id}'),
           icon: tab.icon,
@@ -455,6 +523,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     );
     final percent = _position?.percent ?? 0;
     final surfaceBuilder = ref.watch(readerSurfaceBuilderProvider);
+    final isEpubBook = widget.book.format == BookFormat.epub;
+    final panelTabs = _panelTabsFor(isEpubBook);
 
     final readerColumn = Column(
       children: [
@@ -508,6 +578,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             wide,
             bookmarkCount: bookmarkCount,
             highlightCount: highlightCount,
+            tabs: panelTabs,
           ),
         ),
         Expanded(
@@ -528,7 +599,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                         ),
                       ),
                       child: ReaderPanel(
-                        tabs: _readerPanelTabs,
+                        tabs: panelTabs,
                         initialTabId: _openPanelTabId ?? 'contents',
                         onTabChanged: (id) {
                           if (mounted) setState(() => _openPanelTabId = id);

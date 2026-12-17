@@ -11,9 +11,11 @@ import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/reading/data/reader_preferences_repository.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
+import 'package:wise/features/reading/domain/reader_preferences.dart';
 import 'package:wise/features/reading/domain/reading_progress.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
@@ -70,7 +72,11 @@ void main() {
     }
   }
 
-  Widget readerApp(String bookId, {ReaderRepository? progressRepository}) {
+  Widget readerApp(
+    String bookId, {
+    ReaderRepository? progressRepository,
+    ReaderPreferencesRepository? preferencesRepository,
+  }) {
     final router = GoRouter(
       initialLocation: '/reader/$bookId',
       routes: [
@@ -92,6 +98,10 @@ void main() {
         bookStorageProvider.overrideWith((ref) => storage),
         readerRepositoryProvider.overrideWithValue(
           progressRepository ?? readerRepository,
+        ),
+        readerPreferencesRepositoryProvider.overrideWithValue(
+          preferencesRepository ??
+              ReaderPreferencesRepository(database, clock: clock.call),
         ),
         readerDocumentControllerFactoryProvider.overrideWithValue(
           (book, filePath) => fakeEpub,
@@ -118,6 +128,7 @@ void main() {
     String bookId = 'book',
     Size size = const Size(800, 900),
     ReaderRepository? progressRepository,
+    ReaderPreferencesRepository? preferencesRepository,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
@@ -125,7 +136,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      readerApp(bookId, progressRepository: progressRepository),
+      readerApp(
+        bookId,
+        progressRepository: progressRepository,
+        preferencesRepository: preferencesRepository,
+      ),
     );
     if (settle) {
       await tester.pumpAndSettle();
@@ -301,6 +316,143 @@ void main() {
     expect(find.text('This book has no table of contents.'), findsOneWidget);
   });
 
+  testWidgets('Style panel is EPUB-only, applies changes and persists them', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(800, 900));
+    expect(find.byKey(const ValueKey('reader-action-style')), findsOneWidget);
+    expect(fakeEpub.applyStyleCalls, isNotEmpty);
+    expect(fakeEpub.applyStyleCalls.last.fontSize, 19);
+    expect(fakeEpub.applyStyleCalls.last.themeName, 'night');
+
+    await tester.tap(find.byKey(const ValueKey('reader-action-style')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('style-panel')), findsOneWidget);
+    expect(find.text('19 px'), findsOneWidget);
+    expect(find.text('1.85'), findsOneWidget);
+    expect(find.text('Save'), findsNothing);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('style-margin-standard')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('style-theme-night')))
+          .selected,
+      isTrue,
+    );
+    expect(
+      find.byKey(const ValueKey('style-theme-swatch-night')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('style-font-increase')));
+    await tester.pumpAndSettle();
+    expect(find.text('20 px'), findsOneWidget);
+    expect(fakeEpub.applyStyleCalls.last.fontSize, 20);
+
+    await tester.tap(find.byKey(const ValueKey('style-line-increase')));
+    await tester.pumpAndSettle();
+    expect(find.text('1.90'), findsOneWidget);
+    expect(fakeEpub.applyStyleCalls.last.lineHeight, closeTo(1.90, 1e-9));
+
+    await tester.tap(find.byKey(const ValueKey('style-margin-wide')));
+    await tester.pumpAndSettle();
+    expect(fakeEpub.applyStyleCalls.last.margin, ReaderMargin.wide);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('style-margin-wide')))
+          .selected,
+      isTrue,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('style-theme-sepia')));
+    await tester.pumpAndSettle();
+    expect(fakeEpub.applyStyleCalls.last.themeName, 'sepia');
+    expect(fakeEpub.applyStyleCalls.last.background, '#F3E9D6');
+    expect(fakeEpub.applyStyleCalls.last.text, '#2A2118');
+
+    final saved = await ReaderPreferencesRepository(
+      database,
+      clock: clock.call,
+    ).getOrDefault();
+    expect(saved.fontSize, 20);
+    expect(saved.lineHeight, closeTo(1.90, 1e-9));
+    expect(saved.margin, ReaderMargin.wide);
+    expect(saved.theme, ReaderTheme.sepia);
+
+    fakeEpub.dispose();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(1400, 900));
+    expect(fakeEpub.applyStyleCalls.last.fontSize, 20);
+    expect(fakeEpub.applyStyleCalls.last.themeName, 'sepia');
+    await tester.tap(find.byKey(const ValueKey('reader-action-style')));
+    await tester.pumpAndSettle();
+    expect(find.text('20 px'), findsOneWidget);
+    expect(find.text('1.90'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Style panel works at 360, 800 and 1400 pixels without overflow',
+    (tester) async {
+      await seedEpub();
+      await pumpReader(tester, size: const Size(360, 800));
+      await tester.tap(find.byKey(const ValueKey('reader-action-style')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('style-panel')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(800, 900);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reader-action-style')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('style-panel')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(1400, 900);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('style-panel')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('failed preference save keeps the applied setting in memory', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    final failing = FailingPreferencesRepository(database, clock: clock.call);
+    await pumpReader(
+      tester,
+      size: const Size(800, 900),
+      preferencesRepository: failing,
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-action-style')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('style-font-decrease')));
+    await tester.pump();
+    expect(find.text('18 px'), findsOneWidget);
+    expect(fakeEpub.applyStyleCalls.last.fontSize, 18);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Reading preferences could not be saved.'),
+      findsOneWidget,
+    );
+    final stored = await ReaderPreferencesRepository(
+      database,
+      clock: clock.call,
+    ).getOrDefault();
+    expect(stored.fontSize, 19);
+  });
+
   testWidgets('EPUB reader fits at 360, 800 and 1400 logical pixels', (
     tester,
   ) async {
@@ -338,5 +490,14 @@ class DelayedEpubProgressRepository extends ReaderRepository {
     final pending = gate;
     if (pending != null) await pending.future;
     return super.getProgress(bookId);
+  }
+}
+
+class FailingPreferencesRepository extends ReaderPreferencesRepository {
+  FailingPreferencesRepository(super.db, {super.clock});
+
+  @override
+  Future<void> save(ReaderPreferences preferences) async {
+    throw StateError('save failed');
   }
 }

@@ -114,6 +114,10 @@ Tables:
   index (the PDF page number) and creation time.
 - `highlights`: saved locators with normalized rectangles, a wire colour
   (`yellow`, `green`, `blue`, `pink`), an optional note and a text snapshot.
+- `reader_preferences`: one optional row (`id = 1`) with `font_size`,
+  `line_height`, a wire margin (`narrow`, `standard`, `wide`), a wire theme
+  (`night`, `light`, `sepia`) and `updated_at`. Defaults are returned when the
+  row is absent; no default row is inserted by the migration.
 
 Book and cover paths in the database are relative to the application support
 directory, so moving the application container does not break the library.
@@ -121,9 +125,11 @@ Reading statuses are stored with their wire values (`to_read`, `reading`,
 `finished`, `paused`, `abandoned`). Date-time values are stored as ISO 8601
 text in UTC. Reader colour values are stored with their wire names.
 
-The schema is version 2. A version 1 database upgrades in place without
-losing its books, authors or links. A later stage that changes a table must
-bump `schemaVersion` and add a migration to the `MigrationStrategy` in
+The schema is version 3. Version 1 databases upgrade in place through version
+2 and version 3 without losing their books, authors, links or reader rows; the
+version 2 to 3 migration creates `reader_preferences` without inserting a
+default row. A later stage that changes a table must bump `schemaVersion` and
+add a migration to the `MigrationStrategy` in
 `lib/core/database/app_database.dart`; installed databases are migrated in
 place, never recreated.
 
@@ -446,6 +452,31 @@ themes only to book content; the Flutter chrome stays monochrome. It serves
 the bundled Literata regular and italic fonts from `assets/fonts/` through the
 loopback host.
 
+### Typography, themes and reading preferences
+
+EPUB reading preferences are local-only and persist in `reader_preferences`
+across reader restarts; they are shared by all EPUB books on the device and
+are not synced in this stage. The defaults on both Android and Windows are
+Literata at 19 pixels, line height 1.85, standard margins and the Night theme.
+The Style action and Style panel appear for EPUB books only; PDF books do not
+read or apply EPUB preferences.
+
+The Style panel applies changes immediately without a Save button and saves
+each change through `ReaderPreferencesRepository`; a failed write keeps the
+last applied setting in memory and shows a quiet message. Font size steps by
+1 from 14 to 28 pixels; line height steps by 0.05 from 1.3 to 2.2; margins
+offer Narrow, Standard and Wide; themes offer Night, Light and Sepia with a
+visible swatch and selected state. The bundled Literata regular and italic
+TTFs from `assets/fonts/` are served through the loopback host and used as the
+book-content typeface; no remote font is requested. The theme colours only
+affect book content, while the Flutter chrome stays monochrome:
+
+| Theme | Background | Text | Muted | Line | Link |
+| --- | --- | --- | --- | --- | --- |
+| Night | `#0A0A0A` | `#E8E4D8` | `#8A8A8A` | `#262626` | `#8A8A8A` |
+| Light | `#FFFFFF` | `#111111` | `#6F6F6F` | `#D8D8D8` | `#6F6F6F` |
+| Sepia | `#F3E9D6` | `#2A2118` | `#7B6A54` | `#D8C7AA` | `#7B6A54` |
+
 ### Current status
 
 The engine gate is approved: the spike passed on a fresh Android 36 emulator
@@ -491,10 +522,11 @@ selection hint area.
   Windows Developer Mode for its native build. EPUB verification on Windows
   additionally needs the NuGet CLI on `PATH` and the WebView2 runtime.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- EPUB typography preferences, EPUB progress persistence/entry points, EPUB
-  search, bookmarks and highlights are still being implemented in later stage
-  400 sub-specs; `EpubLocator`, the loopback engine host, bridge, document
-  controller and shared reader shell are in place.
+- EPUB progress persistence/entry points, EPUB search, bookmarks and
+  highlights are still being implemented in later stage 400 sub-specs;
+  `EpubLocator`, the loopback engine host, bridge, document controller, shared
+  reader shell, EPUB reader and local typography preferences are in place.
+- EPUB reading preferences are not synced yet.
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, scripted,
   DRM-protected, media-overlay and TTS EPUBs are out of scope.
 - Reading sessions, time tracking and statistics arrive in a later stage.

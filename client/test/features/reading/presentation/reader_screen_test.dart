@@ -279,6 +279,7 @@ void main() {
     expect(find.text('Page 1 / 12'), findsOneWidget);
     expect(find.text('8% read'), findsOneWidget);
     expect(find.text('100%'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-action-style')), findsNothing);
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(BottomNavigationBar), findsNothing);
     expect(tester.takeException(), isNull);

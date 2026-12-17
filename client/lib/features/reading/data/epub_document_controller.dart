@@ -29,6 +29,8 @@ abstract interface class EpubReaderControls {
   Future<void> previousPage();
 
   Future<void> goToFraction(double fraction);
+
+  Future<void> applyStyle(EpubReaderStyle style);
 }
 
 /// [ReaderDocumentController] backed by the loopback EPUB WebView bridge.
@@ -62,6 +64,7 @@ class EpubDocumentController extends ChangeNotifier
   ReaderSelection? _selection;
   List<ReaderOutlineEntry> _outline = const [];
   EpubLocator? _pendingRestore;
+  EpubReaderStyle? _style;
   Completer<void>? _pendingRestoreCompleter;
   ReaderSearchSession? _activeSearchSession;
   double? _fraction;
@@ -265,6 +268,19 @@ class EpubDocumentController extends ChangeNotifier
       await _bridge.previousPage();
     } catch (_) {
       // The engine owns navigation bounds.
+    }
+  }
+
+  EpubReaderStyle? get currentStyle => _style;
+
+  @override
+  Future<void> applyStyle(EpubReaderStyle style) async {
+    _style = style;
+    if (_disposed) return;
+    try {
+      await _bridge.applyStyle(style);
+    } catch (_) {
+      // A failed style application keeps the previous engine appearance.
     }
   }
 

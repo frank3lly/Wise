@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../domain/reader_preferences.dart';
+
 /// Metadata reported by the EPUB engine when a book becomes ready.
 class EpubBookMetadata {
   const EpubBookMetadata({
@@ -137,9 +139,104 @@ abstract interface class EpubEngineBridge {
 
   Future<void> requestToc();
 
+  Future<void> applyStyle(EpubReaderStyle style);
+
   Future<void> deselect();
 
   void dispose();
+}
+
+/// Style payload sent to the EPUB engine.
+class EpubReaderStyle {
+  const EpubReaderStyle({
+    required this.fontSize,
+    required this.lineHeight,
+    required this.margin,
+    required this.fontFamily,
+    required this.themeName,
+    required this.background,
+    required this.text,
+    required this.muted,
+    required this.line,
+    required this.link,
+  });
+
+  factory EpubReaderStyle.fromPreferences(ReaderPreferences preferences) {
+    final palette = preferences.theme.palette;
+    return EpubReaderStyle(
+      fontSize: preferences.fontSize,
+      lineHeight: preferences.lineHeight,
+      margin: preferences.margin,
+      fontFamily: 'Literata',
+      themeName: preferences.theme.wireValue,
+      background: palette.backgroundHex,
+      text: palette.textHex,
+      muted: palette.mutedHex,
+      line: palette.lineHex,
+      link: palette.linkHex,
+    );
+  }
+
+  final double fontSize;
+  final double lineHeight;
+  final ReaderMargin margin;
+  final String fontFamily;
+  final String themeName;
+  final String background;
+  final String text;
+  final String muted;
+  final String line;
+  final String link;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'fontSize': fontSize,
+      'lineHeight': lineHeight,
+      'margin': margin.wireValue,
+      'fontFamily': fontFamily,
+      'theme': <String, Object?>{
+        'name': themeName,
+        'background': background,
+        'text': text,
+        'muted': muted,
+        'line': line,
+        'link': link,
+      },
+    };
+  }
+
+  Map<String, Object?> toCommand() {
+    return <String, Object?>{'type': 'style', ...toJson()};
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is EpubReaderStyle &&
+        other.fontSize == fontSize &&
+        other.lineHeight == lineHeight &&
+        other.margin == margin &&
+        other.fontFamily == fontFamily &&
+        other.themeName == themeName &&
+        other.background == background &&
+        other.text == text &&
+        other.muted == muted &&
+        other.line == line &&
+        other.link == link;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    fontSize,
+    lineHeight,
+    margin,
+    fontFamily,
+    themeName,
+    background,
+    text,
+    muted,
+    line,
+    link,
+  );
 }
 
 /// JSON encoding and decoding for the EPUB bridge protocol.
