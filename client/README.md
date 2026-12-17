@@ -372,9 +372,9 @@ Highlights need a selectable text layer. A scanned PDF shows a clear message
 that highlights require selectable text; OCR is not available. Removing a book
 tombstones its highlights in the same transaction as the book row.
 
-## EPUB engine spike
+## EPUB engine host and document controller
 
-The EPUB engine decision process and its current blocked status are recorded in
+The EPUB engine decision process, approved status and platform results are recorded in
 [`docs/epub_engine_decision.md`](docs/epub_engine_decision.md). The preferred
 engine is `flutter_inappwebview` 6.1.5 with a pinned vendored `foliate-js`
 commit `78914aef4466eb960965702401634c2cb348e9b1` under
@@ -382,10 +382,26 @@ commit `78914aef4466eb960965702401634c2cb348e9b1` under
 zip.js BSD-3-Clause licence are kept beside the vendored files. Engine assets
 are never loaded from a CDN.
 
-The debug-only spike route is `/debug/epub-spike/:bookId`, compiled in only
-when `kDebugMode` and `--dart-define=ENABLE_EPUB_SPIKE=true` are both active.
-It is not part of the normal reader navigation or a release build. Book
-details shows its debug action only under the same flag. The fixtures
+The production engine host is split across three layers:
+
+- `EpubEngineServer` serves the loopback bridge page, a fixed allowlist of
+  engine assets, the bundled Literata fonts and one open EPUB under a fresh
+  random token per opened book. It rejects unknown paths, wrong tokens and
+  path traversal, does not log the token, and closes its socket on dispose.
+- `EpubEngineBridge` defines the typed JSON commands and events without owning
+  a widget. `WebViewEpubEngineBridge` attaches the `InAppWebView`, registers
+  the `wiseEpubBridge` JavaScript handler, queues commands until the page is
+  ready, maps ready/relocated/error/closed payloads to typed models, and
+  ignores malformed payloads.
+- `EpubDocumentController` implements `ReaderDocumentController`,
+  `EpubReaderControls` and `ReaderPositionCommitNotifier` over the bridge.
+  `EpubReaderSurface` hosts the WebView with navigation and network blocking,
+  zoom/scrolling disabled, and quiet loading plus retry/back error states.
+
+The debug-only spike route remains at `/debug/epub-spike/:bookId` behind
+`kDebugMode` and `--dart-define=ENABLE_EPUB_SPIKE=true` until the production
+reader shell replaces it in the next sub-spec. It is not part of the normal
+reader navigation or a release build. The fixtures
 `test/fixtures/reader.epub` and `test/fixtures/scripted.epub` exercise the
 paginated EPUB 3 reader and script blocking.
 
@@ -434,13 +450,12 @@ loopback host.
 
 ### Current status
 
-The spike passed its Android checks on a fresh Android 36 emulator, but the
-Windows host did not meet the gate requirements (no Visual Studio C++ workload,
-no Windows Flutter SDK, no NuGet CLI and Developer Mode disabled, though the
-WebView2 runtime was present). Stage 400 stops at sub-spec 401: the production
-EPUB reader, preferences, progress UI, search, bookmarks and highlights are
-not implemented yet and their specs must not proceed until Windows
-verification is completed or the specs are revised by the owner.
+The engine gate is approved: the spike passed on a fresh Android 36 emulator
+and on Windows using Visual Studio Build Tools 2022, NuGet CLI, Developer Mode,
+the WebView2 runtime and Flutter 3.50.2 for Windows. `flutter build windows
+--debug` succeeded. The engine host, bridge and document controller are in
+place; the production reader shell, typography preferences, progress UI,
+search, bookmarks and highlights follow in the remaining stage 400 sub-specs.
 
 ## Known limits
 
@@ -455,10 +470,10 @@ verification is completed or the specs are revised by the owner.
   Windows Developer Mode for its native build. EPUB verification on Windows
   additionally needs the NuGet CLI on `PATH` and the WebView2 runtime.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- The EPUB engine spike is blocked at sub-spec 401 pending Windows
-  verification. The production EPUB reader, typography preferences, EPUB
-  progress UI, EPUB search, bookmarks and highlights are not implemented yet;
-  `EpubLocator` and the spike host/bridge are in place.
+- The production EPUB reader shell, typography preferences, EPUB progress UI,
+  EPUB search, bookmarks and highlights are still being implemented in later
+  stage 400 sub-specs; `EpubLocator`, the loopback engine host, bridge and
+  document controller are in place.
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, scripted,
   DRM-protected, media-overlay and TTS EPUBs are out of scope.
 - Reading sessions, time tracking and statistics arrive in a later stage.
@@ -488,8 +503,8 @@ to regenerate them (`generate_reader_pdf.py` and
 `generate_epub_reader_fixtures.py`). Host tests render the first page of the
 sample PDF with pdfrx and open the reader PDF fixture to check pages, rotation,
 outline, text extraction and the empty text layer of the image-only fixture.
-The EPUB spike was verified manually on an Android emulator; Windows spike
-checks remain blocked on the Windows host requirements.
+The EPUB engine host, bridge parsing and document controller have dedicated
+unit tests; the engine gate was verified manually on Android and Windows.
 
 ## Layout
 
@@ -517,7 +532,7 @@ client/
       reading/data/         Reader repositories, pdfrx document and search
       reading/application/  Progress controller and draft builders
       reading/presentation/ Reader screen, panels, sheets and Reading section
-      reading/spike/        Debug-only EPUB engine spike route and server
+      reading/spike/        Temporary debug-only spike route (removed with the reader refactor)
       stats/presentation/stats_screen.dart
       settings/presentation/settings_screen.dart
     shared/
@@ -526,7 +541,7 @@ client/
         empty_state.dart
   assets/fonts/             Bundled IBM Plex Mono and Literata TTF files
   assets/epub_reader/       Bridge page, bridge scripts/styles and vendored foliate-js
-  docs/epub_engine_decision.md  EPUB engine decision, spike results and blocked Windows gate
+  docs/epub_engine_decision.md  EPUB engine decision, spike results and approval
   test/                     Unit and widget tests, fixtures and helpers
   android/                  Android project
   windows/                  Windows project

@@ -2,17 +2,11 @@
 
 ## Status
 
-**The preferred engine is not approved yet. The stage 400 gate is blocked on
-Windows verification.**
-
-Android spike checks passed on a fresh Android 36 emulator. The Windows host
-available to this development session does not meet the spike requirements, so
-`flutter build windows --debug` and the Windows spike checks were not run. The
-gate in sub-spec 401 requires both Android and Windows verification;
-accordingly stage 400 stops at 401, and sub-specs 402 through 408 have not been
-started. The remaining stage 400 specs must stay paused until a Windows host
-can run the spike, or the specs must be revised with the owner if Windows
-verification fails or the Windows environment cannot be provided.
+**Approved.** The preferred engine passed the Android and Windows spike checks
+in sub-spec 401. `flutter build windows --debug` succeeds on the Windows host,
+and the OCR-independent EPUB gate checks passed on both platforms. Stage 400
+continues against `flutter_inappwebview` 6.1.5 with the pinned vendored
+`foliate-js`.
 
 ## Candidates considered
 
@@ -257,24 +251,37 @@ Android notes:
 
 ### Windows
 
-Environment checked from the WSL development host against the Windows host:
+Environment: Windows 11 host `FrankellysNitro`, Visual Studio Build Tools 2022
+17.14.47 (MSVC v143, CMake tools, Windows SDK 10.0.26100.0), Flutter 3.50.2 /
+Dart 3.14.2 for Windows at `C:\src\flutter`, NuGet CLI 8.0.1.101 at
+`C:\Tools\nuget\nuget.exe`, WebView2 runtime 160.0.4443.21, Developer Mode
+enabled, and the project copied to `C:\src\Wise`. `flutter build windows
+--debug` succeeded and built `build\windows\x64\runner\Debug\wise.exe`.
+The manual spike checks were run against that Windows build with
+`--dart-define=ENABLE_EPUB_SPIKE=true`.
 
-- WebView2 runtime: present (versions `160.0.4443.13` and `160.0.4443.21`).
-- .NET SDK: present (`dotnet.exe`), but the NuGet CLI (`nuget`) is not on
-  `PATH`.
-- Visual Studio: only SQL Server Management Studio's installer component is
-  registered; there is no Visual Studio installation with the Desktop
-  development with C++ workload, and there is no Windows Flutter SDK
-  installation on the host.
-- Windows Developer Mode: disabled (`AllowAllTrustedApps = 0`).
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Book opens offline from local server | Pass | `reader.epub` opened at the loopback page; metadata "The Quiet Slope · Ada Lovelace" and nested TOC entries shown; `Blocked: 0 · Script events: 0`. |
+| Pagination and next/previous pages | Pass | Next moved from the chapter title page to the next page and CFI `epubcfi(/6/2!/4/6)`; previous returned to the prior page. |
+| CFI restore after closing and reopening | Pass | Saved CFI `epubcfi(/6/2!/4/6)` restored the same "Every chapter…" / "She had brought…" text after Back and reopening the spike screen. |
+| TOC navigates to chapter | Pass | Clicking `Chapter 4: The Orchard` moved to section `§3`, 65.5%, CFI `epubcfi(/6/8!/4/2)`. |
+| Text selection returns text and CFI range | Pass | Mouse drag selected `midnight` (selection event with section 3, start CFI and CFI range). |
+| Debug highlight drawn over selected text | Pass | `Highlight selection` drew the yellow `#F2C94C` overlay on the selected text and showed `Highlights: 1`. |
+| Highlight stays after typography/theme changes | Pass | Changed font size, line height, margin Standard→Wide and theme Night→Light; text reflowed, the highlight stayed on the same word, chapter and position stayed fixed, and the Flutter chrome stayed dark. |
+| Search returns matches and jumps | Pass | Searching `lantern` returned 6 matches (`1/6`), highlighted matches in the engine, `Match next` moved to `2/6` and a later page, and `Clear` removed search highlights. |
+| Scripted fixture does not execute its script | Pass | `scripted.epub` displayed "The script did not run…", never changed to SCRIPT RAN, and reported `Script events: 0`. |
+| No remote request needed; external requests blocked | Pass | Reading used only loopback requests; the remote fixture image did not load; clicking `An external link` showed `Blocked navigation` and `Blocked: 1` and stayed in the app. |
 
-Consequences:
+Windows notes:
 
-- `flutter build windows --debug` could not be run.
-- All Windows spike checks are **blocked**, not passed: offline open,
-  pagination, CFI restore, TOC navigation, selection, debug highlight across
-  typography/theme changes, search, script blocking and external request
-  blocking.
+- The host used Visual Studio Build Tools 2022 (the command-line C++ toolchain),
+  not the Visual Studio IDE; Flutter 3.50.2 recognizes the `VCTools` workload
+  through `vswhere`.
+- The first build needs NuGet CLI on `PATH` because the Windows WebView plugin
+  installs WIL, WebView2 bindings and nlohmann/json during CMake configure.
+- Windows project source was not modified by the spike; only the generated
+  plugin registration files from adding `flutter_inappwebview` are committed.
 
 ## Limitations found
 
@@ -290,12 +297,12 @@ Consequences:
   of the previous page. The bridge advances the collapsed anchor to the first
   non-whitespace character on the visible page so restore returns the same
   page text.
-- Windows verification is a hard gate and is outstanding.
+- The Windows spike used the debug-only route and `reader.epub`/`scripted.epub`
+  copied into the app data directory to avoid manual import during the gate;
+  the production reader owns import, progress and annotations in later
+  sub-specs.
 
 ## Recommended next step
 
-Provision the Windows host with Visual Studio (Desktop development with C++),
-NuGet CLI on `PATH`, the WebView2 runtime, Developer Mode and the Windows
-Flutter SDK. Re-run the sub-spec 401 Windows build and spike checks before
-starting sub-spec 402. If any required Windows check fails, stop again and
-revise the stage 400 specs with the owner, considering the pure Dart fallback.
+The gate is cleared: continue with the remaining stage 400 sub-specs against
+the approved engine. The pure Dart renderer fallback is not needed.
