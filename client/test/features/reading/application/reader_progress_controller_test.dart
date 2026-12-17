@@ -9,6 +9,7 @@ import 'package:wise/features/reading/application/reader_progress_controller.dar
 import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 
+import '../../../helpers/fake_epub_reader.dart';
 import '../../../helpers/fake_reader.dart';
 import '../../../helpers/test_database.dart';
 
@@ -267,6 +268,224 @@ void main() {
     expect((await repository.getProgress('book'))!.locator, locator(3));
     expect(scheduler.activeCount, 0);
     await controller.dispose();
+  });
+
+  EpubLocator epubLocator({
+    String cfi = 'epubcfi(/6/2!/4/2)',
+    int chapterIndex = 0,
+    double scrollOffset = 0,
+  }) {
+    return EpubLocator(
+      cfi: cfi,
+      chapterIndex: chapterIndex,
+      scrollOffset: scrollOffset,
+    );
+  }
+
+  test(
+    'EPUB progress restores through restore and saves after restore',
+    () async {
+      final epubDoc = FakeEpubDocumentController(isReady: true);
+      final saved = epubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3);
+      await repository.saveProgress(
+        bookId: 'book',
+        locator: saved,
+        percent: 0.2,
+      );
+      repository.saveCalls = 0;
+      epubDoc.restoreGate = Completer<void>();
+      final controller = ReaderProgressController(
+        bookId: 'book',
+        repository: repository,
+        document: epubDoc,
+        timerScheduler: scheduler.schedule,
+        clock: clock.call,
+      );
+      await controller.load();
+      expect(controller.initialPage, 1);
+      controller.start();
+      await pumpEventQueue();
+      expect(controller.isRestoring, isTrue);
+      expect(epubDoc.restoreCalls, [saved]);
+      expect(repository.saveCalls, 0);
+
+      epubDoc.restoreGate!.complete();
+      await pumpEventQueue();
+      expect(controller.isRestoring, isFalse);
+      expect(repository.saveCalls, 0);
+
+      final next = epubLocator(cfi: 'epubcfi(/6/10!/4/2)', chapterIndex: 4);
+      epubDoc.emitPosition(locator: next, percent: 0.7);
+      await pumpEventQueue();
+      scheduler.fireLatest();
+      await controller.flush();
+      expect(repository.saveCalls, 1);
+      expect((await repository.getProgress('book'))!.locator, next);
+      expect((await repository.getProgress('book'))!.percent, 0.7);
+
+      epubDoc.emitCommit();
+      await pumpEventQueue();
+      expect(repository.saveCalls, 1);
+      await controller.dispose();
+      epubDoc.dispose();
+    },
+  );
+
+  test('EPUB locators are not page-clamped and percent is clamped', () async {
+    final epubDoc = FakeEpubDocumentController(isReady: true);
+    final saved = epubLocator(
+      cfi: 'epubcfi(/6/4!/4/2)',
+      chapterIndex: 99,
+      scrollOffset: 12.5,
+    );
+    await repository.saveProgress(bookId: 'book', locator: saved, percent: 0.4);
+    repository.saveCalls = 0;
+    final controller = ReaderProgressController(
+      bookId: 'book',
+      repository: repository,
+      document: epubDoc,
+      timerScheduler: scheduler.schedule,
+      clock: clock.call,
+    );
+    await controller.load();
+    expect(controller.initialPage, 1);
+    controller.start();
+    await pumpEventQueue();
+    expect(epubDoc.restoreCalls, [saved]);
+
+    epubDoc.emitPosition(locator: saved, percent: 5.0);
+    await pumpEventQueue();
+    scheduler.fireLatest();
+    await controller.flush();
+    var progress = await repository.getProgress('book');
+    expect(progress!.locator, saved);
+    expect(progress.percent, 1.0);
+
+    epubDoc.emitPosition(locator: saved, percent: -2);
+    await pumpEventQueue();
+    scheduler.fireLatest();
+    await controller.flush();
+    progress = await repository.getProgress('book');
+    expect(progress!.locator, saved);
+    expect(progress.percent, 0.0);
+    await controller.dispose();
+    epubDoc.dispose();
+  });
+
+  test(
+    'invalid EPUB restore starts at the beginning and keeps reading',
+    () async {
+      final epubDoc = FakeEpubDocumentController(isReady: true)
+        ..failRestore = true;
+      await repository.saveProgress(
+        bookId: 'book',
+        locator: epubLocator(),
+        percent: 0.2,
+      );
+      repository.saveCalls = 0;
+      final controller = ReaderProgressController(
+        bookId: 'book',
+        repository: repository,
+        document: epubDoc,
+        timerScheduler: scheduler.schedule,
+        clock: clock.call,
+      );
+      await controller.load();
+      controller.start();
+      await pumpEventQueue();
+      expect(controller.isRestoring, isFalse);
+      expect(epubDoc.restoreCalls, hasLength(1));
+      expect(repository.saveCalls, 0);
+
+      final start = epubLocator(cfi: 'epubcfi(/6/2!/4/2)');
+      epubDoc.emitPosition(locator: start, percent: 0.05);
+      await pumpEventQueue();
+      scheduler.fireLatest();
+      await controller.flush();
+      expect((await repository.getProgress('book'))!.locator, start);
+      await controller.dispose();
+      epubDoc.dispose();
+    },
+  );
+
+  test('PDF and EPUB saved rows are ignored by the other format', () async {
+    final pdfDoc = FakeReaderDocumentController(pageCount: 12);
+    await repository.saveProgress(
+      bookId: 'book',
+      locator: epubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 0.5,
+    );
+    final pdfController = ReaderProgressController(
+      bookId: 'book',
+      repository: repository,
+      document: pdfDoc,
+      timerScheduler: scheduler.schedule,
+      clock: clock.call,
+    );
+    await pdfController.load();
+    expect(pdfController.initialPage, 1);
+    pdfController.start();
+    await pumpEventQueue();
+    expect(pdfDoc.restoreCalls, isEmpty);
+    await pdfController.dispose();
+
+    final epubDoc = FakeEpubDocumentController(isReady: true);
+    await repository.saveProgress(
+      bookId: 'book',
+      locator: locator(5),
+      percent: 5 / 12,
+    );
+    final epubController = ReaderProgressController(
+      bookId: 'book',
+      repository: repository,
+      document: epubDoc,
+      timerScheduler: scheduler.schedule,
+      clock: clock.call,
+    );
+    await epubController.load();
+    epubController.start();
+    await pumpEventQueue();
+    expect(epubDoc.restoreCalls, isEmpty);
+    expect(epubDoc.position!.locator, isA<EpubLocator>());
+    await epubController.dispose();
+    epubDoc.dispose();
+    pdfDoc.dispose();
+  });
+
+  test('EPUB progress flushes on commit, lifecycle and dispose', () async {
+    final epubDoc = FakeEpubDocumentController(isReady: true);
+    final controller = ReaderProgressController(
+      bookId: 'book',
+      repository: repository,
+      document: epubDoc,
+      timerScheduler: scheduler.schedule,
+      clock: clock.call,
+    );
+    await controller.load();
+    controller.start();
+    final first = epubLocator(cfi: 'epubcfi(/6/4!/4/2)', chapterIndex: 1);
+    epubDoc.emitPosition(locator: first, percent: 0.3);
+    await pumpEventQueue();
+    epubDoc.emitCommit();
+    await pumpEventQueue();
+    var progress = await repository.getProgress('book');
+    expect(progress!.locator, first);
+
+    final second = epubLocator(cfi: 'epubcfi(/6/6!/4/2)', chapterIndex: 2);
+    epubDoc.emitPosition(locator: second, percent: 0.5);
+    await pumpEventQueue();
+    controller.handleAppLifecycleState(AppLifecycleState.paused);
+    await pumpEventQueue();
+    progress = await repository.getProgress('book');
+    expect(progress!.locator, second);
+
+    final third = epubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3);
+    epubDoc.emitPosition(locator: third, percent: 0.7);
+    await pumpEventQueue();
+    await controller.dispose();
+    progress = await repository.getProgress('book');
+    expect(progress!.locator, third);
+    epubDoc.dispose();
   });
 }
 

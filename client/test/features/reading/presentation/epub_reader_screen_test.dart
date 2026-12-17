@@ -10,16 +10,20 @@ import 'package:wise/design/theme.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
+import 'package:wise/features/library/domain/book_details.dart';
 import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/reading/data/epub_document_controller.dart';
 import 'package:wise/features/reading/data/reader_preferences_repository.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
+import 'package:wise/features/reading/domain/reader_document_controller.dart';
 import 'package:wise/features/reading/domain/reader_preferences.dart';
 import 'package:wise/features/reading/domain/reading_progress.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
 
+import '../../../helpers/fake_epub_bridge.dart';
 import '../../../helpers/fake_epub_reader.dart';
 import '../../../helpers/test_database.dart';
 
@@ -76,6 +80,7 @@ void main() {
     String bookId, {
     ReaderRepository? progressRepository,
     ReaderPreferencesRepository? preferencesRepository,
+    ReaderDocumentController Function(BookDetails, String)? controllerFactory,
   }) {
     final router = GoRouter(
       initialLocation: '/reader/$bookId',
@@ -104,7 +109,7 @@ void main() {
               ReaderPreferencesRepository(database, clock: clock.call),
         ),
         readerDocumentControllerFactoryProvider.overrideWithValue(
-          (book, filePath) => fakeEpub,
+          controllerFactory ?? (book, filePath) => fakeEpub,
         ),
         readerSurfaceBuilderProvider.overrideWithValue(({
           required context,
@@ -129,6 +134,7 @@ void main() {
     Size size = const Size(800, 900),
     ReaderRepository? progressRepository,
     ReaderPreferencesRepository? preferencesRepository,
+    ReaderDocumentController Function(BookDetails, String)? controllerFactory,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
@@ -140,12 +146,91 @@ void main() {
         bookId,
         progressRepository: progressRepository,
         preferencesRepository: preferencesRepository,
+        controllerFactory: controllerFactory,
       ),
     );
     if (settle) {
       await tester.pumpAndSettle();
     }
   }
+
+  testWidgets('loads saved EPUB progress and restores after engine ready', (
+    tester,
+  ) async {
+    await seedEpub();
+    final saved = EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3);
+    await readerRepository.saveProgress(
+      bookId: 'book',
+      locator: saved,
+      percent: 0.65,
+    );
+    final bridge = FakeEpubEngineBridge();
+    final controller = EpubDocumentController(
+      filePath: storage.resolve('books/book.epub').path,
+      bridge: bridge,
+    );
+    addTearDown(controller.dispose);
+    await pumpReader(
+      tester,
+      size: const Size(800, 900),
+      controllerFactory: (book, filePath) => controller,
+    );
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+    expect(controller.isReady, isFalse);
+    expect(bridge.goToCalls, isEmpty);
+
+    bridge.emitReady();
+    await tester.pumpAndSettle();
+    expect(controller.isReady, isTrue);
+    expect(bridge.goToCalls, [saved.cfi]);
+    expect(bridge.openBookCalls, [bridge.bookUri.toString()]);
+  });
+
+  testWidgets('starts an EPUB at the beginning without saved progress', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(800, 900));
+    expect(fakeEpub.restoreCalls, isEmpty);
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+    expect(find.text('5% read'), findsOneWidget);
+  });
+
+  testWidgets('ignores non-EPUB and corrupt saved locators for an EPUB', (
+    tester,
+  ) async {
+    await seedEpub();
+    await readerRepository.saveProgress(
+      bookId: 'book',
+      locator: PdfLocator(page: 4, offsetX: 0, offsetY: 0, zoom: 1),
+      percent: 0.3,
+    );
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(800, 900));
+    expect(fakeEpub.restoreCalls, isEmpty);
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+
+    await database.customStatement(
+      "UPDATE reading_progress SET locator = 'not json' WHERE book_id = 'book'",
+    );
+    fakeEpub.dispose();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(800, 900));
+    expect(fakeEpub.restoreCalls, isEmpty);
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+  });
+
+  testWidgets('opening an EPUB marks it as reading', (tester) async {
+    await seedEpub();
+    await pumpReader(tester, size: const Size(800, 900));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    final details = await repository.getBook('book');
+    expect(details!.status.wireValue, 'reading');
+    expect(details.lastOpenedAt, isNotNull);
+    expect(details.startedAt, isNotNull);
+  });
 
   testWidgets('shows EPUB loading, ready surface and file-missing states', (
     tester,

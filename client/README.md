@@ -506,8 +506,15 @@ selection hint area.
   Location labels use `Page N` for PDFs and `Chapter N` (one-based section
   index) for EPUBs; an explicit bookmark label always wins.
 - Book details shows Read or Continue reading for both formats and opens
-  `/reader/<book id>`. The Reading section still shows its temporary EPUB
-  unsupported state until the progress and entry-point sub-spec.
+  `/reader/<book id>`. The Reading section shows the last opened PDF or EPUB
+  with its cover, progress bar, percentage and Continue action; PDFs also show
+  their page line while EPUBs show `EPUB` and no page count.
+- `ReaderProgressController` accepts either `PdfLocator` or `EpubLocator`,
+  ignores a saved locator of the other format, clamps PDF pages and EPUB
+  percentages only, and preserves EPUB CFI, chapter index and scroll offset.
+  EPUB progress is restored from its CFI after the engine is ready, saved after
+  the same debounce/commit/lifecycle/back/dispose rules as PDF progress, and
+  remains local (not synced) in this stage.
 
 ## Known limits
 
@@ -522,11 +529,11 @@ selection hint area.
   Windows Developer Mode for its native build. EPUB verification on Windows
   additionally needs the NuGet CLI on `PATH` and the WebView2 runtime.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- EPUB progress persistence/entry points, EPUB search, bookmarks and
-  highlights are still being implemented in later stage 400 sub-specs;
-  `EpubLocator`, the loopback engine host, bridge, document controller, shared
-  reader shell, EPUB reader and local typography preferences are in place.
-- EPUB reading preferences are not synced yet.
+- EPUB search, bookmarks and highlights are still being implemented in later
+  stage 400 sub-specs; `EpubLocator`, the loopback engine host, bridge, document
+  controller, shared reader shell, EPUB reader, local typography preferences
+  and EPUB progress/continue entry points are in place.
+- EPUB reading preferences and progress are local and are not synced yet.
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, scripted,
   DRM-protected, media-overlay and TTS EPUBs are out of scope.
 - Reading sessions, time tracking and statistics arrive in a later stage.

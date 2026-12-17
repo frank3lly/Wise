@@ -43,9 +43,6 @@ class ReadingScreen extends ConsumerWidget {
         ),
         data: (book) {
           if (book == null) return _ReadingEmpty();
-          if (book.format != BookFormat.pdf) {
-            return _UnsupportedBook(book: book);
-          }
           return _ContinueCard(book: book);
         },
       ),
@@ -65,7 +62,7 @@ class _ReadingEmpty extends StatelessWidget {
           message:
               'The book you are reading will wait here, with its position, '
               'bookmarks and notes ready to resume on this device.',
-          footnote: 'Open a PDF from the library to begin.',
+          footnote: 'Open a PDF or EPUB from the library to begin.',
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -109,6 +106,7 @@ class _ContinueCard extends ConsumerWidget {
     final pageLine = locator is PdfLocator && book.pageCount != null
         ? 'Page ${locator.page} of ${book.pageCount}'
         : null;
+    final isEpub = book.format == BookFormat.epub;
 
     return Padding(
       key: const ValueKey('reading-continue-card'),
@@ -182,6 +180,15 @@ class _ContinueCard extends ConsumerWidget {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
+              ] else if (isEpub) ...[
+                const SizedBox(height: AppSpacing.space8),
+                Text(
+                  book.format.label,
+                  key: const ValueKey('reading-format-label'),
+                  style: AppTypography.small.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
               ],
               const SizedBox(height: AppSpacing.space24),
               FilledButton.icon(
@@ -222,93 +229,6 @@ class _ContinueCard extends ConsumerWidget {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class _UnsupportedBook extends StatelessWidget {
-  const _UnsupportedBook({required this.book});
-
-  final LibraryBook book;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      key: const ValueKey('reading-unsupported'),
-      padding: const EdgeInsets.all(AppSpacing.space24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 104,
-                child: AspectRatio(
-                  aspectRatio: 2 / 3,
-                  child: BookCover(
-                    title: book.title,
-                    author: book.authorLine,
-                    coverPath: book.coverPath,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.space24),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      book.title,
-                      style: AppTypography.bookTitle.copyWith(
-                        fontSize: 22,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.space8),
-                    Text(
-                      book.authorLine,
-                      style: AppTypography.small.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.space24),
-          Text(
-            'The EPUB reader arrives in stage 400.',
-            style: AppTypography.body.copyWith(
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.space8),
-          Text(
-            'This build opens PDF books. Choose a PDF in the library to keep reading.',
-            style: AppTypography.small.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.space24),
-          OutlinedButton.icon(
-            key: const ValueKey('reading-go-library'),
-            onPressed: () => GoRouter.of(context).go('/library'),
-            icon: const Icon(Icons.library_books_outlined, size: 16),
-            label: const Text('Go to the library'),
-            style: OutlinedButton.styleFrom(
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
-              ),
-              minimumSize: const Size(48, 48),
-              textStyle: AppTypography.small,
-            ),
-          ),
-        ],
       ),
     );
   }

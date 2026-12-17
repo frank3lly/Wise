@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../library/domain/book_format.dart';
+
 import '../data/reader_repository.dart';
 import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
@@ -43,7 +45,7 @@ class ReaderProgressController {
   final DateTime Function() _clock;
   final void Function(Object error)? onSaveError;
 
-  PdfLocator? _savedLocator;
+  ReadingLocator? _savedLocator;
   ReaderPosition? _lastPosition;
   DateTime? _lastPositionAt;
   StreamSubscription<ReaderPosition>? _positionSubscription;
@@ -67,12 +69,13 @@ class ReaderProgressController {
 
   /// Loads saved progress before the viewer starts.
   ///
-  /// Invalid or non-PDF locators are ignored and the reader starts at page 1.
+  /// Invalid or wrong-format locators are ignored and the reader starts at
+  /// the beginning (page 1 for PDF).
   Future<void> load() async {
     try {
       final progress = await repository.getProgress(bookId);
       final locator = progress?.locator;
-      _savedLocator = locator is PdfLocator ? locator : null;
+      _savedLocator = _locatorMatchesDocument(locator) ? locator : null;
     } on FormatException {
       _savedLocator = null;
     } on ArgumentError {
@@ -80,10 +83,18 @@ class ReaderProgressController {
     }
   }
 
+  bool _locatorMatchesDocument(ReadingLocator? locator) {
+    return switch ((document.format, locator)) {
+      (BookFormat.pdf, PdfLocator()) => true,
+      (BookFormat.epub, EpubLocator()) => true,
+      _ => false,
+    };
+  }
+
   /// The initial page passed to the viewer, clamped when the page count is known.
   int get initialPage {
     final saved = _savedLocator;
-    if (saved == null) return 1;
+    if (saved is! PdfLocator) return 1;
     final count = document.pageCount;
     if (count != null && count > 0) {
       return saved.page.clamp(1, count);
@@ -119,7 +130,8 @@ class ReaderProgressController {
     }
   }
 
-  PdfLocator _clampLocator(PdfLocator locator) {
+  ReadingLocator _clampLocator(ReadingLocator locator) {
+    if (locator is! PdfLocator) return locator;
     final count = document.pageCount;
     if (count == null || count <= 0) return locator;
     final page = locator.page.clamp(1, count);
@@ -127,7 +139,7 @@ class ReaderProgressController {
     return locator.copyWith(page: page);
   }
 
-  Future<void> _restore(PdfLocator saved) async {
+  Future<void> _restore(ReadingLocator saved) async {
     try {
       await document.restore(_clampLocator(saved));
     } catch (_) {

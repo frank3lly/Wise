@@ -115,6 +115,10 @@ void main() {
     await openReading(tester);
 
     expect(find.text('Nothing open.'), findsOneWidget);
+    expect(
+      find.text('Open a PDF or EPUB from the library to begin.'),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('reading-go-library')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('reading-go-library')));
@@ -178,20 +182,70 @@ void main() {
     expect(bar.value, closeTo(0.75, 1e-9));
   });
 
-  testWidgets('shows a note for an EPUB last opened book', (tester) async {
-    await seedBook(id: 'epub', title: 'Quiet EPUB', format: BookFormat.epub);
+  testWidgets('shows an EPUB continue card, progress and opens the reader', (
+    tester,
+  ) async {
+    fake.dispose();
+    fake = FakeReaderDocumentController(format: BookFormat.epub);
+    await seedBook(
+      id: 'epub',
+      title: 'Quiet EPUB',
+      format: BookFormat.epub,
+      pageCount: null,
+    );
     await repository.markOpened('epub');
+    await readerRepository.saveProgress(
+      bookId: 'epub',
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 0.65,
+    );
     await openReading(tester);
 
-    expect(find.byKey(const ValueKey('reading-unsupported')), findsOneWidget);
-    expect(find.text('The EPUB reader arrives in stage 400.'), findsOneWidget);
-    expect(find.byKey(const ValueKey('continue-reading')), findsNothing);
-    expect(find.byKey(const ValueKey('fake-reader-surface')), findsNothing);
-    expect(find.byKey(const ValueKey('reading-go-library')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('reading-go-library')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reading-unsupported')), findsNothing);
+    expect(find.byKey(const ValueKey('reading-continue-card')), findsOneWidget);
+    expect(find.byType(BookCover), findsOneWidget);
     expect(find.text('Quiet EPUB'), findsWidgets);
+    expect(find.text('Ada Lovelace'), findsWidgets);
+    expect(find.byKey(const ValueKey('reading-progress-bar')), findsOneWidget);
+    expect(find.text('65%'), findsOneWidget);
+    expect(find.text('EPUB'), findsOneWidget);
+    expect(find.textContaining('Page '), findsNothing);
+    expect(find.byKey(const ValueKey('continue-reading')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('continue-reading')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+    expect(fake.restoreCalls.single, isA<EpubLocator>());
+    final restored = fake.restoreCalls.single as EpubLocator;
+    expect(restored.cfi, 'epubcfi(/6/8!/4/2)');
+    expect(restored.chapterIndex, 3);
+  });
+
+  testWidgets('EPUB continue card updates when progress changes', (
+    tester,
+  ) async {
+    await seedBook(id: 'epub', title: 'Quiet EPUB', format: BookFormat.epub);
+    await repository.markOpened('epub');
+    await readerRepository.saveProgress(
+      bookId: 'epub',
+      locator: EpubLocator(cfi: 'epubcfi(/6/2!/4/2)', chapterIndex: 0),
+      percent: 0.1,
+    );
+    await openReading(tester);
+    expect(find.text('10%'), findsOneWidget);
+
+    await readerRepository.saveProgress(
+      bookId: 'epub',
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 0.6,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('60%'), findsOneWidget);
+    final bar = tester.widget<LinearProgressIndicator>(
+      find.byKey(const ValueKey('reading-progress-bar')),
+    );
+    expect(bar.value, closeTo(0.6, 1e-9));
+    expect(find.text('EPUB'), findsOneWidget);
   });
 
   testWidgets('reading screen does not overflow at 360, 800 and 1400 widths', (

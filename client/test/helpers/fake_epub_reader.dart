@@ -60,6 +60,7 @@ class FakeEpubDocumentController extends ChangeNotifier
   int commitCount = 0;
   ReaderSearchSession? searchSession;
   Completer<void>? restoreGate;
+  bool failRestore = false;
 
   final StreamController<ReaderPosition> _positionController =
       StreamController<ReaderPosition>.broadcast();
@@ -126,6 +127,7 @@ class FakeEpubDocumentController extends ChangeNotifier
     restoreCalls.add(locator);
     final gate = restoreGate;
     if (gate != null) await gate.future;
+    if (failRestore) throw StateError('restore failed');
     if (locator is EpubLocator) {
       emitPosition(locator: locator, percent: _position?.percent ?? 0.05);
     }
@@ -178,12 +180,16 @@ class FakeEpubDocumentController extends ChangeNotifier
     emitSelection(null);
   }
 
-  void emitPosition({required EpubLocator locator, double percent = 0.05}) {
+  void emitPosition({
+    required EpubLocator locator,
+    double percent = 0.05,
+    bool commit = false,
+  }) {
     _position = ReaderPosition(locator: locator, percent: percent);
     if (!_positionController.isClosed) {
       _positionController.add(_position!);
     }
-    if (!_commitController.isClosed) _commitController.add(null);
+    if (commit && !_commitController.isClosed) _commitController.add(null);
     notifyListeners();
   }
 
