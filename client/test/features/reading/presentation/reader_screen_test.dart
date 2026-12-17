@@ -249,12 +249,13 @@ void main() {
     expect(find.byKey(const ValueKey('fake-reader-surface')), findsNothing);
   });
 
-  testWidgets('shows the EPUB message instead of a PDF viewer', (tester) async {
+  testWidgets('opens the shared reader route for an EPUB book', (tester) async {
     await seedBook(id: 'epub', format: BookFormat.epub);
     await pumpReader(tester, bookId: 'epub');
 
-    expect(find.text('The EPUB reader arrives in stage 400.'), findsOneWidget);
-    expect(find.byKey(const ValueKey('fake-reader-surface')), findsNothing);
+    expect(find.textContaining('arrives in stage 400'), findsNothing);
+    expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
   });
 
   testWidgets('shows a file-missing state when the stored file is absent', (

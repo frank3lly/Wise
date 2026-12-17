@@ -2,9 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../library/domain/book_details.dart';
+import '../../library/domain/book_format.dart';
+import '../data/epub_document_controller.dart';
 import '../data/pdf_reader_document_controller.dart';
 import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
+import 'widgets/epub_reader_surface.dart';
 import 'widgets/pdf_reader_surface.dart';
 
 /// Creates the document controller for an opened book.
@@ -25,14 +28,27 @@ typedef ReaderSurfaceBuilder = Widget Function({
   required VoidCallback onBack,
 });
 
-/// The default document controller factory. Tests override this provider.
-final readerDocumentControllerFactoryProvider =
-    Provider<ReaderDocumentControllerFactory>((ref) {
-      return (book, filePath) =>
-          PdfReaderDocumentController(filePath: filePath);
+/// Builds the EPUB document controller for one file. Tests override this.
+typedef EpubDocumentControllerBuilder = EpubDocumentController Function(
+  String filePath,
+);
+
+final epubDocumentControllerBuilderProvider =
+    Provider<EpubDocumentControllerBuilder>((ref) {
+      return (filePath) => EpubDocumentController(filePath: filePath);
     });
 
-/// The default PDF surface builder. Tests override this provider with a fake.
+/// The default format-aware document controller factory.
+final readerDocumentControllerFactoryProvider =
+    Provider<ReaderDocumentControllerFactory>((ref) {
+      final epubBuilder = ref.watch(epubDocumentControllerBuilderProvider);
+      return (book, filePath) => switch (book.format) {
+        BookFormat.pdf => PdfReaderDocumentController(filePath: filePath),
+        BookFormat.epub => epubBuilder(filePath),
+      };
+    });
+
+/// The default format-aware surface builder. Tests override this provider.
 final readerSurfaceBuilderProvider = Provider<ReaderSurfaceBuilder>((ref) {
   return ({
     required context,
@@ -44,18 +60,26 @@ final readerSurfaceBuilderProvider = Provider<ReaderSurfaceBuilder>((ref) {
     required onCreateHighlight,
     required onBack,
   }) {
-    final pdfController = controller;
-    if (pdfController is! PdfReaderDocumentController) {
-      return const Center(child: Text('The PDF viewer is not available.'));
+    if (controller is PdfReaderDocumentController) {
+      return PdfReaderSurface(
+        controller: controller,
+        filePath: filePath,
+        initialPageNumber: initialPageNumber,
+        highlights: highlights,
+        onHighlightTap: onHighlightTap,
+        onCreateHighlight: onCreateHighlight,
+        onBack: onBack,
+      );
     }
-    return PdfReaderSurface(
-      controller: pdfController,
-      filePath: filePath,
-      initialPageNumber: initialPageNumber,
-      highlights: highlights,
-      onHighlightTap: onHighlightTap,
-      onCreateHighlight: onCreateHighlight,
-      onBack: onBack,
-    );
+    if (controller is EpubDocumentController) {
+      return EpubReaderSurface(
+        controller: controller,
+        highlights: highlights,
+        onHighlightTap: onHighlightTap,
+        onCreateHighlight: onCreateHighlight,
+        onBack: onBack,
+      );
+    }
+    return const Center(child: Text('The document viewer is not available.'));
   };
 });

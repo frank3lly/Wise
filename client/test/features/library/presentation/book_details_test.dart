@@ -129,9 +129,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('shows Read for a PDF and no Read action for an EPUB', (
-    tester,
-  ) async {
+  testWidgets('shows Read for both PDF and EPUB books', (tester) async {
     writeBookFile('books/plain.pdf');
     await seedBook(id: 'plain', title: 'Plain PDF');
     await pumpApp(tester);
@@ -139,16 +137,36 @@ void main() {
 
     expect(find.byKey(const ValueKey('read-book')), findsOneWidget);
     expect(find.byKey(const ValueKey('epub-reader-note')), findsNothing);
-  });
 
-  testWidgets('shows the EPUB note instead of a Read action', (tester) async {
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
     writeBookFile('books/quiet.epub');
     await seedBook(id: 'quiet', title: 'Quiet EPUB', format: BookFormat.epub);
+    await tester.pumpAndSettle();
+    await openFirstBook(tester);
+
+    expect(find.byKey(const ValueKey('read-book')), findsOneWidget);
+    expect(find.text('Read'), findsOneWidget);
+    expect(find.byKey(const ValueKey('epub-reader-note')), findsNothing);
+  });
+
+  testWidgets('EPUB Book details shows Continue reading with progress', (
+    tester,
+  ) async {
+    writeBookFile('books/quiet.epub');
+    await seedBook(id: 'quiet', title: 'Quiet EPUB', format: BookFormat.epub);
+    await readerRepository.saveProgress(
+      bookId: 'quiet',
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 0.65,
+    );
     await pumpApp(tester);
     await openFirstBook(tester);
 
-    expect(find.byKey(const ValueKey('read-book')), findsNothing);
-    expect(find.byKey(const ValueKey('epub-reader-note')), findsOneWidget);
+    expect(find.byKey(const ValueKey('read-book')), findsOneWidget);
+    expect(find.text('Continue reading'), findsOneWidget);
+    expect(find.text('Read'), findsNothing);
   });
 
   testWidgets('Read changes to Continue reading when progress exists', (

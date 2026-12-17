@@ -398,12 +398,10 @@ The production engine host is split across three layers:
   `EpubReaderSurface` hosts the WebView with navigation and network blocking,
   zoom/scrolling disabled, and quiet loading plus retry/back error states.
 
-The debug-only spike route remains at `/debug/epub-spike/:bookId` behind
-`kDebugMode` and `--dart-define=ENABLE_EPUB_SPIKE=true` until the production
-reader shell replaces it in the next sub-spec. It is not part of the normal
-reader navigation or a release build. The fixtures
-`test/fixtures/reader.epub` and `test/fixtures/scripted.epub` exercise the
-paginated EPUB 3 reader and script blocking.
+The temporary debug-only spike screen was removed when the production reader
+shell and EPUB reader were wired. The fixtures `test/fixtures/reader.epub` and
+`test/fixtures/scripted.epub` exercise paginated EPUB 3 reading and script
+blocking.
 
 ### Loopback host and security rules
 
@@ -453,9 +451,32 @@ loopback host.
 The engine gate is approved: the spike passed on a fresh Android 36 emulator
 and on Windows using Visual Studio Build Tools 2022, NuGet CLI, Developer Mode,
 the WebView2 runtime and Flutter 3.50.2 for Windows. `flutter build windows
---debug` succeeded. The engine host, bridge and document controller are in
-place; the production reader shell, typography preferences, progress UI,
-search, bookmarks and highlights follow in the remaining stage 400 sub-specs.
+--debug` succeeded. The engine host, bridge, document controller, shared reader shell and EPUB
+reader are in place; typography preferences, progress UI, search, bookmarks
+and highlights follow in the remaining stage 400 sub-specs.
+
+## Shared reader shell and EPUB reader
+
+The reader route `/reader/:bookId` opens both PDF and EPUB books outside the
+application shell. A format-aware controller factory returns a
+`PdfReaderDocumentController` or an `EpubDocumentController`, and a
+format-aware surface builder returns the PDF surface or `EpubReaderSurface`.
+The shared reader shell owns loading the book record and file, the top bar,
+panels, lifecycle, progress loading and saving, route back handling and the
+selection hint area.
+
+- PDF books keep page navigation, the page label and jump dialog, zoom and fit
+  modes, and the PDF surface.
+- EPUB books use the loopback WebView surface and an EPUB controls bar with
+  previous/next page, the current chapter label from the TOC (falling back to
+  the book title or `EPUB`) and a progress slider that calls `goToFraction`.
+  There is no fixed page count, page jump dialog, zoom or fit control.
+- Both formats share the Contents, Search, Bookmarks and Highlights panels.
+  Location labels use `Page N` for PDFs and `Chapter N` (one-based section
+  index) for EPUBs; an explicit bookmark label always wins.
+- Book details shows Read or Continue reading for both formats and opens
+  `/reader/<book id>`. The Reading section still shows its temporary EPUB
+  unsupported state until the progress and entry-point sub-spec.
 
 ## Known limits
 
@@ -470,10 +491,10 @@ search, bookmarks and highlights follow in the remaining stage 400 sub-specs.
   Windows Developer Mode for its native build. EPUB verification on Windows
   additionally needs the NuGet CLI on `PATH` and the WebView2 runtime.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- The production EPUB reader shell, typography preferences, EPUB progress UI,
-  EPUB search, bookmarks and highlights are still being implemented in later
-  stage 400 sub-specs; `EpubLocator`, the loopback engine host, bridge and
-  document controller are in place.
+- EPUB typography preferences, EPUB progress persistence/entry points, EPUB
+  search, bookmarks and highlights are still being implemented in later stage
+  400 sub-specs; `EpubLocator`, the loopback engine host, bridge, document
+  controller and shared reader shell are in place.
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, scripted,
   DRM-protected, media-overlay and TTS EPUBs are out of scope.
 - Reading sessions, time tracking and statistics arrive in a later stage.
@@ -529,10 +550,9 @@ client/
       library/data/         Repository and import pipeline
       library/presentation/library_screen.dart
       reading/domain/       Locators, reader documents, search and annotations
-      reading/data/         Reader repositories, pdfrx document and search
+      reading/data/         Reader repositories, pdfrx/EPUB controllers, engine host and bridge
       reading/application/  Progress controller and draft builders
-      reading/presentation/ Reader screen, panels, sheets and Reading section
-      reading/spike/        Temporary debug-only spike route (removed with the reader refactor)
+      reading/presentation/ Reader shell, panels, sheets, location labels and Reading section
       stats/presentation/stats_screen.dart
       settings/presentation/settings_screen.dart
     shared/

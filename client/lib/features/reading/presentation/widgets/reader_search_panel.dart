@@ -146,7 +146,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.space24),
           child: Text(
-            'Search becomes available when the PDF finishes loading.',
+            'Search becomes available when the book finishes loading.',
             key: const ValueKey('search-not-ready'),
             textAlign: TextAlign.center,
             style: AppTypography.small.copyWith(color: muted),
@@ -214,7 +214,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
             )
           else if (unavailable)
             Text(
-              'This PDF has no searchable text layer.',
+              'This book has no searchable text.',
               key: const ValueKey('search-unavailable'),
               style: AppTypography.small.copyWith(color: muted),
             )
@@ -225,6 +225,10 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                         session.totalPageCount != null
                     ? 'Searching page ${session.searchingPageNumber} of '
                           '${session.totalPageCount}…'
+                    : session.progress != null &&
+                          session.progress!.isFinite &&
+                          session.progress! > 0
+                    ? 'Searching… ${(session.progress!.clamp(0.0, 1.0) * 100).round()}%'
                     : 'Searching…',
                 key: const ValueKey('search-scanning'),
                 style: AppTypography.small.copyWith(color: muted),
@@ -263,19 +267,19 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
               ),
             if (query.isNotEmpty && !searching && count == 0 && !unavailable)
               Text(
-                'No matches found.',
+                'No matches found in this book.',
                 key: const ValueKey('search-no-results'),
                 style: AppTypography.small.copyWith(color: muted),
               ),
             if (partial)
               Text(
-                'Some pages have no extracted text.',
+                'Some sections of this book have no extractable text.',
                 key: const ValueKey('search-partial'),
                 style: AppTypography.small.copyWith(color: muted),
               ),
             if (query.isEmpty && !searching && count == 0)
               Text(
-                'Type a word or phrase to search this PDF.',
+                'Type a word or phrase to search this book.',
                 style: AppTypography.small.copyWith(color: muted),
               ),
           ],

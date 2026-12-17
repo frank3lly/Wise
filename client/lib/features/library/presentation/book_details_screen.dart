@@ -4,11 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../design/tokens.dart';
 import '../../reading/data/reader_repository.dart';
-import '../../reading/spike/epub_spike_config.dart';
 import '../data/book_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/book_details.dart';
-import '../domain/book_format.dart';
 import '../domain/reading_status.dart';
 import 'widgets/book_cover.dart';
 
@@ -218,11 +216,11 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final theme = Theme.of(context);
         final wide = constraints.maxWidth >= AppBreakpoints.medium;
-        final progress = book.format == BookFormat.pdf
-            ? ref.watch(readerProgressProvider(book.id)).asData?.value
-            : null;
+        final progress = ref
+            .watch(readerProgressProvider(book.id))
+            .asData
+            ?.value;
 
         final cover = SizedBox(
           width: wide ? 280 : 200,
@@ -239,58 +237,22 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
         final controls = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (book.format == BookFormat.pdf) ...[
-              FilledButton.icon(
-                key: const ValueKey('read-book'),
-                onPressed: () =>
-                    GoRouter.of(context).push('/reader/${book.id}'),
-                icon: const Icon(Icons.chrome_reader_mode_outlined, size: 16),
-                label: Text(progress == null ? 'Read' : 'Continue reading'),
-                style: FilledButton.styleFrom(
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.all(
-                      Radius.circular(AppRadii.none),
-                    ),
-                  ),
-                  minimumSize: const Size(48, 48),
-                  textStyle: AppTypography.small,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.space24),
-            ] else ...[
-              Text(
-                'The EPUB reader arrives in the next stage.',
-                key: const ValueKey('epub-reader-note'),
-                style: AppTypography.small.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (kEpubSpikeEnabled) ...[
-                const SizedBox(height: AppSpacing.space12),
-                OutlinedButton.icon(
-                  key: const ValueKey('epub-spike-open'),
-                  onPressed: () =>
-                      GoRouter.of(context).push('/debug/epub-spike/${book.id}'),
-                  icon: const Icon(Icons.science_outlined, size: 16),
-                  label: const Text('Open EPUB engine spike'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: theme.colorScheme.onSurface,
-                    side: BorderSide(
-                      color: theme.colorScheme.outline,
-                      width: AppBorders.width,
-                    ),
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(
-                        Radius.circular(AppRadii.none),
-                      ),
-                    ),
-                    minimumSize: const Size(48, 44),
-                    textStyle: AppTypography.small,
+            FilledButton.icon(
+              key: const ValueKey('read-book'),
+              onPressed: () => GoRouter.of(context).push('/reader/${book.id}'),
+              icon: const Icon(Icons.chrome_reader_mode_outlined, size: 16),
+              label: Text(progress == null ? 'Read' : 'Continue reading'),
+              style: FilledButton.styleFrom(
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(AppRadii.none),
                   ),
                 ),
-              ],
-              const SizedBox(height: AppSpacing.space24),
-            ],
+                minimumSize: const Size(48, 48),
+                textStyle: AppTypography.small,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.space24),
             _StatusControl(
               status: book.status,
               enabled: !_savingStatus,

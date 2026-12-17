@@ -8,15 +8,16 @@ import '../../../design/tokens.dart';
 import '../../library/data/book_repository.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/domain/book_details.dart';
-import '../../library/domain/book_format.dart';
 import '../application/highlight_draft_builder.dart';
 import '../application/reader_progress_controller.dart';
+import '../data/epub_document_controller.dart';
 import '../data/pdf_reader_document_controller.dart';
 import '../data/reader_repository.dart';
 import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
 import '../domain/reader_selection.dart';
+import 'reader_location_label.dart';
 import 'reader_providers.dart';
 import 'widgets/highlight_sheet.dart';
 import 'widgets/reader_bookmarks_panel.dart';
@@ -72,16 +73,6 @@ class ReaderScreen extends ConsumerWidget {
                 onBack: () => _goBack(context),
               );
             }
-            if (book.format == BookFormat.epub) {
-              return _ReaderMessage(
-                eyebrow: 'READER / EPUB',
-                title: 'The EPUB reader arrives in stage 400.',
-                message:
-                    'This build reads PDF books. EPUB rendering comes next.',
-                onBack: () => _goBack(context),
-              );
-            }
-
             return storage.when(
               loading: () => _ReaderLoading(onBack: () => _goBack(context)),
               error: (error, stackTrace) => _ReaderMessage(
@@ -100,7 +91,7 @@ class ReaderScreen extends ConsumerWidget {
                     onBack: () => _goBack(context),
                   );
                 }
-                return _PdfReaderView(
+                return _ReaderView(
                   key: ValueKey('${book.id}:${book.filePath}'),
                   book: book,
                   filePath: file.path,
@@ -123,17 +114,17 @@ class ReaderScreen extends ConsumerWidget {
   }
 }
 
-class _PdfReaderView extends ConsumerStatefulWidget {
-  const _PdfReaderView({super.key, required this.book, required this.filePath});
+class _ReaderView extends ConsumerStatefulWidget {
+  const _ReaderView({super.key, required this.book, required this.filePath});
 
   final BookDetails book;
   final String filePath;
 
   @override
-  ConsumerState<_PdfReaderView> createState() => _PdfReaderViewState();
+  ConsumerState<_ReaderView> createState() => _ReaderViewState();
 }
 
-class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
+class _ReaderViewState extends ConsumerState<_ReaderView>
     with WidgetsBindingObserver {
   late final ReaderDocumentController _controller;
   late final ReaderProgressController _progress;
@@ -142,6 +133,7 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
   ReaderPosition? _position;
   ReaderSelection? _selection;
   double? _dragPage;
+  double? _dragFraction;
   bool _progressLoaded = false;
   int _initialPage = 1;
   bool _panelOpen = false;
@@ -387,7 +379,7 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
     final repository = ref.read(readerRepositoryProvider);
     await showHighlightSheet(
       context,
-      previewText: highlight.text ?? 'Page ${highlight.sortIndex}',
+      previewText: highlight.text ?? readerLocationLabel(highlight.locator),
       initialColor: highlight.color,
       initialNote: highlight.note,
       allowDelete: true,
@@ -450,10 +442,13 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
 
     final theme = Theme.of(context);
     final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.medium;
-    final controls = _controller is PdfReaderControls
+    final pdfControls = _controller is PdfReaderControls
         ? _controller as PdfReaderControls
         : null;
-    final pageCount = controls?.pageCount ?? _controller.pageCount ?? 0;
+    final epubControls = _controller is EpubReaderControls
+        ? _controller as EpubReaderControls
+        : null;
+    final pageCount = pdfControls?.pageCount ?? _controller.pageCount ?? 0;
     final currentPage = (_position?.locator.sortIndex ?? 1).clamp(
       1,
       pageCount > 0 ? pageCount : 1,
@@ -475,9 +470,21 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
             onBack: () => unawaited(_goBack()),
           ),
         ),
-        if (controls != null)
+        if (epubControls != null)
+          _EpubControlsBar(
+            controls: epubControls,
+            percent: percent,
+            dragFraction: _dragFraction,
+            chapterFallback: widget.book.title,
+            onDragChanged: (value) => setState(() => _dragFraction = value),
+            onDragEnd: (value) {
+              setState(() => _dragFraction = null);
+              unawaited(epubControls.goToFraction(value));
+            },
+          ),
+        if (pdfControls != null)
           _ReaderControlsBar(
-            controls: controls,
+            controls: pdfControls,
             currentPage: currentPage,
             pageCount: pageCount,
             percent: percent,
@@ -485,7 +492,7 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
             onDragChanged: (value) => setState(() => _dragPage = value),
             onDragEnd: (value) async {
               setState(() => _dragPage = null);
-              await controls.goToPage(value.round());
+              await pdfControls.goToPage(value.round());
             },
             onJump: () => _openJumpDialog(pageCount, currentPage),
           ),
@@ -540,9 +547,7 @@ class _PdfReaderViewState extends ConsumerState<_PdfReaderView>
                 )
               : readerColumn,
         ),
-        if (_selection != null &&
-            _selection!.isNotEmpty &&
-            _controller is PdfReaderControls)
+        if (_selection != null && _selection!.isNotEmpty)
           _SelectionHint(
             selection: _selection!,
             onHighlight: () => unawaited(_createHighlightFromSelection()),
@@ -711,6 +716,122 @@ class _ReaderTopBar extends StatelessWidget {
             ),
           ),
           ...actions,
+        ],
+      ),
+    );
+  }
+}
+
+class _EpubControlsBar extends StatelessWidget {
+  const _EpubControlsBar({
+    required this.controls,
+    required this.percent,
+    required this.dragFraction,
+    required this.chapterFallback,
+    required this.onDragChanged,
+    required this.onDragEnd,
+  });
+
+  final EpubReaderControls controls;
+  final double percent;
+  final double? dragFraction;
+  final String chapterFallback;
+  final ValueChanged<double> onDragChanged;
+  final ValueChanged<double> onDragEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final outline = theme.colorScheme.outline;
+    final clampedPercent = percent.isFinite ? percent.clamp(0.0, 1.0) : 0.0;
+    final label = (controls.currentChapterLabel ?? chapterFallback).trim();
+    final chapterLabel = label.isEmpty ? 'EPUB' : label;
+
+    return Container(
+      key: const ValueKey('epub-controls'),
+      decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
+        border: Border(
+          top: BorderSide(color: outline, width: AppBorders.width),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.space8,
+        AppSpacing.space4,
+        AppSpacing.space8,
+        AppSpacing.space8,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                key: const ValueKey('epub-previous-page'),
+                tooltip: 'Previous page',
+                onPressed: controls.isReady && controls.canGoPrevious
+                    ? () => unawaited(controls.previousPage())
+                    : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Text(
+                  chapterLabel,
+                  key: const ValueKey('epub-chapter-label'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.small.copyWith(color: foreground),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('epub-next-page'),
+                tooltip: 'Next page',
+                onPressed: controls.isReady && controls.canGoNext
+                    ? () => unawaited(controls.nextPage())
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: AppBorders.width,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 5,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 14,
+                    ),
+                    activeTrackColor: foreground,
+                    inactiveTrackColor: outline,
+                    thumbColor: foreground,
+                    overlayColor: foreground.withValues(alpha: 0.12),
+                  ),
+                  child: Slider(
+                    key: const ValueKey('epub-progress-slider'),
+                    min: 0,
+                    max: 1,
+                    value: (dragFraction ?? clampedPercent).clamp(0.0, 1.0),
+                    onChanged: onDragChanged,
+                    onChangeEnd: onDragEnd,
+                  ),
+                ),
+                Text(
+                  '${(clampedPercent * 100).round()}% read',
+                  key: const ValueKey('epub-progress-label'),
+                  style: AppTypography.meta.copyWith(color: muted),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

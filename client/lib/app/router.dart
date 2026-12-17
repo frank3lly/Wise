@@ -5,8 +5,6 @@ import '../features/library/presentation/book_details_screen.dart';
 import '../features/library/presentation/library_screen.dart';
 import '../features/reading/presentation/reader_screen.dart';
 import '../features/reading/presentation/reading_screen.dart';
-import '../features/reading/spike/epub_spike_config.dart';
-import '../features/reading/spike/epub_spike_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/stats/presentation/stats_screen.dart';
 import 'shell.dart';
@@ -67,12 +65,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) =>
             ReaderScreen(bookId: state.pathParameters['bookId']!),
       ),
-      if (kEpubSpikeEnabled)
-        GoRoute(
-          path: '/debug/epub-spike/:bookId',
-          builder: (context, state) =>
-              EpubSpikeScreen(bookId: state.pathParameters['bookId']!),
-        ),
     ],
   );
 

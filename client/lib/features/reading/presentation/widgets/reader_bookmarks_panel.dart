@@ -7,6 +7,7 @@ import '../../../../design/tokens.dart';
 import '../../data/reader_repository.dart';
 import '../../domain/bookmark.dart';
 import '../../domain/reader_document_controller.dart';
+import '../reader_location_label.dart';
 
 class ReaderBookmarksPanel extends ConsumerStatefulWidget {
   const ReaderBookmarksPanel({
@@ -243,7 +244,7 @@ class _ReaderBookmarksPanelState extends ConsumerState<ReaderBookmarksPanel> {
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.space24),
                     child: Text(
-                      'No bookmarks yet. Add one at the current page to '
+                      'No bookmarks yet. Add one at the current position to '
                       'return here later.',
                       key: const ValueKey('bookmarks-empty'),
                       textAlign: TextAlign.center,
@@ -283,8 +284,10 @@ class _ReaderBookmarksPanelState extends ConsumerState<ReaderBookmarksPanel> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    bookmark.label ??
-                                        'Page ${bookmark.sortIndex}',
+                                    readerAnnotationLabel(
+                                      locator: bookmark.locator,
+                                      explicitLabel: bookmark.label,
+                                    ),
                                     key: ValueKey(
                                       'bookmark-title-${bookmark.id}',
                                     ),
@@ -299,7 +302,7 @@ class _ReaderBookmarksPanelState extends ConsumerState<ReaderBookmarksPanel> {
                                   ),
                                   const SizedBox(height: AppSpacing.space4),
                                   Text(
-                                    'Page ${bookmark.sortIndex} · '
+                                    '${readerLocationLabel(bookmark.locator)} · '
                                     '${_formatDate(bookmark.createdAt)}',
                                     style: AppTypography.meta.copyWith(
                                       color: muted,

@@ -13,6 +13,7 @@ import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/bookmark.dart';
+import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
@@ -181,7 +182,7 @@ void main() {
 
     await openPanel(tester, 'contents');
     expect(find.byKey(const ValueKey('outline-empty')), findsOneWidget);
-    expect(find.text('This PDF has no table of contents.'), findsOneWidget);
+    expect(find.text('This book has no table of contents.'), findsOneWidget);
   });
 
   testWidgets('wide top bar actions toggle and switch panel tabs', (
@@ -372,7 +373,7 @@ void main() {
       ..emitChange();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('search-unavailable')), findsOneWidget);
-    expect(find.text('This PDF has no searchable text layer.'), findsOneWidget);
+    expect(find.text('This book has no searchable text.'), findsOneWidget);
 
     session
       ..hasUnavailableText = false
@@ -689,6 +690,61 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('bookmarks-error')), findsOneWidget);
+  });
+
+  testWidgets('panels use EPUB chapter labels and explicit labels', (
+    tester,
+  ) async {
+    await seedBook();
+    await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+    );
+    await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: EpubLocator(cfi: 'epubcfi(/6/10!/4/2)', chapterIndex: 4),
+      label: 'Start here',
+    );
+    await readerRepository.addHighlights(
+      bookId: 'book',
+      drafts: [
+        HighlightDraft(
+          locator: EpubLocator(
+            cfi: 'epubcfi(/6/12!/4/2)',
+            cfiRange: 'epubcfi(/6/12!/4/2,/1:0,/1:5)',
+            chapterIndex: 5,
+          ),
+          color: HighlightColor.blue,
+          text: 'Selected EPUB text',
+        ),
+      ],
+    );
+    await pumpReader(tester);
+
+    await openPanel(tester, 'bookmarks');
+    expect(find.textContaining('Chapter 4'), findsWidgets);
+    expect(find.text('Start here'), findsOneWidget);
+    expect(find.textContaining('Chapter 5'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-panel')),
+        matching: find.textContaining('Page '),
+      ),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
+    await tester.pumpAndSettle();
+
+    await openPanel(tester, 'highlights');
+    expect(find.textContaining('Chapter 6'), findsWidgets);
+    expect(find.text('Selected EPUB text'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-panel')),
+        matching: find.textContaining('Page '),
+      ),
+      findsNothing,
+    );
   });
 }
 

@@ -7,6 +7,7 @@ import '../../../../design/tokens.dart';
 import '../../data/reader_repository.dart';
 import '../../domain/highlight.dart';
 import '../../domain/reader_document_controller.dart';
+import '../reader_location_label.dart';
 import 'highlight_sheet.dart';
 import 'pdf_highlight_painter.dart';
 
@@ -32,7 +33,7 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
     final repository = ref.read(readerRepositoryProvider);
     await showHighlightSheet(
       context,
-      previewText: highlight.text ?? 'Page ${highlight.sortIndex}',
+      previewText: highlight.text ?? readerLocationLabel(highlight.locator),
       initialColor: highlight.color,
       initialNote: highlight.note,
       allowDelete: true,
@@ -128,9 +129,8 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.space24),
                     child: Text(
-                      'No highlights yet. Select text in the PDF and choose '
-                      'Highlight to save one. Highlights need selectable text; '
-                      'OCR is not available.',
+                      'No highlights yet. Select text in the book and choose '
+                      'Highlight to save one.',
                       key: const ValueKey('highlights-empty'),
                       textAlign: TextAlign.center,
                       style: AppTypography.small.copyWith(color: muted),
@@ -191,7 +191,9 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Page ${highlight.sortIndex}',
+                                          readerLocationLabel(
+                                            highlight.locator,
+                                          ),
                                           style: AppTypography.meta.copyWith(
                                             color: muted,
                                             letterSpacing: 1.2,

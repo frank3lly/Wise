@@ -114,7 +114,7 @@ class _ReaderContentsPanelState extends State<ReaderContentsPanel> {
         if (entries.isEmpty) {
           return const _PanelMessage(
             key: ValueKey('outline-empty'),
-            message: 'This PDF has no table of contents.',
+            message: 'This book has no table of contents.',
           );
         }
         return _OutlineTree(entries: entries, onJump: _jump);

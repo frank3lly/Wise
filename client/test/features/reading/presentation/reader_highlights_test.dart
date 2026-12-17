@@ -307,7 +307,9 @@ void main() {
     await openPanel(tester, 'highlights');
     expect(find.byKey(const ValueKey('highlights-empty')), findsOneWidget);
     expect(
-      find.textContaining('Highlights need selectable text'),
+      find.text(
+        'No highlights yet. Select text in the book and choose Highlight to save one.',
+      ),
       findsOneWidget,
     );
     expect(find.text('Highlights 0'), findsOneWidget);

@@ -1,0 +1,342 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wise/core/database/app_database.dart';
+import 'package:wise/design/theme.dart';
+import 'package:wise/features/library/data/book_repository.dart';
+import 'package:wise/features/library/data/book_storage.dart';
+import 'package:wise/features/library/data/library_providers.dart';
+import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/reading/data/reader_repository.dart';
+import 'package:wise/features/reading/domain/reader_outline_entry.dart';
+import 'package:wise/features/reading/domain/reading_locator.dart';
+import 'package:wise/features/reading/domain/reading_progress.dart';
+import 'package:wise/features/reading/presentation/reader_providers.dart';
+import 'package:wise/features/reading/presentation/reader_screen.dart';
+
+import '../../../helpers/fake_epub_reader.dart';
+import '../../../helpers/test_database.dart';
+
+void main() {
+  late Directory root;
+  late BookStorage storage;
+  late AppDatabase database;
+  late TestClock clock;
+  late BookRepository repository;
+  late ReaderRepository readerRepository;
+  late FakeEpubDocumentController fakeEpub;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('wise_epub_reader_');
+    storage = BookStorage(root);
+    database = openTestDatabase();
+    clock = TestClock();
+    repository = BookRepository(database, clock: clock.call);
+    readerRepository = ReaderRepository(database, clock: clock.call);
+    fakeEpub = FakeEpubDocumentController();
+  });
+
+  tearDown(() async {
+    if (!fakeEpub.disposed) fakeEpub.dispose();
+    await database.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  Future<void> seedEpub({
+    String id = 'book',
+    String title = 'The Quiet Slope',
+    bool writeFile = true,
+  }) async {
+    final relativePath = 'books/$id.epub';
+    await repository.insertImportedBook(
+      id: id,
+      title: title,
+      authors: const ['Ada Lovelace'],
+      format: BookFormat.epub,
+      fileHash: 'a' * 64,
+      fileSize: 100,
+      filePath: relativePath,
+    );
+    if (writeFile) {
+      final file = storage.resolve(relativePath);
+      file.parent.createSync(recursive: true);
+      file.writeAsBytesSync([1, 2, 3]);
+    }
+  }
+
+  Widget readerApp(String bookId, {ReaderRepository? progressRepository}) {
+    final router = GoRouter(
+      initialLocation: '/reader/$bookId',
+      routes: [
+        GoRoute(
+          path: '/reader/:bookId',
+          builder: (context, state) =>
+              ReaderScreen(bookId: state.pathParameters['bookId']!),
+        ),
+        GoRoute(
+          path: '/library',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Library route')),
+        ),
+      ],
+    );
+    return ProviderScope(
+      overrides: [
+        bookRepositoryProvider.overrideWithValue(repository),
+        bookStorageProvider.overrideWith((ref) => storage),
+        readerRepositoryProvider.overrideWithValue(
+          progressRepository ?? readerRepository,
+        ),
+        readerDocumentControllerFactoryProvider.overrideWithValue(
+          (book, filePath) => fakeEpub,
+        ),
+        readerSurfaceBuilderProvider.overrideWithValue(({
+          required context,
+          required controller,
+          required filePath,
+          required initialPageNumber,
+          required highlights,
+          required onHighlightTap,
+          required onCreateHighlight,
+          required onBack,
+        }) {
+          return const FakeEpubSurface();
+        }),
+      ],
+      child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
+    );
+  }
+
+  Future<void> pumpReader(
+    WidgetTester tester, {
+    String bookId = 'book',
+    Size size = const Size(800, 900),
+    ReaderRepository? progressRepository,
+    bool settle = true,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      readerApp(bookId, progressRepository: progressRepository),
+    );
+    if (settle) {
+      await tester.pumpAndSettle();
+    }
+  }
+
+  testWidgets('shows EPUB loading, ready surface and file-missing states', (
+    tester,
+  ) async {
+    await seedEpub(writeFile: false);
+    await pumpReader(tester);
+    expect(find.text('The book file is missing.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsNothing);
+
+    fakeEpub.dispose();
+    fakeEpub = FakeEpubDocumentController();
+    await seedEpub(id: 'book2');
+    fakeEpub.isReady = false;
+    await pumpReader(tester, bookId: 'book2');
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('epub-next-page')))
+          .onPressed,
+      isNull,
+    );
+    fakeEpub.isReady = true;
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('epub-next-page')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('shows loading state while saved progress loads', (tester) async {
+    await seedEpub();
+    final delayed = DelayedEpubProgressRepository(database, clock: clock.call);
+    delayed.gate = Completer<void>();
+    await pumpReader(tester, progressRepository: delayed, settle: false);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('reader-progress-loading')),
+      findsOneWidget,
+    );
+    delayed.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+  });
+
+  testWidgets('EPUB reader shows chapter, navigation and progress slider', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(
+      isReady: true,
+      canGoNext: true,
+      canGoPrevious: false,
+      currentChapterLabel: 'Chapter 4: The Orchard',
+    );
+    await pumpReader(tester);
+
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+    expect(find.text('The Quiet Slope'), findsOneWidget);
+    expect(find.text('Chapter 4: The Orchard'), findsOneWidget);
+    expect(find.text('Page 1 / 12'), findsNothing);
+    expect(find.byKey(const ValueKey('reader-page-label')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-zoom-in')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-fit-fitWidth')), findsNothing);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(BottomNavigationBar), findsNothing);
+
+    final previous = find.byKey(const ValueKey('epub-previous-page'));
+    final next = find.byKey(const ValueKey('epub-next-page'));
+    expect(tester.widget<IconButton>(previous).onPressed, isNull);
+    expect(tester.widget<IconButton>(next).onPressed, isNotNull);
+
+    await tester.tap(next);
+    await tester.pump();
+    expect(fakeEpub.nextPageCalls, 1);
+
+    fakeEpub
+      ..canGoNext = false
+      ..canGoPrevious = true;
+    await tester.pump();
+    expect(tester.widget<IconButton>(next).onPressed, isNull);
+    expect(tester.widget<IconButton>(previous).onPressed, isNotNull);
+    await tester.tap(previous);
+    await tester.pump();
+    expect(fakeEpub.previousPageCalls, 1);
+
+    final sliderFinder = find.byKey(const ValueKey('epub-progress-slider'));
+    final slider = tester.widget<Slider>(sliderFinder);
+    slider.onChanged!(0.5);
+    await tester.pump();
+    expect(fakeEpub.goToFractionCalls, isEmpty);
+    expect(find.text('5% read'), findsOneWidget);
+    tester.widget<Slider>(sliderFinder).onChangeEnd!(0.5);
+    await tester.pumpAndSettle();
+    expect(fakeEpub.goToFractionCalls, [0.5]);
+
+    fakeEpub.emitPosition(
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 0.42,
+    );
+    await tester.pump();
+    expect(find.text('42% read'), findsOneWidget);
+  });
+
+  testWidgets('chapter label falls back to the book title or EPUB', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('epub-chapter-label')))
+          .data,
+      'The Quiet Slope',
+    );
+
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await seedEpub(id: 'untitled', title: '   ');
+    await pumpReader(tester, bookId: 'untitled');
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('epub-chapter-label')))
+          .data,
+      'EPUB',
+    );
+  });
+
+  testWidgets('EPUB Contents shows nested outline, jumps and empty state', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(
+      isReady: true,
+      outlineEntries: const [
+        ReaderOutlineEntry(
+          title: 'Part One',
+          destination: 'text/chapter1.xhtml',
+          children: [
+            ReaderOutlineEntry(
+              title: 'Chapter 1',
+              destination: 'text/chapter1.xhtml',
+            ),
+          ],
+        ),
+      ],
+    );
+    await pumpReader(tester);
+    await tester.tap(find.byKey(const ValueKey('reader-action-contents')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('outline-entry-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('outline-entry-0.0')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('outline-entry-0.0')));
+    await tester.pumpAndSettle();
+    expect(fakeEpub.jumpedOutline.single.title, 'Chapter 1');
+
+    fakeEpub.dispose();
+    fakeEpub = FakeEpubDocumentController(
+      isReady: true,
+      outlineEntries: const [],
+    );
+    await pumpReader(tester);
+    await tester.tap(find.byKey(const ValueKey('reader-action-contents')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('outline-empty')), findsOneWidget);
+    expect(find.text('This book has no table of contents.'), findsOneWidget);
+  });
+
+  testWidgets('EPUB reader fits at 360, 800 and 1400 logical pixels', (
+    tester,
+  ) async {
+    await seedEpub(title: 'A very long EPUB title that truncates cleanly');
+    await pumpReader(tester, size: const Size(360, 800));
+    expect(find.byKey(const ValueKey('epub-controls')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(800, 900);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(1400, 900);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('EPUB route no longer shows the old stage message', (
+    tester,
+  ) async {
+    await seedEpub();
+    await pumpReader(tester);
+    expect(find.textContaining('arrives in stage 400'), findsNothing);
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+  });
+}
+
+class DelayedEpubProgressRepository extends ReaderRepository {
+  DelayedEpubProgressRepository(super.db, {super.clock});
+
+  Completer<void>? gate;
+
+  @override
+  Future<ReadingProgress?> getProgress(String bookId) async {
+    final pending = gate;
+    if (pending != null) await pending.future;
+    return super.getProgress(bookId);
+  }
+}
