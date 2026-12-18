@@ -198,7 +198,35 @@ class HighlightEntries extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Append-only measured reading segments for books.
+@DataClassName('ReadingSessionRow')
+@TableIndex(name: 'reading_sessions_book', columns: {#bookId})
+@TableIndex(name: 'reading_sessions_started', columns: {#startedAt})
+class ReadingSessionEntries extends Table {
+  @override
+  String get tableName => 'reading_sessions';
 
+  TextColumn get id => text()();
+
+  TextColumn get bookId => text().references(Books, #id)();
+
+  DateTimeColumn get startedAt => dateTime()();
+
+  DateTimeColumn get endedAt => dateTime()();
+
+  IntColumn get durationSeconds => integer()();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  DateTimeColumn get updatedAt => dateTime()();
+
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  TextColumn get deviceId => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
 
 /// Local EPUB reading preferences. A single row with id 1 when present.
 @DataClassName('ReaderPreferencesRow')
@@ -232,13 +260,14 @@ class ReaderPreferencesEntries extends Table {
     BookmarkEntries,
     HighlightEntries,
     ReaderPreferencesEntries,
+    ReadingSessionEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration {
@@ -259,6 +288,11 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 3) {
           await migrator.createTable(readerPreferencesEntries);
+        }
+        if (from < 4) {
+          await migrator.createTable(readingSessionEntries);
+          await migrator.createIndex(readingSessionsBook);
+          await migrator.createIndex(readingSessionsStarted);
         }
       },
       beforeOpen: (details) async {

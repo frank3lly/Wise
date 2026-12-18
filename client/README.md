@@ -119,6 +119,11 @@ Tables:
   `line_height`, a wire margin (`narrow`, `standard`, `wide`), a wire theme
   (`night`, `light`, `sepia`) and `updated_at`. Defaults are returned when the
   row is absent; no default row is inserted by the migration.
+- `reading_sessions`: append-only measured reading segments with `id`, `book_id`
+  (foreign key to `books.id`), UTC `started_at` and `ended_at`,
+  `duration_seconds`, UTC `created_at` and `updated_at`, nullable `deleted_at`
+  and nullable `device_id`. Indexes cover `book_id` (`reading_sessions_book`)
+  and `started_at` (`reading_sessions_started`).
 
 Book and cover paths in the database are relative to the application support
 directory, so moving the application container does not break the library.
@@ -126,13 +131,23 @@ Reading statuses are stored with their wire values (`to_read`, `reading`,
 `finished`, `paused`, `abandoned`). Date-time values are stored as ISO 8601
 text in UTC. Reader colour values are stored with their wire names.
 
-The schema is version 3. Version 1 databases upgrade in place through version
-2 and version 3 without losing their books, authors, links or reader rows; the
+The schema is version 4. Version 1 databases upgrade in place through versions
+2, 3 and 4 without losing their books, authors, links or reader rows; the
 version 2 to 3 migration creates `reader_preferences` without inserting a
-default row. A later stage that changes a table must bump `schemaVersion` and
+default row, and the version 3 to 4 migration creates `reading_sessions` and
+its indexes. A later stage that changes a table must bump `schemaVersion` and
 add a migration to the `MigrationStrategy` in
 `lib/core/database/app_database.dart`; installed databases are migrated in
 place, never recreated.
+
+Reading sessions use UUID version 4 identifiers, UTC timestamps and a nullable
+`deviceId` that stays empty until sync exists. Sessions are append-only:
+completed rows are never updated or tombstoned in this stage. A segment that
+crosses local midnight is split into one row per local calendar day at the
+midnight boundary, and each row's duration is the whole seconds in that part
+floored, never rounded up. Removing a book still tombstones its progress,
+bookmarks and highlights, but its session history stays in storage under the
+kept book row so future per-book totals can use the stored title.
 
 ### Reading data conventions
 

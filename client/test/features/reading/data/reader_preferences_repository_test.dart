@@ -92,7 +92,7 @@ void main() {
   });
 
   test(
-    'migration from version 2 to 3 preserves library and reader rows',
+    'migration from version 2 to the current schema preserves rows',
     () async {
       final directory = await Directory.systemTemp.createTemp(
         'wise_preferences_migration_',
@@ -136,6 +136,7 @@ void main() {
         ],
       );
       await before.customStatement('DROP TABLE reader_preferences');
+      await before.customStatement('DROP TABLE reading_sessions');
       await before.customStatement('PRAGMA user_version = 2');
       await before.close();
 
@@ -144,13 +145,13 @@ void main() {
       final version = await migrated
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, 3);
+      expect(version.data.values.first, 4);
       final tables = await migrated
           .customSelect(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reader_preferences'",
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('reader_preferences', 'reading_sessions')",
           )
           .get();
-      expect(tables, hasLength(1));
+      expect(tables, hasLength(2));
       final prefsRepo = ReaderPreferencesRepository(
         migrated,
         clock: clock.call,

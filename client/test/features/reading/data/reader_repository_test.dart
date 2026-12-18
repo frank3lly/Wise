@@ -346,7 +346,7 @@ void main() {
   });
 
   test(
-    'a version 1 database upgrades to version 2 without losing books',
+    'a version 1 database upgrades to the current schema without losing books',
     () async {
       final directory = await Directory.systemTemp.createTemp(
         'wise_migration_',
@@ -438,8 +438,19 @@ void main() {
       final names = tables.map((row) => row.data['name'] as String).toSet();
       expect(
         names,
-        containsAll(['reading_progress', 'bookmarks', 'highlights']),
+        containsAll([
+          'reading_progress',
+          'bookmarks',
+          'highlights',
+          'reader_preferences',
+          'reading_sessions',
+        ]),
       );
+
+      final version = await migrated
+          .customSelect('PRAGMA user_version')
+          .getSingle();
+      expect(version.data.values.first, 4);
 
       final indexes = await migrated
           .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
@@ -455,6 +466,8 @@ void main() {
           'bookmarks_book_sort',
           'highlights_book',
           'highlights_book_sort',
+          'reading_sessions_book',
+          'reading_sessions_started',
         ]),
       );
     },
