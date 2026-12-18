@@ -50,6 +50,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('No reading time yet.'), findsOneWidget);
+    expect(
+      find.text(
+        'Reading sessions are recorded while a book is open and stay on this '
+        'device. Open a book to start counting.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('reaches all four sections from the navigation', (tester) async {
@@ -58,7 +65,9 @@ void main() {
 
     const sections = <String, String>{
       'Reading': 'Nothing open.',
-      'Statistics': 'No reading time yet.',
+      'Statistics':
+          'Reading sessions are recorded while a book is open and stay on '
+          'this device. Open a book to start counting.',
       'Settings': 'Defaults for now.',
       'Library': 'No books yet.',
     };

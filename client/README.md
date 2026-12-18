@@ -673,6 +673,41 @@ titles change.
 - `hasReadingHistory` distinguishes a completely empty session history from a
   selected range with no reading. Statistics need no server or network.
 
+## Statistics screen
+
+The Statistics section is a local dashboard backed by `statisticsProvider`.
+It never reads the server address and never makes a network request.
+
+- The range selector offers 7d, 30d and 90d with 48 pixel touch targets,
+  visible selected state, keyboard focus and semantic labels `Last 7 days`,
+  `Last 30 days` and `Last 90 days`. The default range is 30 days.
+- Summary cards show total reading time for the range with the range long
+  label, session count with singular/plural wording, average session duration,
+  and the best day date plus duration (or `None`).
+- Streak cards show current and longest streaks as `1 day` or `N days` with a
+  note that they cover all reading history.
+- The Daily reading card shows a standard-Flutter bar chart for every day in
+  the range, proportional to the largest day. Zero days keep a minimal
+  baseline bar. Each bar has key `stats-bar-<YYYY-MM-DD>` and a semantic label
+  with the date and formatted duration or `no reading`. Start and end local
+  dates label the axis, and 90 bars fit at 360 logical pixels without overflow.
+- The Per book card lists stored titles, a monochrome bar relative to the
+  largest book total, formatted duration and session count. Long titles wrap or
+  truncate cleanly.
+- Empty history shows `No reading time yet.` with copy explaining local
+  sessions. A range without reading keeps the dashboard and selector available,
+  shows zero summary values and clear messages such as `No reading time in this
+  range.` and `No books recorded in this range.`.
+- Loading shows the centered spinner with key `stats-loading`. Stream errors
+  show a local message with key `stats-error` and a Retry action that refreshes
+  the selected range without stale or prototype data.
+- Below 720 logical pixels the cards scroll in a single column; at 720 and
+  above the metric cards use a two-column layout. The screen uses the existing
+  monochrome tokens, sharp corners, IBM Plex Mono chrome and Literata titles
+  and fits 360, 800 and 1400 logical pixels without overflow.
+- All values come from stored sessions and books, are computed on demand and
+  need no server or network.
+
 ## Known limits
 
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, DRM-protected,
