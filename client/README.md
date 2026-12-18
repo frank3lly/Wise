@@ -638,6 +638,41 @@ a whole-second duration.
   wall time. Reading sessions are local-only in this stage and are not synced
   or uploaded yet.
 
+## Local statistics
+
+Statistics are computed on demand from `reading_sessions` joined with `books`;
+there are no stored totals tables and no materialization step. The query works
+entirely offline and updates reactively when sessions are recorded or book
+titles change.
+
+- Sessions are attributed to the local calendar date of their UTC `started_at`
+  converted to device local time. A segment recorded at local midnight belongs
+  to the new day, and midnight splitting in the session repository keeps stored
+  rows from crossing local days.
+- The 7, 30 and 90 day ranges are inclusive and end on today. Daily entries
+  cover every calendar day in the range in order, with zero duration and zero
+  sessions for days without reading. Day arithmetic uses local calendar date
+  construction rather than fixed durations.
+- Range totals, session counts, average session, best day, daily entries and
+  per-book totals only include active positive sessions whose attributed day is
+  inside the range. Zero, negative and tombstoned session rows are ignored.
+- Average session duration is total seconds divided by session count rounded to
+  the nearest whole second, or zero with no sessions. Best day is the day with
+  the largest positive duration in range; ties choose the earlier day, and it
+  is null when the range has no reading.
+- Per-book totals sum range sessions, count sessions and set `lastReadAt` to the
+  latest session `endedAt` in the range (UTC). Entries are ordered by duration
+  descending, then lower-cased title ascending, then book identifier ascending.
+  Removed books keep their session history in totals under the stored title.
+- Current and longest streaks use all active positive sessions across recorded
+  history, independent of the selected range. A reading day is a local calendar
+  day with positive total duration. Longest streak is the longest run of
+  consecutive reading days. Current streak counts consecutive reading days
+  ending today when today has reading; if today has none but yesterday does, it
+  counts the run ending yesterday, otherwise it is zero.
+- `hasReadingHistory` distinguishes a completely empty session history from a
+  selected range with no reading. Statistics need no server or network.
+
 ## Known limits
 
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, DRM-protected,
