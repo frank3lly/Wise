@@ -73,8 +73,8 @@ development host, so the Windows debug build is verified on a Windows machine.
 - At 720 logical pixels and wider, the shell uses a navigation rail.
 - The selected section is preserved by an indexed navigation shell, so moving
   between sections does not reset their state.
-- The application uses the dark monochrome chrome. A light theme definition is
-  ready for the reading surfaces added in later stages.
+- The application uses the dark monochrome chrome. Book reading surfaces use
+  their own Night, Light and Sepia themes while the chrome stays monochrome.
 - The chrome uses IBM Plex Mono and book titles use Literata.
 
 ## Typefaces
@@ -92,8 +92,8 @@ families are licensed under the SIL Open Font License 1.1.
 The files come from the official repositories: `IBM/plex` for IBM Plex Mono
 and `googlefonts/literata` for Literata. The licence files are kept in the
 repository for reference; Flutter does not bundle them as application assets.
-IBM Plex Mono is the chrome typeface. Literata is reserved for book titles,
-cover typography and the reading surfaces added in later stages.
+IBM Plex Mono is the chrome typeface. Literata is used for book titles, cover
+typography and the EPUB reading surface.
 
 ## Local database
 
@@ -108,8 +108,9 @@ Tables:
   relative book and cover paths.
 - `authors`: unique authors shared between books.
 - `book_authors`: ordered links between books and authors.
-- `reading_progress`: one active position per book, with a JSON locator, a
-  normalized percent, timestamps, tombstone and nullable device identifier.
+- `reading_progress`: one active position per book, with a JSON locator (a
+  `PdfLocator` or an `EpubLocator`), a percent clamped from 0 through 1,
+  timestamps, tombstone and nullable device identifier.
 - `bookmarks`: saved reading locators with an optional label, ordered by sort
   index (the PDF page number) and creation time.
 - `highlights`: saved locators with normalized rectangles, a wire colour
@@ -486,9 +487,9 @@ and emits an empty selection event. `selection` reports the selected text,
 collapsed start CFI, full CFI range and section index; a selection that crosses
 a section boundary emits `selectionRejected` with a message instead of a
 partial range. `annotationTap` reports the tapped annotation id, CFI range,
-colour and section index so the reader can open the matching stored highlight. The full payload shapes are in the
-engine decision document. The engine reports a collapsed CFI at the start of
-the visible text, the overall fraction, the zero-based section index and the
+colour and section index so the reader can open the matching stored highlight.
+The full payload shapes are in the engine decision document. The engine
+reports a collapsed CFI at the start of the visible text, the overall fraction, the zero-based section index and the
 current chapter label. The spike applies typography and Night/Light/Sepia
 themes only to book content; the Flutter chrome stays monochrome. It serves
 the bundled Literata regular and italic fonts from `assets/fonts/` through the
@@ -521,30 +522,42 @@ affect book content, while the Flutter chrome stays monochrome:
 
 ### Current status
 
-The engine gate is approved: the spike passed on a fresh Android 36 emulator
-and on Windows using Visual Studio Build Tools 2022, NuGet CLI, Developer Mode,
-the WebView2 runtime and Flutter 3.50.2 for Windows. `flutter build windows
---debug` succeeded. The engine host, bridge, document controller, shared reader shell and EPUB
-reader are in place. The local typography preferences, progress and continue
-reading entry points, search, bookmarks, highlights and notes are implemented;
-final stage 400 verification and documentation polish remain.
+Stage 400 is complete. The engine gate is approved: the spike passed on a
+fresh Android 36 emulator and on Windows using Visual Studio Build Tools 2022,
+NuGet CLI, Developer Mode, the WebView2 runtime and Flutter 3.50.2 for Windows.
+The final Windows debug build and manual EPUB checks (pagination, selection,
+typography, themes, search, bookmarks, highlights and progress) passed on the
+Windows host; Android manual checks passed on a fresh API 36 emulator. The
+engine host, bridge, document controller, shared reader shell and EPUB reader
+are in place with local typography preferences, progress and continue-reading
+entry points, search, bookmarks, highlights and notes. Reading sessions,
+statistics and sync remain for later stages.
 
 ## Shared reader shell and EPUB reader
 
 The reader route `/reader/:bookId` opens both PDF and EPUB books outside the
-application shell. A format-aware controller factory returns a
-`PdfReaderDocumentController` or an `EpubDocumentController`, and a
-format-aware surface builder returns the PDF surface or `EpubReaderSurface`.
-The shared reader shell owns loading the book record and file, the top bar,
-panels, lifecycle, progress loading and saving, route back handling and the
-selection hint area.
+application shell. An EPUB opens from Book details via Read or Continue
+reading, or from the Reading section's Continue action; opening records the
+last-opened time and moves a `to_read` or `paused` book to `reading`. A
+format-aware controller factory returns a `PdfReaderDocumentController` or an
+`EpubDocumentController`, and a format-aware surface builder returns the PDF
+surface or `EpubReaderSurface`. The shared reader shell owns loading the book
+record and file, the top bar, panels, lifecycle, progress loading and saving,
+route back handling and the selection hint area. The reader column stays
+mounted when a wide side panel opens or closes so the EPUB WebView does not
+reload.
 
 - PDF books keep page navigation, the page label and jump dialog, zoom and fit
   modes, and the PDF surface.
 - EPUB books use the loopback WebView surface and an EPUB controls bar with
   previous/next page, the current chapter label from the TOC (falling back to
   the book title or `EPUB`) and a progress slider that calls `goToFraction`.
-  There is no fixed page count, page jump dialog, zoom or fit control.
+  The engine paginates reflowable content section by section; there is no
+  fixed page count, page jump dialog, zoom or fit control. The Contents panel
+  shows the nested EPUB TOC and jumps to chapter destinations. The Style action
+  and Style panel appear for EPUB only and change font size, line height,
+  margins and the Night, Light and Sepia theme immediately while persisting
+  every change locally.
 - Both formats share the Contents, Search, Bookmarks and Highlights panels.
   Location labels use `Page N` for PDFs and `Chapter N` (one-based section
   index) for EPUBs; an explicit bookmark label always wins.
@@ -574,7 +587,20 @@ selection hint area.
 
 ## Known limits
 
-- EPUB page counts and word counts are empty because EPUB is reflowable.
+- Reflowable EPUB 2 and 3 are the target. Fixed-layout, DRM-protected,
+  media-overlay and TTS EPUBs are out of scope; EPUB content scripts are
+  stripped and blocked, and remote resources are blocked. EPUB uses paginated
+  flow only; `scroll_offset` is reserved in the locator for a later scroll
+  mode.
+- EPUB has no fixed page count or word count; the reader shows chapter labels
+  and percentage progress. EPUB typography, margins and themes apply to book
+  content only; the Flutter chrome stays monochrome. Reading preferences are
+  local-only and are not synced yet.
+- The EPUB engine is a pinned vendored `foliate-js` under
+  `flutter_inappwebview`. Windows builds need NuGet CLI and the WebView2
+  runtime; Android allows loopback cleartext only for `127.0.0.1` and
+  `localhost`. The engine decision is in
+  [`docs/epub_engine_decision.md`](docs/epub_engine_decision.md).
 - PDF metadata depends on the file's information dictionary. A missing title
   falls back to the file name; a missing author leaves the author list empty.
 - Encrypted or password-protected PDFs are reported as failed imports. DRM or
@@ -585,16 +611,14 @@ selection hint area.
   Windows Developer Mode for its native build. EPUB verification on Windows
   additionally needs the NuGet CLI on `PATH` and the WebView2 runtime.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- EPUB highlights and notes are local-only and are not synced yet. A highlight
-  must fit in one rendered section; cross-section highlights are out of scope.
-- EPUB reading preferences, progress, bookmarks and highlights are local and
-  are not synced yet.
-- Reflowable EPUB 2 and 3 are the target. Fixed-layout, scripted,
-  DRM-protected, media-overlay and TTS EPUBs are out of scope.
-- Reading sessions, time tracking and statistics arrive in a later stage.
+- EPUB highlights, notes, progress, bookmarks and reading preferences are
+  local-only and are not synced yet. A highlight must fit in one rendered
+  section; cross-section highlights are out of scope.
+- Reading sessions, time tracking and statistics arrive in stage 500.
 - Sync with the server arrives after the local readers and statistics.
 - Manual Android checks need a physical device or a fresh emulator; the
-  `wise_api36` emulator was unstable during the library work.
+  `wise_api36` emulator was unstable during the library work and may need a
+  fresh data wipe before manual checks.
 
 ## Tests and generated code
 

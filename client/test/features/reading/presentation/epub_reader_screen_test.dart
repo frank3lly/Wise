@@ -84,6 +84,7 @@ void main() {
     ReaderRepository? progressRepository,
     ReaderPreferencesRepository? preferencesRepository,
     ReaderDocumentController Function(BookDetails, String)? controllerFactory,
+    ReaderSurfaceBuilder? surfaceBuilder,
   }) {
     final router = GoRouter(
       initialLocation: '/reader/$bookId',
@@ -114,18 +115,21 @@ void main() {
         readerDocumentControllerFactoryProvider.overrideWithValue(
           controllerFactory ?? (book, filePath) => fakeEpub,
         ),
-        readerSurfaceBuilderProvider.overrideWithValue(({
-          required context,
-          required controller,
-          required filePath,
-          required initialPageNumber,
-          required highlights,
-          required onHighlightTap,
-          required onCreateHighlight,
-          required onBack,
-        }) {
-          return const FakeEpubSurface();
-        }),
+        readerSurfaceBuilderProvider.overrideWithValue(
+          surfaceBuilder ??
+              ({
+                required context,
+                required controller,
+                required filePath,
+                required initialPageNumber,
+                required highlights,
+                required onHighlightTap,
+                required onCreateHighlight,
+                required onBack,
+              }) {
+                return const FakeEpubSurface();
+              },
+        ),
       ],
       child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
     );
@@ -138,6 +142,7 @@ void main() {
     ReaderRepository? progressRepository,
     ReaderPreferencesRepository? preferencesRepository,
     ReaderDocumentController Function(BookDetails, String)? controllerFactory,
+    ReaderSurfaceBuilder? surfaceBuilder,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
@@ -150,6 +155,7 @@ void main() {
         progressRepository: progressRepository,
         preferencesRepository: preferencesRepository,
         controllerFactory: controllerFactory,
+        surfaceBuilder: surfaceBuilder,
       ),
     );
     if (settle) {
@@ -1213,6 +1219,49 @@ void main() {
     },
   );
 
+  testWidgets('opening a wide panel keeps the EPUB surface mounted', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    var mounts = 0;
+    var disposes = 0;
+    await pumpReader(
+      tester,
+      size: const Size(800, 900),
+      surfaceBuilder:
+          ({
+            required context,
+            required controller,
+            required filePath,
+            required initialPageNumber,
+            required highlights,
+            required onHighlightTap,
+            required onCreateHighlight,
+            required onBack,
+          }) {
+            return _MountCountingSurface(
+              onMount: () => mounts++,
+              onDispose: () => disposes++,
+            );
+          },
+    );
+    expect(mounts, 1);
+    expect(disposes, 0);
+
+    await tester.tap(find.byKey(const ValueKey('reader-action-contents')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-panel-side')), findsOneWidget);
+    expect(mounts, 1);
+    expect(disposes, 0);
+
+    await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-panel-side')), findsNothing);
+    expect(mounts, 1);
+    expect(disposes, 0);
+  });
+
   testWidgets('EPUB route no longer shows the old stage message', (
     tester,
   ) async {
@@ -1254,5 +1303,34 @@ class FailingHighlightRepository extends ReaderRepository {
     required List<HighlightDraft> drafts,
   }) async {
     throw StateError('write failed');
+  }
+}
+
+class _MountCountingSurface extends StatefulWidget {
+  const _MountCountingSurface({required this.onMount, required this.onDispose});
+
+  final VoidCallback onMount;
+  final VoidCallback onDispose;
+
+  @override
+  State<_MountCountingSurface> createState() => _MountCountingSurfaceState();
+}
+
+class _MountCountingSurfaceState extends State<_MountCountingSurface> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const ColoredBox(color: Colors.black);
   }
 }

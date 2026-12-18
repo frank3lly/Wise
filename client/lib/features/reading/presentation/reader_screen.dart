@@ -616,41 +616,40 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           ),
         ),
         Expanded(
-          child: wide && _panelOpen
-              ? Row(
-                  children: [
-                    Expanded(child: readerColumn),
-                    Container(
-                      key: const ValueKey('reader-panel-side'),
-                      width: 340,
-                      decoration: BoxDecoration(
-                        color: theme.scaffoldBackgroundColor,
-                        border: Border(
-                          left: BorderSide(
-                            color: theme.colorScheme.outline,
-                            width: AppBorders.width,
-                          ),
-                        ),
-                      ),
-                      child: ReaderPanel(
-                        tabs: panelTabs,
-                        initialTabId: _openPanelTabId ?? 'contents',
-                        onTabChanged: (id) {
-                          if (mounted) setState(() => _openPanelTabId = id);
-                        },
-                        onClose: () {
-                          setState(() {
-                            _panelOpen = false;
-                            _openPanelTabId = null;
-                          });
-                        },
-                        builder: (context, tabId) =>
-                            _buildPanelContent(tabId, compact: false),
+          child: Row(
+            children: [
+              Expanded(child: readerColumn),
+              if (wide && _panelOpen)
+                Container(
+                  key: const ValueKey('reader-panel-side'),
+                  width: 340,
+                  decoration: BoxDecoration(
+                    color: theme.scaffoldBackgroundColor,
+                    border: Border(
+                      left: BorderSide(
+                        color: theme.colorScheme.outline,
+                        width: AppBorders.width,
                       ),
                     ),
-                  ],
-                )
-              : readerColumn,
+                  ),
+                  child: ReaderPanel(
+                    tabs: panelTabs,
+                    initialTabId: _openPanelTabId ?? 'contents',
+                    onTabChanged: (id) {
+                      if (mounted) setState(() => _openPanelTabId = id);
+                    },
+                    onClose: () {
+                      setState(() {
+                        _panelOpen = false;
+                        _openPanelTabId = null;
+                      });
+                    },
+                    builder: (context, tabId) =>
+                        _buildPanelContent(tabId, compact: false),
+                  ),
+                ),
+            ],
+          ),
         ),
         if (_selection != null && _selection!.isNotEmpty)
           _SelectionHint(
