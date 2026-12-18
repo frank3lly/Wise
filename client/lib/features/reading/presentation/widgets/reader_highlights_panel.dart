@@ -7,9 +7,9 @@ import '../../../../design/tokens.dart';
 import '../../data/reader_repository.dart';
 import '../../domain/highlight.dart';
 import '../../domain/reader_document_controller.dart';
+import '../highlight_colors.dart';
 import '../reader_location_label.dart';
 import 'highlight_sheet.dart';
-import 'pdf_highlight_painter.dart';
 
 class ReaderHighlightsPanel extends ConsumerStatefulWidget {
   const ReaderHighlightsPanel({
@@ -175,9 +175,7 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
                                       top: AppSpacing.space4,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: PdfHighlightPainter.colorFor(
-                                        highlight.color,
-                                      ),
+                                      color: highlightColorFor(highlight.color),
                                       border: Border.all(
                                         color: muted,
                                         width: AppBorders.width,

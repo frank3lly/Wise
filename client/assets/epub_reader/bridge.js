@@ -3,6 +3,17 @@ import { Overlayer } from '/assets/epub_reader/vendor/foliate/overlayer.js'
 
 const CHANNEL = 'wiseEpubBridge'
 const SEARCH_COLOR = '#F2C94C'
+const HIGHLIGHT_COLORS = {
+    yellow: '#F2C94C',
+    green: '#6FCF97',
+    blue: '#56CCF2',
+    pink: '#F28DB2',
+}
+const HIGHLIGHT_OPACITY = {
+    night: '0.32',
+    light: '0.28',
+    sepia: '0.3',
+}
 const SECTION_CSP = [
     "default-src 'none'",
     "img-src 'self' blob: data:",
@@ -89,6 +100,28 @@ function isSafeColor(value, fallback) {
     return typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value)
         ? value
         : fallback
+}
+
+function resolveHighlightColor(value, fallback = SEARCH_COLOR) {
+    if (typeof value === 'string' && Object.hasOwn(HIGHLIGHT_COLORS, value)) {
+        return HIGHLIGHT_COLORS[value]
+    }
+    return isSafeColor(value, fallback)
+}
+
+function normalizeAnnotation(record) {
+    if (!record || typeof record !== 'object') return null
+    const id = typeof record.id === 'string' ? record.id.trim() : ''
+    const cfiRange = typeof record.cfiRange === 'string' ? record.cfiRange.trim() : ''
+    if (!id || !cfiRange.startsWith('epubcfi(')) return null
+    return {
+        id,
+        cfiRange,
+        color: resolveHighlightColor(record.color, HIGHLIGHT_COLORS.yellow),
+        note: typeof record.note === 'string' && record.note.length
+            ? record.note
+            : null,
+    }
 }
 
 function themeFrom(value, fallbackName = 'night') {
@@ -253,6 +286,7 @@ function buildStyleCss(style, preset) {
 html {
   background: ${theme.background} !important;
   color: ${theme.text} !important;
+  --overlayer-highlight-opacity: ${HIGHLIGHT_OPACITY[style.themeName] ?? HIGHLIGHT_OPACITY.night} !important;
 }
 body {
   background: ${theme.background} !important;
@@ -326,6 +360,12 @@ function normalizeStyle(input) {
 
 function applyStyleToRenderer(style) {
     const preset = MARGIN_PRESETS[style.margin] ?? MARGIN_PRESETS.standard
+    // The overlayer lives in the bridge page's shadow DOM, not in the section
+    // iframe, so its theme-appropriate opacity variable belongs on this root.
+    document.documentElement.style.setProperty(
+        '--overlayer-highlight-opacity',
+        HIGHLIGHT_OPACITY[style.themeName] ?? HIGHLIGHT_OPACITY.night,
+    )
     const renderer = view?.renderer
     if (renderer) {
         renderer.setAttribute('gap', `${preset.gap}%`)
@@ -338,42 +378,83 @@ function applyStyleToRenderer(style) {
     document.body.style.background = background
 }
 
+const EMPTY_SELECTION = Object.freeze({
+    text: '',
+    cfi: null,
+    cfiRange: null,
+    sectionIndex: null,
+})
+const SELECTION_REJECTED_MESSAGE = 'Select text within one chapter to highlight it.'
+
+function sameSelection(a, b) {
+    return a?.text === b?.text
+        && a?.cfi === b?.cfi
+        && a?.cfiRange === b?.cfiRange
+        && a?.sectionIndex === b?.sectionIndex
+}
+
 function clearSelectionState(emitEvent = true) {
-    const hadSelection = lastSelection.text !== ''
-        || lastSelection.cfiRange != null
-        || lastSelection.cfi != null
-        || lastSelection.sectionIndex != null
-    lastSelection = { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+    const previous = lastSelection
+    const hadSelection = previous.text !== ''
+        || previous.cfiRange != null
+        || previous.cfi != null
+        || previous.sectionIndex != null
+    lastSelection = { ...EMPTY_SELECTION }
     if (emitEvent && hadSelection) emit('selection', lastSelection)
 }
 
 function selectionForDocument(doc, sectionIndex) {
+    if (!Number.isInteger(sectionIndex) || sectionIndex < 0) {
+        return { ...EMPTY_SELECTION }
+    }
     const selection = doc?.getSelection()
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        return { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+        return { ...EMPTY_SELECTION }
+    }
+    // A selection that cannot be represented as one range inside one rendered
+    // section would otherwise create a partial highlight.
+    if (selection.rangeCount > 1) {
+        return {
+            ...EMPTY_SELECTION,
+            rejected: SELECTION_REJECTED_MESSAGE,
+        }
     }
     const range = selection.getRangeAt(0)
-    if (!range || range.collapsed) {
-        return { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+    if (!range || range.collapsed) return { ...EMPTY_SELECTION }
+    const body = doc?.body
+    if (!body || !body.contains(range.commonAncestorContainer)) {
+        return { ...EMPTY_SELECTION }
     }
     const text = range.toString()
     if (!text.trim()) {
-        return { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+        return { ...EMPTY_SELECTION }
     }
-    if (!view) return { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+    if (!view) return { ...EMPTY_SELECTION }
     try {
         const cfiRange = view.getCFI(sectionIndex, range)
         const startRange = range.cloneRange()
         startRange.collapse(true)
         const cfi = view.getCFI(sectionIndex, startRange)
+        if (typeof cfiRange !== 'string' || !cfiRange.startsWith('epubcfi(')) {
+            return { ...EMPTY_SELECTION }
+        }
+        if (typeof cfi !== 'string' || !cfi.startsWith('epubcfi(')) {
+            return { ...EMPTY_SELECTION }
+        }
         return { text, cfi, cfiRange, sectionIndex }
     } catch {
-        return { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+        return { ...EMPTY_SELECTION }
     }
 }
 
 function handleSelectionChange(doc, sectionIndex) {
     const next = selectionForDocument(doc, sectionIndex)
+    if (next.rejected) {
+        clearSelectionState(true)
+        emit('selectionRejected', { message: next.rejected })
+        return
+    }
+    if (sameSelection(next, lastSelection)) return
     lastSelection = next
     emit('selection', next)
 }
@@ -647,11 +728,51 @@ async function runSearch(command) {
     })
 }
 
-function addDebugHighlight(command) {
+async function setAnnotations(command) {
+    const rawList = command?.annotations
+    if (!Array.isArray(rawList)) {
+        throw new Error('setAnnotations requires an annotations list.')
+    }
+    const previous = [...annotations.values()]
+    annotations = new Map()
+    annotationsByRange = new Map()
+    for (const annotation of previous) {
+        if (!view) continue
+        try {
+            await view.deleteAnnotation({ value: annotation.cfiRange })
+        } catch (error) {
+            console.error('epub remove annotation failed', error)
+        }
+    }
+    const next = []
+    for (const raw of rawList) {
+        const annotation = normalizeAnnotation(raw)
+        if (!annotation) continue
+        if (annotations.has(annotation.id)) continue
+        annotations.set(annotation.id, annotation)
+        annotationsByRange.set(annotation.cfiRange, annotation.id)
+        next.push(annotation)
+    }
+    if (!view) return
+    for (const annotation of next) {
+        try {
+            await view.addAnnotation({
+                value: annotation.cfiRange,
+                id: annotation.id,
+                color: annotation.color,
+                note: annotation.note,
+            })
+        } catch (error) {
+            console.error('epub add annotation failed', error)
+        }
+    }
+}
+
+async function addDebugHighlight(command) {
     if (!view) throw new Error('The EPUB book is not open.')
     const id = command?.id
     const cfiRange = command?.cfiRange
-    const color = isSafeColor(command?.color, SEARCH_COLOR)
+    const color = resolveHighlightColor(command?.color, SEARCH_COLOR)
     if (typeof id !== 'string' || !id) throw new Error('addDebugHighlight requires an id.')
     if (typeof cfiRange !== 'string' || !cfiRange.startsWith('epubcfi(')) {
         throw new Error('addDebugHighlight requires a CFI range.')
@@ -736,6 +857,9 @@ async function handleCommand(rawCommand) {
             return
         case 'removeDebugHighlight':
             removeDebugHighlight(command)
+            return
+        case 'setAnnotations':
+            await setAnnotations(command)
             return
         case 'search':
             void runSearch(command).catch(error => fail('search', error))

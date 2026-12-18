@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wise/features/reading/data/epub_engine_bridge.dart';
+import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reader_preferences.dart';
 
 void main() {
@@ -108,6 +109,79 @@ void main() {
         );
       }
     });
+    test(
+      'decodes selection, annotation tap and selection rejection events',
+      () {
+        final selection = EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'selection',
+          'text': 'Hello world',
+          'cfi': 'epubcfi(/6/8!/4/2/1:0)',
+          'cfiRange': 'epubcfi(/6/8!/4/2,/1:0,/1:11)',
+          'sectionIndex': 3,
+        }) as EpubEngineSelection;
+        expect(selection.text, 'Hello world');
+        expect(selection.cfi, 'epubcfi(/6/8!/4/2/1:0)');
+        expect(selection.cfiRange, 'epubcfi(/6/8!/4/2,/1:0,/1:11)');
+        expect(selection.sectionIndex, 3);
+
+        final empty = EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'selection',
+          'text': '',
+          'cfi': null,
+          'cfiRange': null,
+          'sectionIndex': null,
+        }) as EpubEngineSelection;
+        expect(empty.text, isEmpty);
+        expect(empty.cfi, isNull);
+        expect(empty.cfiRange, isNull);
+        expect(empty.sectionIndex, isNull);
+
+        final rejected = EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'selectionRejected',
+          'message': 'Select text within one chapter to highlight it.',
+        }) as EpubEngineSelectionRejected;
+        expect(rejected.message, contains('one chapter'));
+
+        final tap = EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'annotationTap',
+          'id': 'h1',
+          'cfiRange': 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+          'color': '#F2C94C',
+          'sectionIndex': 1,
+        }) as EpubEngineAnnotationTap;
+        expect(tap.id, 'h1');
+        expect(tap.cfiRange, 'epubcfi(/6/4!/4/2,/1:0,/1:5)');
+        expect(tap.color, '#F2C94C');
+        expect(tap.sectionIndex, 1);
+
+        final annotation = const EpubHighlightAnnotation(
+          id: 'h1',
+          cfiRange: 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+          color: HighlightColor.green,
+        );
+        expect(annotation.toJson(), {
+          'id': 'h1',
+          'cfiRange': 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+          'color': 'green',
+        });
+
+        for (final payload in <Map<String, dynamic>>[
+          {'type': 'selection', 'text': 42},
+          {'type': 'selection', 'text': 'Hi', 'cfi': 7},
+          {'type': 'selectionRejected'},
+          {'type': 'selectionRejected', 'message': '   '},
+          {'type': 'annotationTap', 'cfiRange': 'not-a-range'},
+          {'type': 'annotationTap', 'cfiRange': 4},
+        ]) {
+          expect(
+            EpubBridgeProtocol.tryDecodeEvent(payload),
+            isNull,
+            reason: '$payload',
+          );
+        }
+      },
+    );
+
     test('builds style payloads for every theme and typography value', () {
       const expected = {
         ReaderTheme.night: {

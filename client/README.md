@@ -2,10 +2,10 @@
 
 The Wise client is a Flutter application for Android and Windows. It is
 the reading application: it holds the local library, opens PDF books, remembers
-reading progress, and stores bookmarks and highlights with notes. The EPUB
-reader, reading statistics and sync are added in later stages. This version
+reading progress, and stores bookmarks and highlights with notes. This version
 contains the application shell, navigation, design tokens, the monochrome theme,
-the bundled typefaces, the local library and the PDF reader.
+the bundled typefaces, the local library, and both the PDF and EPUB readers.
+Reading statistics and sync are added in later stages.
 
 ## Requirements
 
@@ -378,6 +378,41 @@ Highlights need a selectable text layer. A scanned PDF shows a clear message
 that highlights require selectable text; OCR is not available. Removing a book
 tombstones its highlights in the same transaction as the book row.
 
+### EPUB highlights and notes
+
+An EPUB highlight anchors to a full CFI range from the rendered section text.
+The stored `EpubLocator` keeps the collapsed start CFI, the full CFI range, the
+zero-based section index and `scroll_offset: 0`, together with the selected
+text snapshot, one of the four design colours and an optional note. Selecting
+text in an EPUB shows the same selection hint as a PDF with the selected
+character count, Clear and Highlight actions. The Highlight action opens the
+shared sheet with the selection preview, four colours, an optional note, Cancel
+and Save; saving writes the row and clears the engine selection, while
+cancelling clears the selection without writing. A failed write keeps the sheet
+open with its error message and leaves the selection and engine annotations
+unchanged.
+
+An EPUB selection must fit in one rendered section. A selection that cannot be
+represented as one range across sections is rejected with a clear message and
+never stored as a partial highlight; empty text, empty ranges and invalid CFIs
+are ignored. The engine draws stored highlights through the foliate overlay
+highlight style with the design palette and a theme-appropriate opacity. Search
+matches are temporary engine annotations and user highlights are persistent
+annotations loaded from SQLite; they coexist, and clearing search leaves user
+highlights in place. Highlight annotations are re-sent to the engine after the
+book becomes ready, when typography, line height, margins or themes reflow the
+text, and on restart, so a highlight returns to the same words. Tapping a
+highlight in the engine opens the same editor as the PDF reader; editing
+changes only the colour and note in SQLite and updates the engine without
+reopening the book. Deleting asks for confirmation, soft-deletes the row and
+removes the annotation from the engine. The Highlights panel uses the shared
+location labels (`Page N` for PDFs, `Chapter N` for EPUBs) and the shared
+highlight colour helper for both formats.
+
+EPUB highlights and notes are local-only and are not synced in this stage. OCR,
+area highlights, image highlights, handwriting and cross-section highlights are
+out of scope.
+
 ## EPUB engine host and document controller
 
 The EPUB engine decision process, approved status and platform results are recorded in
@@ -440,11 +475,18 @@ JSON commands by evaluating `window.wiseEpubBridge.receive(<json string>)`;
 the page queues commands and emits JSON events through the
 `wiseEpubBridge` JavaScript handler. Commands are `ping`, `open`, `getToc`,
 `goTo`, `goToSearchResult`, `next`, `previous`, `goToFraction`, `deselect`,
-`addDebugHighlight`, `removeDebugHighlight`, `search`, `clearSearch`, `style`
-(alias `setStyle`) and `close`. Events are `pageReady`, `ready`, `relocated`,
-`selection`, `searchStarted`, `searchProgress`, `searchResults`,
-`searchComplete`, `searchCleared`, `toc`, `annotationTap`,
-`blockedNavigation`, `error` and `closed`. The full payload shapes are in the
+`setAnnotations`, `addDebugHighlight`, `removeDebugHighlight`, `search`,
+`clearSearch`, `style` (alias `setStyle`) and `close`. Events are `pageReady`,
+`ready`, `relocated`, `selection`, `selectionRejected`, `searchStarted`,
+`searchProgress`, `searchResults`, `searchComplete`, `searchCleared`, `toc`,
+`annotationTap`, `blockedNavigation`, `error` and `closed`. `setAnnotations`
+replaces the persistent user highlight annotations for the open book while
+leaving search annotations untouched; `deselect` clears the rendered selection
+and emits an empty selection event. `selection` reports the selected text,
+collapsed start CFI, full CFI range and section index; a selection that crosses
+a section boundary emits `selectionRejected` with a message instead of a
+partial range. `annotationTap` reports the tapped annotation id, CFI range,
+colour and section index so the reader can open the matching stored highlight. The full payload shapes are in the
 engine decision document. The engine reports a collapsed CFI at the start of
 the visible text, the overall fraction, the zero-based section index and the
 current chapter label. The spike applies typography and Night/Light/Sepia
@@ -483,8 +525,9 @@ The engine gate is approved: the spike passed on a fresh Android 36 emulator
 and on Windows using Visual Studio Build Tools 2022, NuGet CLI, Developer Mode,
 the WebView2 runtime and Flutter 3.50.2 for Windows. `flutter build windows
 --debug` succeeded. The engine host, bridge, document controller, shared reader shell and EPUB
-reader are in place; typography preferences, progress UI, search, bookmarks
-and highlights follow in the remaining stage 400 sub-specs.
+reader are in place. The local typography preferences, progress and continue
+reading entry points, search, bookmarks, highlights and notes are implemented;
+final stage 400 verification and documentation polish remain.
 
 ## Shared reader shell and EPUB reader
 
@@ -542,11 +585,10 @@ selection hint area.
   Windows Developer Mode for its native build. EPUB verification on Windows
   additionally needs the NuGet CLI on `PATH` and the WebView2 runtime.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- EPUB highlights and notes are still being implemented in the final stage 400
-  sub-spec; `EpubLocator`, the loopback engine host, bridge, document
-  controller, shared reader shell, EPUB reader, local typography preferences,
-  EPUB progress/continue entry points, search and bookmarks are in place.
-- EPUB reading preferences and progress are local and are not synced yet.
+- EPUB highlights and notes are local-only and are not synced yet. A highlight
+  must fit in one rendered section; cross-section highlights are out of scope.
+- EPUB reading preferences, progress, bookmarks and highlights are local and
+  are not synced yet.
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, scripted,
   DRM-protected, media-overlay and TTS EPUBs are out of scope.
 - Reading sessions, time tracking and statistics arrive in a later stage.

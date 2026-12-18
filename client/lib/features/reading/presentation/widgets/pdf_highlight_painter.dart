@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
-import '../../../../design/tokens.dart';
 import '../../domain/highlight.dart';
+import '../highlight_colors.dart';
 import '../../domain/reading_locator.dart';
 
 /// One highlight rectangle ready to paint on a page.
@@ -27,15 +27,6 @@ class PdfHighlightPainter {
 
   final List<Highlight> _highlights;
 
-  static Color colorFor(HighlightColor color) {
-    return switch (color) {
-      HighlightColor.yellow => AppColors.highlightYellow,
-      HighlightColor.green => AppColors.highlightGreen,
-      HighlightColor.blue => AppColors.highlightBlue,
-      HighlightColor.pink => AppColors.highlightPink,
-    };
-  }
-
   /// Resolves the stored normalized rectangles for one page into paint
   /// operations in the page rectangle supplied by the viewer painter.
   List<HighlightPaintOperation> operationsForPage(
@@ -47,7 +38,7 @@ class PdfHighlightPainter {
     for (final highlight in _highlights) {
       final locator = highlight.locator;
       if (locator is! PdfLocator || locator.page != pageNumber) continue;
-      final color = colorFor(highlight.color).withValues(alpha: 0.38);
+      final color = highlightColorFor(highlight.color).withValues(alpha: 0.38);
       for (final normalized in locator.rects) {
         final rect = Rect.fromLTWH(
           pageRect.left + normalized.x * pageRect.width,

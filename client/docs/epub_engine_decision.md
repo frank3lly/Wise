@@ -138,7 +138,12 @@ Commands:
 - `{"type":"next"}` / `{"type":"previous"}`: turns one page.
 - `{"type":"goToFraction","fraction":0.0}`: navigates to a 0–1 overall
   fraction.
-- `{"type":"deselect"}`: clears the engine selection.
+- `{"type":"deselect"}`: clears the engine selection and emits an empty
+  selection event.
+- `{"type":"setAnnotations","annotations":[{"id":"<id>","cfiRange":"epubcfi(...)","color":"yellow"}]}`:
+  replaces the persistent user highlight annotations for the open book without
+  touching search annotations. Colours use the four wire names (`yellow`,
+  `green`, `blue`, `pink`) mapped to the design palette in the bridge.
 - `{"type":"addDebugHighlight","id":"<id>","cfiRange":"epubcfi(...)","color":"#RRGGBB","note":"optional"}`:
   adds an overlay highlight for the CFI range.
 - `{"type":"removeDebugHighlight","id":"<id>"}`: removes that overlay.
@@ -163,10 +168,15 @@ Events:
   clamped to 0–1, zero-based spine section index and current TOC label.
 - `{"type":"selection","text":"","cfi":"epubcfi(...)","cfiRange":"epubcfi(...)","sectionIndex":0}`:
   current selection; empty selection has empty text and null CFI fields.
+  Selections outside the book body or without text are ignored; a selection
+  that cannot be represented as one range in one rendered section is rejected
+  instead of creating a partial highlight.
+- `{"type":"selectionRejected","message":"Select text within one chapter to highlight it."}`:
+  a selection could not be represented as one range in one section.
 - `{"type":"searchStarted","query":"..."}`
-- `{"type":"searchProgress","query":"...","progress":0.0}`
+- `{"type":"searchProgress","query":"...","progress":0.0,"sectionIndex":0,"hasText":true}`
 - `{"type":"searchResults","query":"...","results":[{"cfi":"epubcfi(...)","excerpt":"...","sectionIndex":0}],"total":1}`
-- `{"type":"searchComplete","query":"...","total":1}`
+- `{"type":"searchComplete","query":"...","total":1,"textlessSections":0}`
 - `{"type":"searchCleared"}`
 - `{"type":"toc","toc":[...]}`
 - `{"type":"annotationTap","id":"...","cfiRange":"epubcfi(...)","color":"#RRGGBB","sectionIndex":0}`

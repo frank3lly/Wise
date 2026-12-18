@@ -145,6 +145,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   late final ReaderProgressController _progress;
   StreamSubscription<ReaderPosition>? _positionSubscription;
   StreamSubscription<ReaderSelection?>? _selectionSubscription;
+  StreamSubscription<Highlight>? _highlightTapSubscription;
+  StreamSubscription<String>? _selectionRejectedSubscription;
+  List<Highlight>? _lastSyncedHighlights;
   ReaderPosition? _position;
   ReaderSelection? _selection;
   double? _dragPage;
@@ -175,6 +178,22 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     final controller = _controller;
     if (controller is Listenable) {
       (controller as Listenable).addListener(_onControllerChanged);
+    }
+    final epubControls = controller is EpubReaderControls
+        ? controller as EpubReaderControls
+        : null;
+    if (epubControls != null) {
+      _highlightTapSubscription = epubControls.highlightTapStream.listen((
+        highlight,
+      ) {
+        if (!mounted) return;
+        unawaited(_editHighlight(highlight));
+      });
+      _selectionRejectedSubscription = epubControls.selectionRejectedStream
+          .listen((message) {
+            if (!mounted) return;
+            _showMessage(message);
+          });
     }
     unawaited(_loadProgress());
     unawaited(_markOpened());
@@ -218,6 +237,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _selectionSubscription?.cancel();
+    _highlightTapSubscription?.cancel();
+    _selectionRejectedSubscription?.cancel();
     final controller = _controller;
     if (controller is Listenable) {
       (controller as Listenable).removeListener(_onControllerChanged);
@@ -241,6 +262,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   void _onControllerChanged() {
     if (!mounted) return;
     setState(() {});
+  }
+
+  void _syncEpubHighlights(List<Highlight> highlights) {
+    final controller = _controller is EpubReaderControls
+        ? _controller as EpubReaderControls
+        : null;
+    if (controller == null) return;
+    if (identical(highlights, _lastSyncedHighlights)) return;
+    _lastSyncedHighlights = highlights;
+    controller.setHighlights(highlights);
   }
 
   Future<void> _loadPreferences() async {
@@ -418,8 +449,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           );
     if (baseDrafts.isEmpty) {
       _showMessage(
-        'Select text to highlight. Scanned PDFs need OCR, which is not '
-        'available.',
+        widget.book.format == BookFormat.epub
+            ? 'Select text within one chapter to highlight it.'
+            : 'Select text to highlight. Scanned PDFs need OCR, which is not '
+                  'available.',
       );
       return;
     }
@@ -486,6 +519,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     final highlights =
         ref.watch(readerHighlightsProvider(widget.book.id)).asData?.value ??
         const <Highlight>[];
+    _syncEpubHighlights(highlights);
     final highlightCount = highlights.length;
     if (!_progressLoaded) {
       return Column(

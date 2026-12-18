@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wise/features/reading/data/epub_document_controller.dart';
 import 'package:wise/features/reading/data/epub_engine_bridge.dart';
+import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
 import 'package:wise/features/reading/domain/reader_selection.dart';
 import 'package:wise/features/reading/domain/reader_preferences.dart';
@@ -299,6 +300,368 @@ void main() {
     await pumpEventQueue();
     expect(seen, isEmpty);
     await subscription.cancel();
+  });
+
+  test(
+    'maps selection events to a ReaderSelection with an EPUB locator',
+    () async {
+      controller = makeController();
+      await pumpEventQueue();
+      bridge.emitReady();
+      await pumpEventQueue();
+
+      final seen = <ReaderSelection?>[];
+      final subscription = controller.selectionStream.listen(seen.add);
+      bridge.emitEvent(
+        const EpubEngineSelection(
+          text: '  Hello world  ',
+          cfi: 'epubcfi(/6/8!/4/2/1:0)',
+          cfiRange: 'epubcfi(/6/8!/4/2,/1:0,/1:11)',
+          sectionIndex: 3,
+        ),
+      );
+      await pumpEventQueue();
+
+      final selection = controller.selection!;
+      expect(seen, [selection]);
+      expect(selection.text, 'Hello world');
+      final range = selection.ranges.single;
+      expect(range.text, 'Hello world');
+      final locator = range.locator as EpubLocator;
+      expect(locator.cfi, 'epubcfi(/6/8!/4/2/1:0)');
+      expect(locator.cfiRange, 'epubcfi(/6/8!/4/2,/1:0,/1:11)');
+      expect(locator.chapterIndex, 3);
+      expect(locator.scrollOffset, 0);
+      expect(locator.chapterIndex, 3);
+      await subscription.cancel();
+    },
+  );
+
+  test('clears the selection through deselect and emits null', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    bridge.emitReady();
+    await pumpEventQueue();
+    final seen = <ReaderSelection?>[];
+    final subscription = controller.selectionStream.listen(seen.add);
+    bridge.emitEvent(
+      const EpubEngineSelection(
+        text: 'Selected',
+        cfi: 'epubcfi(/6/8!/4/2/1:0)',
+        cfiRange: 'epubcfi(/6/8!/4/2,/1:0,/1:8)',
+        sectionIndex: 3,
+      ),
+    );
+    await pumpEventQueue();
+    expect(controller.selection, isNotNull);
+
+    await controller.clearSelection();
+    await pumpEventQueue();
+    expect(bridge.deselectCalls, 1);
+    expect(controller.selection, isNull);
+    expect(seen.last, isNull);
+
+    bridge.emitEvent(const EpubEngineSelection(text: ''));
+    await pumpEventQueue();
+    expect(controller.selection, isNull);
+    expect(seen, hasLength(2));
+    await subscription.cancel();
+  });
+
+  test(
+    'ignores malformed or empty selections and clears on empty event',
+    () async {
+      controller = makeController();
+      await pumpEventQueue();
+      bridge.emitReady();
+      await pumpEventQueue();
+      final seen = <ReaderSelection?>[];
+      final subscription = controller.selectionStream.listen(seen.add);
+
+      for (final event in const [
+        EpubEngineSelection(text: ''),
+        EpubEngineSelection(text: '   '),
+        EpubEngineSelection(
+          text: 'Missing range',
+          cfi: 'epubcfi(/6/8!/4/2/1:0)',
+          sectionIndex: 3,
+        ),
+        EpubEngineSelection(
+          text: 'Missing cfi',
+          cfiRange: 'epubcfi(/6/8!/4/2,/1:0,/1:8)',
+          sectionIndex: 3,
+        ),
+        EpubEngineSelection(
+          text: 'Bad cfi',
+          cfi: 'not-a-cfi',
+          cfiRange: 'epubcfi(/6/8!/4/2,/1:0,/1:8)',
+          sectionIndex: 3,
+        ),
+      ]) {
+        bridge.emitEvent(event);
+      }
+      await pumpEventQueue();
+      expect(controller.selection, isNull);
+      expect(seen, isEmpty);
+
+      bridge.emitEvent(
+        const EpubEngineSelection(
+          text: 'Valid',
+          cfi: 'epubcfi(/6/8!/4/2/1:0)',
+          cfiRange: 'epubcfi(/6/8!/4/2,/1:0,/1:5)',
+          sectionIndex: 3,
+        ),
+      );
+      await pumpEventQueue();
+      expect(controller.selection, isNotNull);
+
+      bridge.emitEvent(
+        const EpubEngineSelection(
+          text: '',
+          cfi: 'epubcfi(/6/8!/4/2/1:0)',
+          cfiRange: 'epubcfi(/6/8!/4/2,/1:0,/1:5)',
+          sectionIndex: 3,
+        ),
+      );
+      await pumpEventQueue();
+      expect(controller.selection, isNotNull);
+
+      bridge.emitEvent(const EpubEngineSelection(text: ''));
+      await pumpEventQueue();
+      expect(controller.selection, isNull);
+      expect(seen, hasLength(2));
+      await subscription.cancel();
+    },
+  );
+
+  test('reports rejected selections through a stream', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    bridge.emitReady();
+    await pumpEventQueue();
+    final messages = <String>[];
+    final subscription = controller.selectionRejectedStream.listen(
+      messages.add,
+    );
+
+    bridge.emitEvent(
+      const EpubEngineSelectionRejected(
+        message: 'Select text within one chapter to highlight it.',
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(messages, ['Select text within one chapter to highlight it.']);
+    await subscription.cancel();
+  });
+
+  test(
+    'sends persistent highlight annotations on add, color edit and delete',
+    () async {
+      controller = makeController();
+      await pumpEventQueue();
+      final locator = EpubLocator(
+        cfi: 'epubcfi(/6/4!/4/2/1:0)',
+        cfiRange: 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+        chapterIndex: 1,
+      );
+      final added = Highlight(
+        id: 'h1',
+        bookId: 'book',
+        locator: locator,
+        sortIndex: 1,
+        color: HighlightColor.yellow,
+        text: 'quote',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+      controller.setHighlights([added]);
+      await pumpEventQueue();
+      expect(bridge.setAnnotationsCalls, isEmpty);
+
+      bridge.emitReady();
+      await pumpEventQueue();
+      expect(bridge.setAnnotationsCalls, hasLength(1));
+      final firstPayload = bridge.setAnnotationsCalls.single;
+      expect(firstPayload, hasLength(1));
+      expect(firstPayload.single.toJson(), {
+        'id': 'h1',
+        'cfiRange': 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+        'color': 'yellow',
+      });
+
+      final edited = Highlight(
+        id: 'h1',
+        bookId: 'book',
+        locator: locator,
+        sortIndex: 1,
+        color: HighlightColor.green,
+        text: 'quote',
+        note: 'edited',
+        createdAt: added.createdAt,
+        updatedAt: DateTime.utc(2026, 1, 2),
+      );
+      controller.setHighlights([edited]);
+      await pumpEventQueue();
+      expect(bridge.setAnnotationsCalls, hasLength(2));
+      expect(
+        bridge.setAnnotationsCalls.last.single.color,
+        HighlightColor.green,
+      );
+      expect(
+        bridge.setAnnotationsCalls.last.single.toJson(),
+        containsPair('color', 'green'),
+      );
+
+      controller.setHighlights(const []);
+      await pumpEventQueue();
+      expect(bridge.setAnnotationsCalls, hasLength(3));
+      expect(bridge.setAnnotationsCalls.last, isEmpty);
+    },
+  );
+
+  test('ignores non-EPUB and range-less highlights in annotations', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    final withRange = EpubLocator(
+      cfi: 'epubcfi(/6/4!/4/2/1:0)',
+      cfiRange: 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+      chapterIndex: 1,
+    );
+    final withoutRange = EpubLocator(
+      cfi: 'epubcfi(/6/6!/4/2/1:0)',
+      chapterIndex: 2,
+    );
+    controller.setHighlights([
+      Highlight(
+        id: 'pdf',
+        bookId: 'book',
+        locator: PdfLocator(page: 2, offsetX: 0, offsetY: 0, zoom: 1),
+        sortIndex: 2,
+        color: HighlightColor.blue,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+      Highlight(
+        id: 'epub-range',
+        bookId: 'book',
+        locator: withRange,
+        sortIndex: 1,
+        color: HighlightColor.pink,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+      Highlight(
+        id: 'epub-bookmark',
+        bookId: 'book',
+        locator: withoutRange,
+        sortIndex: 2,
+        color: HighlightColor.yellow,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+    ]);
+    bridge.emitReady();
+    await pumpEventQueue();
+
+    expect(bridge.setAnnotationsCalls.last, hasLength(1));
+    expect(bridge.setAnnotationsCalls.last.single.id, 'epub-range');
+    expect(bridge.setAnnotationsCalls.last.single.color, HighlightColor.pink);
+  });
+
+  test('maps annotation taps back to highlights by id or CFI range', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    final first = Highlight(
+      id: 'first',
+      bookId: 'book',
+      locator: EpubLocator(
+        cfi: 'epubcfi(/6/4!/4/2/1:0)',
+        cfiRange: 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+        chapterIndex: 1,
+      ),
+      sortIndex: 1,
+      color: HighlightColor.yellow,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    final second = Highlight(
+      id: 'second',
+      bookId: 'book',
+      locator: EpubLocator(
+        cfi: 'epubcfi(/6/6!/4/2/1:0)',
+        cfiRange: 'epubcfi(/6/6!/4/2,/1:0,/1:6)',
+        chapterIndex: 2,
+      ),
+      sortIndex: 2,
+      color: HighlightColor.blue,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    controller.setHighlights([first, second]);
+    bridge.emitReady();
+    await pumpEventQueue();
+    final taps = <Highlight>[];
+    final subscription = controller.highlightTapStream.listen(taps.add);
+
+    bridge.emitEvent(
+      const EpubEngineAnnotationTap(
+        cfiRange: 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+        color: null,
+        sectionIndex: 1,
+      ),
+    );
+    bridge.emitEvent(
+      const EpubEngineAnnotationTap(
+        id: 'second',
+        cfiRange: 'epubcfi(/6/6!/4/2,/1:0,/1:6)',
+        color: null,
+        sectionIndex: 2,
+      ),
+    );
+    bridge.emitEvent(
+      const EpubEngineAnnotationTap(
+        cfiRange: 'epubcfi(/6/99!/4/2,/1:0,/1:2)',
+        color: null,
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(taps.map((highlight) => highlight.id), ['first', 'second']);
+    await subscription.cancel();
+  });
+
+  test('clearing search does not replace user annotations', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    final highlight = Highlight(
+      id: 'h1',
+      bookId: 'book',
+      locator: EpubLocator(
+        cfi: 'epubcfi(/6/4!/4/2/1:0)',
+        cfiRange: 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+        chapterIndex: 1,
+      ),
+      sortIndex: 1,
+      color: HighlightColor.yellow,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    controller.setHighlights([highlight]);
+    bridge.emitReady();
+    await pumpEventQueue();
+    expect(bridge.setAnnotationsCalls, hasLength(1));
+
+    final session = controller.createSearchSession();
+    session.start('lantern');
+    await pumpEventQueue();
+    session.clear();
+    await pumpEventQueue();
+
+    expect(bridge.clearSearchCalls, 1);
+    expect(bridge.setAnnotationsCalls, hasLength(1));
+    expect(bridge.setAnnotationsCalls.single.single.id, 'h1');
+    session.dispose();
   });
 
   test('closes bridge and ignores events after dispose', () async {

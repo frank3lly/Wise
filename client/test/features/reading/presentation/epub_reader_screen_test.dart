@@ -15,11 +15,14 @@ import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/reading/data/epub_document_controller.dart';
 import 'package:wise/features/reading/data/reader_preferences_repository.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
+import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
+import 'package:wise/features/reading/domain/reader_selection.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 import 'package:wise/features/reading/domain/reader_document_controller.dart';
 import 'package:wise/features/reading/domain/reader_preferences.dart';
 import 'package:wise/features/reading/domain/reading_progress.dart';
+import 'package:wise/features/reading/presentation/highlight_colors.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
 
@@ -746,6 +749,470 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  EpubLocator epubLocator({
+    String cfi = 'epubcfi(/6/8!/4/2/1:0)',
+    String? cfiRange = 'epubcfi(/6/8!/4/2,/1:0,/1:11)',
+    int chapterIndex = 3,
+  }) {
+    return EpubLocator(
+      cfi: cfi,
+      cfiRange: cfiRange,
+      chapterIndex: chapterIndex,
+    );
+  }
+
+  ReaderSelection epubSelection({
+    required String text,
+    String cfi = 'epubcfi(/6/8!/4/2/1:0)',
+    String? cfiRange = 'epubcfi(/6/8!/4/2,/1:0,/1:11)',
+    int chapterIndex = 3,
+  }) {
+    return ReaderSelection([
+      ReaderSelectionRange(
+        locator: epubLocator(
+          cfi: cfi,
+          cfiRange: cfiRange,
+          chapterIndex: chapterIndex,
+        ),
+        text: text,
+      ),
+    ]);
+  }
+
+  testWidgets(
+    'selection hint opens sheet and saves a highlight in each color',
+    (tester) async {
+      await seedEpub();
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      await pumpReader(tester, size: const Size(800, 900));
+      expect(fakeEpub.setHighlightsCalls, isNotEmpty);
+      expect(fakeEpub.setHighlightsCalls.last, isEmpty);
+
+      for (var index = 0; index < HighlightColor.values.length; index++) {
+        final color = HighlightColor.values[index];
+        final text = 'Quote number $index';
+        final cfi = 'epubcfi(/6/${8 + index * 2}!/4/2/1:0)';
+        final cfiRange =
+            'epubcfi(/6/${8 + index * 2}!/4/2,/1:0,/1:${text.length})';
+        fakeEpub.emitSelection(
+          epubSelection(text: text, cfi: cfi, cfiRange: cfiRange),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('${text.length} characters selected'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reader-clear-selection')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('reader-highlight-selection')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+        expect(find.textContaining(text), findsWidgets);
+
+        await tester.tap(
+          find.byKey(ValueKey('highlight-color-${color.wireValue}')),
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('highlight-note-field')),
+          'Note for $index',
+        );
+        await tester.tap(find.byKey(const ValueKey('highlight-sheet-save')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('reader-highlight-selection')),
+          findsNothing,
+        );
+        expect(fakeEpub.clearSelectionCalls, index + 1);
+
+        final rows = await database.select(database.highlightEntries).get();
+        expect(rows, hasLength(index + 1));
+        final row = rows.last;
+        expect(row.color, color);
+        expect(row.note, 'Note for $index');
+        expect(row.textContent, text);
+        final locator = ReadingLocator.decode(row.locator) as EpubLocator;
+        expect(locator.cfi, cfi);
+        expect(locator.cfiRange, cfiRange);
+        expect(locator.chapterIndex, 3);
+        expect(locator.scrollOffset, 0);
+
+        final synced = fakeEpub.setHighlightsCalls.last;
+        expect(synced, hasLength(index + 1));
+        expect(synced.last.color, color);
+        expect(synced.last.text, text);
+        expect(synced.last.locator, locator);
+      }
+      expect(
+        fakeEpub.setHighlightsCalls.last.map((highlight) => highlight.color),
+        HighlightColor.values,
+      );
+    },
+  );
+
+  testWidgets('cancelling an EPUB highlight clears the selection', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester);
+    fakeEpub.emitSelection(epubSelection(text: 'Cancel this'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('highlight-sheet-cancel')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('reader-highlight-selection')),
+      findsNothing,
+    );
+    expect(fakeEpub.clearSelectionCalls, 1);
+    expect(await database.select(database.highlightEntries).get(), isEmpty);
+    expect(fakeEpub.setHighlightsCalls.last, isEmpty);
+  });
+
+  testWidgets(
+    'failed EPUB highlight write keeps the sheet, selection and engine',
+    (tester) async {
+      await seedEpub();
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      final failing = FailingHighlightRepository(database, clock: clock.call);
+      await pumpReader(
+        tester,
+        progressRepository: failing,
+        controllerFactory: (book, filePath) => fakeEpub,
+      );
+      fakeEpub.emitSelection(epubSelection(text: 'Keep me'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('reader-highlight-selection')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('highlight-note-field')),
+        'Note',
+      );
+      await tester.tap(find.byKey(const ValueKey('highlight-sheet-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('highlight-sheet-error')),
+        findsOneWidget,
+      );
+      expect(find.text('The highlight could not be saved.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('reader-highlight-selection')),
+        findsOneWidget,
+      );
+      expect(fakeEpub.clearSelectionCalls, 0);
+      expect(await database.select(database.highlightEntries).get(), isEmpty);
+      expect(fakeEpub.setHighlightsCalls.last, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('highlight-sheet-cancel')));
+      await tester.pumpAndSettle();
+      expect(fakeEpub.clearSelectionCalls, 1);
+      expect(
+        find.byKey(const ValueKey('reader-highlight-selection')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'tapping an EPUB highlight opens the editor and updates color and note',
+    (tester) async {
+      await seedEpub();
+      final locator = epubLocator();
+      final added = await readerRepository.addHighlights(
+        bookId: 'book',
+        drafts: [
+          HighlightDraft(
+            locator: locator,
+            color: HighlightColor.yellow,
+            text: 'Tap me',
+            note: 'Old note',
+          ),
+        ],
+      );
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      await pumpReader(tester);
+      expect(fakeEpub.setHighlightsCalls.last, hasLength(1));
+      expect(fakeEpub.setHighlightsCalls.last.single.id, added.single.id);
+      expect(
+        fakeEpub.setHighlightsCalls.last.single.color,
+        HighlightColor.yellow,
+      );
+
+      fakeEpub.emitHighlightTap(added.single);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+      expect(find.text('Edit highlight'), findsOneWidget);
+      expect(find.text('Tap me'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('highlight-note-field')),
+            )
+            .controller!
+            .text,
+        'Old note',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('highlight-color-pink')));
+      await tester.enterText(
+        find.byKey(const ValueKey('highlight-note-field')),
+        'New note',
+      );
+      await tester.tap(find.byKey(const ValueKey('highlight-sheet-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+      final row =
+          (await database.select(database.highlightEntries).get()).single;
+      expect(row.color, HighlightColor.pink);
+      expect(row.note, 'New note');
+      expect(row.textContent, 'Tap me');
+      expect(ReadingLocator.decode(row.locator), locator);
+      expect(fakeEpub.setHighlightsCalls.last.single.id, added.single.id);
+      expect(
+        fakeEpub.setHighlightsCalls.last.single.color,
+        HighlightColor.pink,
+      );
+    },
+  );
+
+  testWidgets(
+    'EPUB highlights panel shows chapters, edits and deletes with confirmation',
+    (tester) async {
+      await seedEpub();
+      final added = await readerRepository.addHighlights(
+        bookId: 'book',
+        drafts: [
+          HighlightDraft(
+            locator: epubLocator(chapterIndex: 3),
+            color: HighlightColor.blue,
+            text: 'Chapter quote',
+            note: 'Panel note',
+          ),
+        ],
+      );
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      await pumpReader(tester);
+      await tester.tap(find.byKey(const ValueKey('reader-action-highlights')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('highlights-empty')), findsNothing);
+      expect(find.text('Chapter 4'), findsOneWidget);
+      final mark = tester.widget<Container>(
+        find.byKey(ValueKey('highlight-color-mark-${added.single.id}')),
+      );
+      final decoration = mark.decoration! as BoxDecoration;
+      expect(decoration.color, highlightColorFor(HighlightColor.blue));
+
+      await tester.tap(
+        find.byKey(ValueKey('highlight-delete-${added.single.id}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('highlight-item-${added.single.id}')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(ValueKey('highlight-delete-${added.single.id}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('highlight-delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('highlight-item-${added.single.id}')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('highlights-empty')), findsOneWidget);
+      expect(
+        find.text(
+          'No highlights yet. Select text in the book and choose Highlight to save one.',
+        ),
+        findsOneWidget,
+      );
+      final deleted =
+          (await database.select(database.highlightEntries).get()).single;
+      expect(deleted.deletedAt, isNotNull);
+      expect(fakeEpub.setHighlightsCalls.last, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'EPUB highlight sheet delete confirms and removes the engine annotation',
+    (tester) async {
+      await seedEpub();
+      final added = await readerRepository.addHighlights(
+        bookId: 'book',
+        drafts: [
+          HighlightDraft(
+            locator: epubLocator(),
+            color: HighlightColor.green,
+            text: 'Remove me',
+          ),
+        ],
+      );
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      await pumpReader(tester);
+      fakeEpub.emitHighlightTap(added.single);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('highlight-sheet-delete')));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete this highlight?'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Cancel'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+      expect(
+        (await database.select(database.highlightEntries).get())
+            .single
+            .deletedAt,
+        isNull,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('highlight-sheet-delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('highlight-sheet-delete-confirm')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+      expect(
+        (await database.select(database.highlightEntries).get())
+            .single
+            .deletedAt,
+        isNotNull,
+      );
+      expect(fakeEpub.setHighlightsCalls.last, isEmpty);
+    },
+  );
+
+  testWidgets('EPUB highlights panel empty state and missing selection state', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester);
+    expect(
+      find.byKey(const ValueKey('reader-highlight-selection')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-action-highlights')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('highlights-empty')), findsOneWidget);
+    expect(
+      find.text(
+        'No highlights yet. Select text in the book and choose Highlight to save one.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('PDF'), findsNothing);
+  });
+
+  testWidgets(
+    'invalid EPUB selection and rejected selection report book wording',
+    (tester) async {
+      await seedEpub();
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      await pumpReader(tester);
+      fakeEpub.emitSelection(epubSelection(text: 'No range', cfiRange: null));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('reader-highlight-selection')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+      expect(
+        find.text('Select text within one chapter to highlight it.'),
+        findsOneWidget,
+      );
+      expect(await database.select(database.highlightEntries).get(), isEmpty);
+
+      fakeEpub.emitSelectionRejected(
+        'Select text within one chapter to highlight it.',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Select text within one chapter to highlight it.'),
+        findsWidgets,
+      );
+    },
+  );
+
+  testWidgets(
+    'EPUB highlight sheet and panel fit at 360, 800 and 1400 pixels',
+    (tester) async {
+      await seedEpub();
+      final added = await readerRepository.addHighlights(
+        bookId: 'book',
+        drafts: [
+          HighlightDraft(
+            locator: epubLocator(),
+            color: HighlightColor.pink,
+            text:
+                'A long EPUB highlight that should wrap or truncate cleanly in '
+                'the sheet and panel at every supported width.',
+            note: 'A long note that also wraps without overflowing the panel.',
+          ),
+        ],
+      );
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      await pumpReader(tester, size: const Size(360, 800));
+      fakeEpub.emitSelection(epubSelection(text: 'Narrow selection'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('reader-highlight-selection')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('highlight-sheet-cancel')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('reader-action-highlights')));
+      await tester.pumpAndSettle();
+      expect(find.text('Chapter 4'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(800, 900);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reader-action-highlights')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('highlight-item-${added.single.id}')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(1400, 900);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(ValueKey('highlight-item-${added.single.id}')),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('EPUB route no longer shows the old stage message', (
     tester,
   ) async {
@@ -775,5 +1242,17 @@ class FailingPreferencesRepository extends ReaderPreferencesRepository {
   @override
   Future<void> save(ReaderPreferences preferences) async {
     throw StateError('save failed');
+  }
+}
+
+class FailingHighlightRepository extends ReaderRepository {
+  FailingHighlightRepository(super.db, {super.clock});
+
+  @override
+  Future<List<Highlight>> addHighlights({
+    required String bookId,
+    required List<HighlightDraft> drafts,
+  }) async {
+    throw StateError('write failed');
   }
 }

@@ -34,6 +34,22 @@ void main() {
     );
   }
 
+  ReaderSelectionRange epubRange({
+    String cfi = 'epubcfi(/6/4!/4/2/1:0)',
+    String? cfiRange = 'epubcfi(/6/4!/4/2,/1:0,/1:8)',
+    int chapterIndex = 1,
+    String text = 'Selected line',
+  }) {
+    return ReaderSelectionRange(
+      locator: EpubLocator(
+        cfi: cfi,
+        cfiRange: cfiRange,
+        chapterIndex: chapterIndex,
+      ),
+      text: text,
+    );
+  }
+
   test('converts a multi-page selection into one draft per valid page', () {
     final selection = ReaderSelection([
       range(page: 2, text: '  First line  ', firstX: 0.15, firstY: 0.25),
@@ -65,7 +81,7 @@ void main() {
     expect(drafts[1].text, 'Second line');
   });
 
-  test('ignores ranges without text or rectangles', () {
+  test('ignores PDF ranges without text or rectangles', () {
     final selection = ReaderSelection([
       range(page: 1, text: '   '),
       range(page: 2, text: 'No rects', withRects: false),
@@ -80,6 +96,84 @@ void main() {
     expect((drafts.single.locator as PdfLocator).page, 3);
     expect(drafts.single.text, 'Valid');
     expect((drafts.single.locator as PdfLocator).zoom, 1);
+  });
+
+  test(
+    'converts an EPUB selection into one draft without rectangles or zoom',
+    () {
+      final locator = EpubLocator(
+        cfi: 'epubcfi(/6/8!/4/2/1:3)',
+        cfiRange: 'epubcfi(/6/8!/4/2,/1:3,/1:18)',
+        chapterIndex: 3,
+        scrollOffset: 12,
+      );
+      final selection = ReaderSelection([
+        ReaderSelectionRange(locator: locator, text: '  A selected phrase  '),
+      ]);
+
+      final drafts = highlightDraftsFromSelection(
+        selection: selection,
+        color: HighlightColor.green,
+        note: 'A note',
+        zoom: 2,
+      );
+
+      expect(drafts, hasLength(1));
+      final draft = drafts.single;
+      expect(draft.locator, locator);
+      expect(draft.locator, isA<EpubLocator>());
+      expect((draft.locator as EpubLocator).cfiRange, locator.cfiRange);
+      expect((draft.locator as EpubLocator).chapterIndex, 3);
+      expect(draft.text, 'A selected phrase');
+      expect(draft.color, HighlightColor.green);
+      expect(draft.note, 'A note');
+    },
+  );
+
+  test('ignores EPUB ranges without text or a CFI range', () {
+    final selection = ReaderSelection([
+      epubRange(text: '   '),
+      epubRange(cfiRange: null, text: 'Missing range'),
+      epubRange(cfi: 'epubcfi(/6/4!/4/2)', text: 'Valid'),
+    ]);
+
+    final drafts = highlightDraftsFromSelection(
+      selection: selection,
+      color: HighlightColor.pink,
+    );
+
+    expect(drafts, hasLength(1));
+    expect(drafts.single.text, 'Valid');
+    expect((drafts.single.locator as EpubLocator).chapterIndex, 1);
+    expect(drafts.single.color, HighlightColor.pink);
+  });
+
+  test('keeps valid PDF and EPUB drafts in order and drops invalid ones', () {
+    final selection = ReaderSelection([
+      range(page: 2, text: 'Pdf quote'),
+      epubRange(text: '   '),
+      epubRange(text: 'Epub quote', chapterIndex: 4),
+      range(page: 3, text: 'No rects', withRects: false),
+      epubRange(cfiRange: null, text: 'No range'),
+      range(page: 4, text: 'Later pdf'),
+    ]);
+
+    final drafts = highlightDraftsFromSelection(
+      selection: selection,
+      color: HighlightColor.yellow,
+      zoom: 1.5,
+    );
+
+    expect(drafts, hasLength(3));
+    expect(drafts.map((draft) => draft.text), [
+      'Pdf quote',
+      'Epub quote',
+      'Later pdf',
+    ]);
+    expect(drafts[0].locator, isA<PdfLocator>());
+    expect(drafts[1].locator, isA<EpubLocator>());
+    expect(drafts[2].locator, isA<PdfLocator>());
+    expect((drafts[2].locator as PdfLocator).zoom, 1.5);
   });
 
   test('highlight draft emptiness depends on the locator format', () {

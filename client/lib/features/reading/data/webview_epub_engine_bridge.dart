@@ -239,6 +239,16 @@ class WebViewEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   }
 
   @override
+  Future<void> setAnnotations(List<EpubHighlightAnnotation> annotations) {
+    return _sendCommand({
+      'type': 'setAnnotations',
+      'annotations': [
+        for (final annotation in annotations) annotation.toJson(),
+      ],
+    });
+  }
+
+  @override
   Future<void> deselect() {
     return _sendCommand({'type': 'deselect'});
   }

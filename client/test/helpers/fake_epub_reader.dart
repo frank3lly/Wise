@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/reading/data/epub_document_controller.dart';
 import 'package:wise/features/reading/data/epub_engine_bridge.dart';
+import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reader_document_controller.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
 import 'package:wise/features/reading/domain/reader_position.dart';
@@ -53,6 +54,7 @@ class FakeEpubDocumentController extends ChangeNotifier
   final List<ReadingLocator> restoreCalls = [];
   final List<double> goToFractionCalls = [];
   final List<EpubReaderStyle> applyStyleCalls = [];
+  final List<List<Highlight>> setHighlightsCalls = [];
   final List<ReaderOutlineEntry> jumpedOutline = [];
   int nextPageCalls = 0;
   int previousPageCalls = 0;
@@ -68,6 +70,10 @@ class FakeEpubDocumentController extends ChangeNotifier
       StreamController<ReaderSelection?>.broadcast();
   final StreamController<void> _commitController =
       StreamController<void>.broadcast();
+  final StreamController<Highlight> _highlightTapController =
+      StreamController<Highlight>.broadcast();
+  final StreamController<String> _selectionRejectedController =
+      StreamController<String>.broadcast();
 
   @override
   BookFormat get format => BookFormat.epub;
@@ -115,6 +121,13 @@ class FakeEpubDocumentController extends ChangeNotifier
 
   @override
   Stream<void> get positionCommitStream => _commitController.stream;
+
+  @override
+  Stream<Highlight> get highlightTapStream => _highlightTapController.stream;
+
+  @override
+  Stream<String> get selectionRejectedStream =>
+      _selectionRejectedController.stream;
 
   @override
   ReaderSelection? get selection => _selection;
@@ -175,6 +188,23 @@ class FakeEpubDocumentController extends ChangeNotifier
   }
 
   @override
+  void setHighlights(List<Highlight> highlights) {
+    setHighlightsCalls.add(List.of(highlights));
+  }
+
+  void emitHighlightTap(Highlight highlight) {
+    if (!_highlightTapController.isClosed) {
+      _highlightTapController.add(highlight);
+    }
+  }
+
+  void emitSelectionRejected(String message) {
+    if (!_selectionRejectedController.isClosed) {
+      _selectionRejectedController.add(message);
+    }
+  }
+
+  @override
   Future<void> clearSelection() async {
     clearSelectionCalls++;
     emitSelection(null);
@@ -213,6 +243,8 @@ class FakeEpubDocumentController extends ChangeNotifier
     _positionController.close();
     _selectionController.close();
     _commitController.close();
+    _highlightTapController.close();
+    _selectionRejectedController.close();
     super.dispose();
   }
 }

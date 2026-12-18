@@ -17,7 +17,7 @@ import 'package:wise/features/reading/domain/reader_selection.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
-import 'package:wise/features/reading/presentation/widgets/pdf_highlight_painter.dart';
+import 'package:wise/features/reading/presentation/highlight_colors.dart';
 import 'package:wise/features/reading/presentation/widgets/reader_highlights_panel.dart';
 
 import '../../../helpers/fake_reader.dart';
@@ -346,10 +346,7 @@ void main() {
       find.byKey(ValueKey('highlight-color-mark-${added[0].id}')),
     );
     final decoration = mark.decoration! as BoxDecoration;
-    expect(
-      decoration.color,
-      PdfHighlightPainter.colorFor(HighlightColor.yellow),
-    );
+    expect(decoration.color, highlightColorFor(HighlightColor.yellow));
 
     await tester.tap(find.byKey(ValueKey('highlight-edit-${added[0].id}')));
     await tester.pumpAndSettle();

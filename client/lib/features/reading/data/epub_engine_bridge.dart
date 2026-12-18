@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../domain/highlight.dart';
 import '../domain/reader_preferences.dart';
 
 /// Metadata reported by the EPUB engine when a book becomes ready.
@@ -184,6 +185,64 @@ class EpubEngineSearchCleared extends EpubEngineEvent {
   const EpubEngineSearchCleared();
 }
 
+/// A persistent EPUB highlight annotation sent to the engine overlay.
+class EpubHighlightAnnotation {
+  const EpubHighlightAnnotation({
+    required this.id,
+    required this.cfiRange,
+    required this.color,
+  });
+
+  final String id;
+  final String cfiRange;
+  final HighlightColor color;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'cfiRange': cfiRange,
+      'color': color.wireValue,
+    };
+  }
+}
+
+/// The engine reported a text selection in one rendered section.
+class EpubEngineSelection extends EpubEngineEvent {
+  const EpubEngineSelection({
+    required this.text,
+    this.cfi,
+    this.cfiRange,
+    this.sectionIndex,
+  });
+
+  final String text;
+  final String? cfi;
+  final String? cfiRange;
+  final int? sectionIndex;
+}
+
+/// The engine reported a tap on a persistent highlight annotation.
+class EpubEngineAnnotationTap extends EpubEngineEvent {
+  const EpubEngineAnnotationTap({
+    this.id,
+    required this.cfiRange,
+    this.color,
+    this.sectionIndex,
+  });
+
+  final String? id;
+  final String cfiRange;
+  final String? color;
+  final int? sectionIndex;
+}
+
+/// The engine rejected a selection that cannot be represented as one range.
+class EpubEngineSelectionRejected extends EpubEngineEvent {
+  const EpubEngineSelectionRejected({required this.message});
+
+  final String message;
+}
+
 /// The engine or bridge reported an error.
 class EpubEngineError extends EpubEngineEvent {
   const EpubEngineError({this.command, required this.message});
@@ -231,6 +290,8 @@ abstract interface class EpubEngineBridge {
   Future<void> clearSearch();
 
   Future<void> goToSearchResult(String cfi);
+
+  Future<void> setAnnotations(List<EpubHighlightAnnotation> annotations);
 
   Future<void> deselect();
 
@@ -364,6 +425,9 @@ abstract final class EpubBridgeProtocol {
         'searchResults' => _decodeSearchResults(map),
         'searchComplete' => _decodeSearchComplete(map),
         'searchCleared' => const EpubEngineSearchCleared(),
+        'selection' => _decodeSelection(map),
+        'selectionRejected' => _decodeSelectionRejected(map),
+        'annotationTap' => _decodeAnnotationTap(map),
         'error' => _decodeError(map),
         'closed' => _decodeClosed(map),
         _ => null,
@@ -509,6 +573,60 @@ abstract final class EpubBridgeProtocol {
       textlessSections: textlessSections is num && textlessSections >= 0
           ? textlessSections.toInt()
           : 0,
+    );
+  }
+
+  static EpubEngineSelection _decodeSelection(Map<String, dynamic> map) {
+    final text = map['text'];
+    final cfi = map['cfi'];
+    final cfiRange = map['cfiRange'];
+    final sectionIndex = map['sectionIndex'];
+    if (text != null && text is! String) {
+      throw const FormatException('Invalid selection text.');
+    }
+    if (cfi != null && cfi is! String) {
+      throw const FormatException('Invalid selection CFI.');
+    }
+    if (cfiRange != null && cfiRange is! String) {
+      throw const FormatException('Invalid selection CFI range.');
+    }
+    return EpubEngineSelection(
+      text: (text as String?) ?? '',
+      cfi: cfi is String && cfi.isNotEmpty ? cfi : null,
+      cfiRange: cfiRange is String && cfiRange.isNotEmpty ? cfiRange : null,
+      sectionIndex: sectionIndex is num && sectionIndex >= 0
+          ? sectionIndex.toInt()
+          : null,
+    );
+  }
+
+  static EpubEngineSelectionRejected _decodeSelectionRejected(
+    Map<String, dynamic> map,
+  ) {
+    final message = map['message'];
+    if (message is! String || message.trim().isEmpty) {
+      throw const FormatException('Invalid selection rejection message.');
+    }
+    return EpubEngineSelectionRejected(message: message.trim());
+  }
+
+  static EpubEngineAnnotationTap _decodeAnnotationTap(
+    Map<String, dynamic> map,
+  ) {
+    final cfiRange = map['cfiRange'];
+    if (cfiRange is! String || !cfiRange.startsWith('epubcfi(')) {
+      throw const FormatException('Invalid annotation tap range.');
+    }
+    final id = map['id'];
+    final color = map['color'];
+    final sectionIndex = map['sectionIndex'];
+    return EpubEngineAnnotationTap(
+      id: id is String && id.isNotEmpty ? id : null,
+      cfiRange: cfiRange,
+      color: color is String && color.isNotEmpty ? color : null,
+      sectionIndex: sectionIndex is num && sectionIndex >= 0
+          ? sectionIndex.toInt()
+          : null,
     );
   }
 

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
 import '../../domain/highlight.dart';
-import 'pdf_highlight_painter.dart';
+import '../highlight_colors.dart';
 
 /// Shows the highlight creation or editing sheet.
 ///
@@ -278,7 +278,7 @@ class _HighlightSheetState extends State<HighlightSheet> {
                     width: 12,
                     height: 12,
                     decoration: BoxDecoration(
-                      color: PdfHighlightPainter.colorFor(color),
+                      color: highlightColorFor(color),
                       border: Border.all(
                         color: outline,
                         width: AppBorders.width,

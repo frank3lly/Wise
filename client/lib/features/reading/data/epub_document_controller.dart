@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../library/domain/book_format.dart';
+import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
 import '../domain/reader_outline_entry.dart';
 import '../domain/reader_position.dart';
@@ -32,6 +33,15 @@ abstract interface class EpubReaderControls {
   Future<void> goToFraction(double fraction);
 
   Future<void> applyStyle(EpubReaderStyle style);
+
+  /// Replaces the persistent highlight annotations drawn by the engine.
+  void setHighlights(List<Highlight> highlights);
+
+  /// Emits when the engine reports a tap on a persistent highlight.
+  Stream<Highlight> get highlightTapStream;
+
+  /// Emits a user-facing message when a selection cannot be highlighted.
+  Stream<String> get selectionRejectedStream;
 }
 
 /// [ReaderDocumentController] backed by the loopback EPUB WebView bridge.
@@ -60,12 +70,18 @@ class EpubDocumentController extends ChangeNotifier
       StreamController<ReaderSelection?>.broadcast();
   final StreamController<void> _commitController =
       StreamController<void>.broadcast();
+  final StreamController<Highlight> _highlightTapController =
+      StreamController<Highlight>.broadcast();
+  final StreamController<String> _selectionRejectedController =
+      StreamController<String>.broadcast();
 
   ReaderPosition? _position;
   ReaderSelection? _selection;
   List<ReaderOutlineEntry> _outline = const [];
   EpubLocator? _pendingRestore;
   EpubReaderStyle? _style;
+  List<Highlight> _highlights = const [];
+  List<EpubHighlightAnnotation> _annotations = const [];
   Completer<void>? _pendingRestoreCompleter;
   ReaderSearchSession? _activeSearchSession;
   double? _fraction;
@@ -103,6 +119,13 @@ class EpubDocumentController extends ChangeNotifier
   Stream<ReaderSelection?> get selectionStream => _selectionController.stream;
 
   @override
+  Stream<Highlight> get highlightTapStream => _highlightTapController.stream;
+
+  @override
+  Stream<String> get selectionRejectedStream =>
+      _selectionRejectedController.stream;
+
+  @override
   bool get canGoNext => isReady && _fraction != null && _fraction! < 1.0 - 1e-9;
 
   @override
@@ -135,8 +158,15 @@ class EpubDocumentController extends ChangeNotifier
         _lastError = null;
         _notify();
         _flushPendingRestore();
+        if (_annotations.isNotEmpty) unawaited(_sendAnnotations());
       case EpubEngineRelocated():
         _handleRelocated(event);
+      case EpubEngineSelection():
+        _handleSelectionEvent(event);
+      case EpubEngineAnnotationTap():
+        _handleAnnotationTap(event);
+      case EpubEngineSelectionRejected():
+        _handleSelectionRejected(event);
       case EpubEngineError():
         _lastError = event.message;
         _completePendingRestore();
@@ -179,6 +209,98 @@ class EpubDocumentController extends ChangeNotifier
       destination: href,
       children: [for (final child in entry.children) _mapTocEntry(child)],
     );
+  }
+
+  void _handleSelectionEvent(EpubEngineSelection event) {
+    final text = event.text.trim();
+    final cfi = event.cfi?.trim();
+    final cfiRange = event.cfiRange?.trim();
+    final hasCfi = cfi != null && cfi.isNotEmpty;
+    final hasRange = cfiRange != null && cfiRange.isNotEmpty;
+    if (text.isEmpty && !hasCfi && !hasRange && event.sectionIndex == null) {
+      _setSelection(null);
+      return;
+    }
+    if (text.isEmpty || !hasCfi || !hasRange) return;
+    try {
+      final locator = EpubLocator(
+        cfi: cfi,
+        cfiRange: cfiRange,
+        chapterIndex: event.sectionIndex ?? 0,
+        scrollOffset: 0,
+      );
+      _setSelection(
+        ReaderSelection([ReaderSelectionRange(locator: locator, text: text)]),
+      );
+    } catch (_) {
+      // Malformed CFIs are ignored without crashing the reader.
+    }
+  }
+
+  void _handleSelectionRejected(EpubEngineSelectionRejected event) {
+    if (_disposed || _selectionRejectedController.isClosed) return;
+    _selectionRejectedController.add(event.message);
+  }
+
+  void _setSelection(ReaderSelection? selection) {
+    if (_disposed) return;
+    if (_selection == null && selection == null) return;
+    _selection = selection;
+    if (!_selectionController.isClosed) {
+      _selectionController.add(selection);
+    }
+    _notify();
+  }
+
+  void _handleAnnotationTap(EpubEngineAnnotationTap event) {
+    Highlight? match;
+    final id = event.id;
+    if (id != null && id.isNotEmpty) {
+      for (final highlight in _highlights) {
+        if (highlight.id == id) {
+          match = highlight;
+          break;
+        }
+      }
+    }
+    if (match == null) {
+      for (final highlight in _highlights) {
+        final locator = highlight.locator;
+        if (locator is EpubLocator && locator.cfiRange == event.cfiRange) {
+          match = highlight;
+          break;
+        }
+      }
+    }
+    if (match != null && !_highlightTapController.isClosed) {
+      _highlightTapController.add(match);
+    }
+  }
+
+  @override
+  void setHighlights(List<Highlight> highlights) {
+    if (_disposed) return;
+    _highlights = List.unmodifiable(highlights);
+    _annotations = [
+      for (final highlight in highlights)
+        if (highlight.locator case final EpubLocator locator
+            when locator.cfiRange != null && locator.cfiRange!.isNotEmpty)
+          EpubHighlightAnnotation(
+            id: highlight.id,
+            cfiRange: locator.cfiRange!,
+            color: highlight.color,
+          ),
+    ];
+    if (isReady) unawaited(_sendAnnotations());
+  }
+
+  Future<void> _sendAnnotations() async {
+    if (_disposed) return;
+    try {
+      await _bridge.setAnnotations(_annotations);
+    } catch (_) {
+      // Annotation overlays must never interrupt reading.
+    }
   }
 
   void _flushPendingRestore() {
@@ -309,6 +431,7 @@ class EpubDocumentController extends ChangeNotifier
   @override
   Future<void> clearSelection() async {
     if (_disposed) return;
+    _setSelection(null);
     try {
       await _bridge.deselect();
     } catch (_) {
@@ -353,6 +476,14 @@ class EpubDocumentController extends ChangeNotifier
     if (!_commitController.isClosed) {
       unawaited(_commitController.close());
     }
+    if (!_highlightTapController.isClosed) {
+      unawaited(_highlightTapController.close());
+    }
+    if (!_selectionRejectedController.isClosed) {
+      unawaited(_selectionRejectedController.close());
+    }
+    _highlights = const [];
+    _annotations = const [];
     super.dispose();
   }
 }
