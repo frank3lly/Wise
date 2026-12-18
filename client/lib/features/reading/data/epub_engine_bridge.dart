@@ -99,6 +99,91 @@ class EpubEngineRelocated extends EpubEngineEvent {
   final String? tocLabel;
 }
 
+/// One EPUB search match returned by the engine.
+class EpubSearchResult {
+  const EpubSearchResult({
+    required this.cfi,
+    required this.excerpt,
+    this.sectionIndex,
+  });
+
+  final String cfi;
+  final String excerpt;
+  final int? sectionIndex;
+
+  factory EpubSearchResult.fromJson(Map<String, dynamic> json) {
+    final cfi = json['cfi'];
+    final excerpt = json['excerpt'];
+    final sectionIndex = json['sectionIndex'];
+    if (cfi is! String || !cfi.startsWith('epubcfi(')) {
+      throw const FormatException('Invalid EPUB search result CFI.');
+    }
+    if (excerpt is! String) {
+      throw const FormatException('Invalid EPUB search result excerpt.');
+    }
+    return EpubSearchResult(
+      cfi: cfi,
+      excerpt: excerpt,
+      sectionIndex: sectionIndex is num && sectionIndex >= 0
+          ? sectionIndex.toInt()
+          : null,
+    );
+  }
+}
+
+/// A search query started.
+class EpubEngineSearchStarted extends EpubEngineEvent {
+  const EpubEngineSearchStarted({required this.query});
+
+  final String query;
+}
+
+/// The engine reported search progress for one section.
+class EpubEngineSearchProgress extends EpubEngineEvent {
+  const EpubEngineSearchProgress({
+    required this.query,
+    required this.progress,
+    this.sectionIndex,
+    this.hasText,
+  });
+
+  final String query;
+  final double progress;
+  final int? sectionIndex;
+  final bool? hasText;
+}
+
+/// The engine returned a batch of search matches.
+class EpubEngineSearchResults extends EpubEngineEvent {
+  const EpubEngineSearchResults({
+    required this.query,
+    required this.results,
+    required this.total,
+  });
+
+  final String query;
+  final List<EpubSearchResult> results;
+  final int total;
+}
+
+/// The engine finished scanning the book for a query.
+class EpubEngineSearchComplete extends EpubEngineEvent {
+  const EpubEngineSearchComplete({
+    required this.query,
+    required this.total,
+    this.textlessSections = 0,
+  });
+
+  final String query;
+  final int total;
+  final int textlessSections;
+}
+
+/// The engine cleared its search highlights.
+class EpubEngineSearchCleared extends EpubEngineEvent {
+  const EpubEngineSearchCleared();
+}
+
 /// The engine or bridge reported an error.
 class EpubEngineError extends EpubEngineEvent {
   const EpubEngineError({this.command, required this.message});
@@ -140,6 +225,12 @@ abstract interface class EpubEngineBridge {
   Future<void> requestToc();
 
   Future<void> applyStyle(EpubReaderStyle style);
+
+  Future<void> search(String query);
+
+  Future<void> clearSearch();
+
+  Future<void> goToSearchResult(String cfi);
 
   Future<void> deselect();
 
@@ -268,6 +359,11 @@ abstract final class EpubBridgeProtocol {
       return switch (map['type']) {
         'ready' => _decodeReady(map),
         'relocated' => _decodeRelocated(map),
+        'searchStarted' => _decodeSearchStarted(map),
+        'searchProgress' => _decodeSearchProgress(map),
+        'searchResults' => _decodeSearchResults(map),
+        'searchComplete' => _decodeSearchComplete(map),
+        'searchCleared' => const EpubEngineSearchCleared(),
         'error' => _decodeError(map),
         'closed' => _decodeClosed(map),
         _ => null,
@@ -331,6 +427,88 @@ abstract final class EpubBridgeProtocol {
       sectionIndex: sectionIndex.toInt(),
       fraction: fraction.toDouble().clamp(0.0, 1.0),
       tocLabel: tocLabel is String && tocLabel.isNotEmpty ? tocLabel : null,
+    );
+  }
+
+  static EpubEngineSearchStarted _decodeSearchStarted(
+    Map<String, dynamic> map,
+  ) {
+    final query = map['query'];
+    if (query is! String || query.isEmpty) {
+      throw const FormatException('Invalid search query payload.');
+    }
+    return EpubEngineSearchStarted(query: query);
+  }
+
+  static EpubEngineSearchProgress _decodeSearchProgress(
+    Map<String, dynamic> map,
+  ) {
+    final query = map['query'];
+    final progress = map['progress'];
+    if (query is! String || query.isEmpty) {
+      throw const FormatException('Invalid search progress query.');
+    }
+    if (progress is! num || !progress.isFinite) {
+      throw const FormatException('Invalid search progress value.');
+    }
+    final sectionIndex = map['sectionIndex'];
+    final hasText = map['hasText'];
+    return EpubEngineSearchProgress(
+      query: query,
+      progress: progress.toDouble().clamp(0.0, 1.0),
+      sectionIndex: sectionIndex is num && sectionIndex >= 0
+          ? sectionIndex.toInt()
+          : null,
+      hasText: hasText is bool ? hasText : null,
+    );
+  }
+
+  static EpubEngineSearchResults _decodeSearchResults(
+    Map<String, dynamic> map,
+  ) {
+    final query = map['query'];
+    final rawResults = map['results'];
+    final total = map['total'];
+    if (query is! String || query.isEmpty || rawResults is! List) {
+      throw const FormatException('Invalid search results payload.');
+    }
+    final results = <EpubSearchResult>[];
+    for (final rawResult in rawResults) {
+      if (rawResult is! Map) {
+        throw const FormatException('Invalid search result item.');
+      }
+      results.add(
+        EpubSearchResult.fromJson(Map<String, dynamic>.from(rawResult)),
+      );
+    }
+    if (total is! num || total < results.length) {
+      throw const FormatException('Invalid search result total.');
+    }
+    return EpubEngineSearchResults(
+      query: query,
+      results: results,
+      total: total.toInt(),
+    );
+  }
+
+  static EpubEngineSearchComplete _decodeSearchComplete(
+    Map<String, dynamic> map,
+  ) {
+    final query = map['query'];
+    final total = map['total'];
+    final textlessSections = map['textlessSections'];
+    if (query is! String || query.isEmpty) {
+      throw const FormatException('Invalid search completion query.');
+    }
+    if (total is! num || total < 0) {
+      throw const FormatException('Invalid search completion total.');
+    }
+    return EpubEngineSearchComplete(
+      query: query,
+      total: total.toInt(),
+      textlessSections: textlessSections is num && textlessSections >= 0
+          ? textlessSections.toInt()
+          : 0,
     );
   }
 

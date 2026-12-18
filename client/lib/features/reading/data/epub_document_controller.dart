@@ -11,6 +11,7 @@ import '../domain/reader_search_session.dart';
 import '../domain/reader_selection.dart';
 import '../domain/reading_locator.dart';
 import 'epub_engine_bridge.dart';
+import 'epub_reader_search_session.dart';
 import 'webview_epub_engine_bridge.dart';
 
 /// EPUB-specific controls layered on the shared document interface.
@@ -143,6 +144,8 @@ class EpubDocumentController extends ChangeNotifier
       case EpubEngineClosed():
         _isReady = false;
         _notify();
+      default:
+        return;
     }
   }
 
@@ -298,7 +301,7 @@ class EpubDocumentController extends ChangeNotifier
   ReaderSearchSession createSearchSession() {
     final previous = _activeSearchSession;
     if (previous != null) previous.dispose();
-    final session = _UnavailableEpubSearchSession();
+    final session = EpubReaderSearchSession(bridge: _bridge);
     _activeSearchSession = session;
     return session;
   }
@@ -351,81 +354,5 @@ class EpubDocumentController extends ChangeNotifier
       unawaited(_commitController.close());
     }
     super.dispose();
-  }
-}
-
-class _UnavailableEpubSearchSession implements ReaderSearchSession {
-  final StreamController<void> _changes = StreamController<void>.broadcast();
-  String _query = '';
-  Object? _error;
-  bool _disposed = false;
-
-  @override
-  String get query => _query;
-
-  @override
-  int get matchCount => 0;
-
-  @override
-  int? get currentIndex => null;
-
-  @override
-  bool get isSearching => false;
-
-  @override
-  bool get isComplete => true;
-
-  @override
-  bool get hasUnavailableText => false;
-
-  @override
-  bool get hasPartialText => false;
-
-  @override
-  Object? get error => _error;
-
-  @override
-  int? get searchingPageNumber => null;
-
-  @override
-  int? get totalPageCount => null;
-
-  @override
-  double? get progress => null;
-
-  @override
-  Stream<void> get changes => _changes.stream;
-
-  @override
-  void start(String query) {
-    if (_disposed) return;
-    _query = query.trim();
-    _error = _query.isEmpty ? null : 'EPUB search is not available yet.';
-    _notify();
-  }
-
-  @override
-  void clear() {
-    if (_disposed) return;
-    _query = '';
-    _error = null;
-    _notify();
-  }
-
-  @override
-  Future<void> goToNext() async {}
-
-  @override
-  Future<void> goToPrevious() async {}
-
-  void _notify() {
-    if (!_disposed && !_changes.isClosed) _changes.add(null);
-  }
-
-  @override
-  void dispose() {
-    if (_disposed) return;
-    _disposed = true;
-    unawaited(_changes.close());
   }
 }

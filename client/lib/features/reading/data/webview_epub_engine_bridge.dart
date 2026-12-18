@@ -224,6 +224,21 @@ class WebViewEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   }
 
   @override
+  Future<void> search(String query) {
+    return _sendCommand({'type': 'search', 'query': query});
+  }
+
+  @override
+  Future<void> clearSearch() {
+    return _sendCommand({'type': 'clearSearch'});
+  }
+
+  @override
+  Future<void> goToSearchResult(String cfi) {
+    return _sendCommand({'type': 'goToSearchResult', 'cfi': cfi});
+  }
+
+  @override
   Future<void> deselect() {
     return _sendCommand({'type': 'deselect'});
   }

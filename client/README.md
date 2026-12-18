@@ -505,6 +505,19 @@ selection hint area.
 - Both formats share the Contents, Search, Bookmarks and Highlights panels.
   Location labels use `Page N` for PDFs and `Chapter N` (one-based section
   index) for EPUBs; an explicit bookmark label always wins.
+- EPUB search runs inside the engine across the whole book, reports progress
+  and result batches with CFIs and excerpts, draws temporary search highlights
+  via the engine and jumps between matches with next/previous wrapping. EPUB
+  has no page numbers in the search panel; it shows a searching progress state
+  or `Searching…` instead. Sections without extractable text are reported as
+  partial text when matches exist elsewhere and unavailable text when none do.
+  Clearing the field or closing the panel clears the search highlights.
+- EPUB bookmarks store a collapsed CFI locator with the section index and no
+  CFI range, show `Chapter N` when no explicit label is set, and restore their
+  CFI on jump. Editing a label keeps the locator and creation time; deletion
+  asks for confirmation and tombstone-deletes the row. Invalid or old CFIs
+  remain in the list and a jump falls back to the start of the book without
+  crashing. PDF search and bookmarks keep their existing behavior.
 - Book details shows Read or Continue reading for both formats and opens
   `/reader/<book id>`. The Reading section shows the last opened PDF or EPUB
   with its cover, progress bar, percentage and Continue action; PDFs also show
@@ -529,10 +542,10 @@ selection hint area.
   Windows Developer Mode for its native build. EPUB verification on Windows
   additionally needs the NuGet CLI on `PATH` and the WebView2 runtime.
 - The Linux host needs Clang to build the pdfrx PDFium assets.
-- EPUB search, bookmarks and highlights are still being implemented in later
-  stage 400 sub-specs; `EpubLocator`, the loopback engine host, bridge, document
-  controller, shared reader shell, EPUB reader, local typography preferences
-  and EPUB progress/continue entry points are in place.
+- EPUB highlights and notes are still being implemented in the final stage 400
+  sub-spec; `EpubLocator`, the loopback engine host, bridge, document
+  controller, shared reader shell, EPUB reader, local typography preferences,
+  EPUB progress/continue entry points, search and bookmarks are in place.
 - EPUB reading preferences and progress are local and are not synced yet.
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, scripted,
   DRM-protected, media-overlay and TTS EPUBs are out of scope.

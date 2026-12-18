@@ -538,6 +538,197 @@ void main() {
     expect(stored.fontSize, 19);
   });
 
+  testWidgets('EPUB search panel shows progress, results, errors and clears', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    final session = FakeEpubSearchSession();
+    fakeEpub.searchSession = session;
+    await pumpReader(tester, size: const Size(800, 900));
+    await tester.tap(find.byKey(const ValueKey('reader-action-search')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-field')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('search-field')),
+      'lantern',
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(session.startCalls, isEmpty);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(session.startCalls, ['lantern']);
+
+    session
+      ..isSearching = true
+      ..progress = null
+      ..notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.text('Searching…'), findsOneWidget);
+    expect(find.textContaining('page '), findsNothing);
+
+    session
+      ..progress = 0.5
+      ..matchCount = 5
+      ..currentIndex = 1
+      ..isComplete = true
+      ..isSearching = false
+      ..notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 5'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('search-next')));
+    await tester.pumpAndSettle();
+    expect(session.nextCalls, 1);
+    await tester.tap(find.byKey(const ValueKey('search-previous')));
+    await tester.pumpAndSettle();
+    expect(session.previousCalls, 1);
+
+    session
+      ..matchCount = 0
+      ..currentIndex = null
+      ..hasUnavailableText = true
+      ..isComplete = true
+      ..notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-unavailable')), findsOneWidget);
+    expect(find.text('This book has no searchable text.'), findsOneWidget);
+
+    session
+      ..hasUnavailableText = false
+      ..hasPartialText = true
+      ..matchCount = 2
+      ..currentIndex = 0
+      ..notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-partial')), findsOneWidget);
+
+    session
+      ..hasPartialText = false
+      ..error = StateError('boom')
+      ..notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-error')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('search-clear')));
+    await tester.pumpAndSettle();
+    expect(session.clearCalls, greaterThanOrEqualTo(1));
+    expect(find.byKey(const ValueKey('search-next')), findsNothing);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('search-field')),
+    );
+    expect(field.controller!.text, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
+    await tester.pumpAndSettle();
+    expect(session.disposed, isTrue);
+  });
+
+  testWidgets('EPUB bookmarks add a CFI, label, jump and delete with confirm', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(800, 900));
+    fakeEpub.emitPosition(
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 0.65,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('reader-action-bookmarks')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bookmarks-empty')), findsOneWidget);
+    expect(find.textContaining('current position'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('bookmark-add')));
+    await tester.pumpAndSettle();
+    final rows = await database.select(database.bookmarkEntries).get();
+    expect(rows, hasLength(1));
+    final bookmark = rows.single;
+    final locator = ReadingLocator.decode(bookmark.locator) as EpubLocator;
+    expect(locator.cfi, 'epubcfi(/6/8!/4/2)');
+    expect(locator.chapterIndex, 3);
+    expect(locator.cfiRange, isNull);
+    expect(locator.scrollOffset, 0);
+    expect(bookmark.sortIndex, 3);
+    expect(bookmark.label, isNull);
+    expect(find.text('Chapter 4'), findsWidgets);
+    expect(find.text('Bookmarks 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('bookmark-edit-${bookmark.id}')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('bookmark-label-field')),
+      'Start here',
+    );
+    await tester.tap(find.byKey(const ValueKey('bookmark-label-save')));
+    await tester.pumpAndSettle();
+    final labeled =
+        (await database.select(database.bookmarkEntries).get()).single;
+    expect(labeled.label, 'Start here');
+    expect(labeled.createdAt, bookmark.createdAt);
+    expect(ReadingLocator.decode(labeled.locator), locator);
+    expect(find.text('Start here'), findsOneWidget);
+    expect(find.textContaining('Chapter 4'), findsWidgets);
+
+    fakeEpub.emitPosition(
+      locator: EpubLocator(cfi: 'epubcfi(/6/10!/4/2)', chapterIndex: 4),
+      percent: 0.8,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(ValueKey('bookmark-jump-${bookmark.id}')));
+    await tester.pumpAndSettle();
+    expect(fakeEpub.restoreCalls, contains(locator));
+
+    await tester.tap(find.byKey(ValueKey('bookmark-delete-${bookmark.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(ValueKey('bookmark-item-${bookmark.id}')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(ValueKey('bookmark-delete-${bookmark.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bookmark-delete-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('bookmark-item-${bookmark.id}')), findsNothing);
+    expect(find.byKey(const ValueKey('bookmarks-empty')), findsOneWidget);
+    final deleted =
+        (await database.select(database.bookmarkEntries).get()).single;
+    expect(deleted.deletedAt, isNotNull);
+  });
+
+  testWidgets('EPUB bookmark panel closes on compact jump and fits widths', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    final created = await readerRepository.addBookmark(
+      bookId: 'book',
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+    );
+    await pumpReader(tester, size: const Size(360, 800));
+    await tester.tap(find.byKey(const ValueKey('reader-action-bookmarks')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-panel-sheet')), findsOneWidget);
+    expect(find.textContaining('Chapter 4'), findsWidgets);
+    await tester.tap(find.byKey(ValueKey('bookmark-jump-${created.id}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-panel-sheet')), findsNothing);
+    expect(fakeEpub.restoreCalls, contains(created.locator));
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(800, 900);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-action-bookmarks')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(1400, 900);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('EPUB reader fits at 360, 800 and 1400 logical pixels', (
     tester,
   ) async {

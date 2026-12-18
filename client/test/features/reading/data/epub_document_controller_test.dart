@@ -265,7 +265,7 @@ void main() {
     expect(bridge.goToCalls, isEmpty);
   });
 
-  test('placeholder search session reports a clear error', () async {
+  test('creates an engine-backed EPUB search session', () async {
     controller = makeController();
     await pumpEventQueue();
     bridge.emitReady();
@@ -273,14 +273,16 @@ void main() {
 
     final session = controller.createSearchSession();
     session.start('lantern');
-    expect(session.error, 'EPUB search is not available yet.');
-    expect(session.matchCount, 0);
-    expect(session.isSearching, isFalse);
+    await pumpEventQueue();
+    expect(bridge.searchCalls, ['lantern']);
+    expect(session.isSearching, isTrue);
     expect(session.searchingPageNumber, isNull);
     expect(session.totalPageCount, isNull);
     session.clear();
-    expect(session.error, isNull);
+    await pumpEventQueue();
+    expect(bridge.clearSearchCalls, 1);
     session.dispose();
+    expect(bridge.clearSearchCalls, greaterThanOrEqualTo(2));
   });
 
   test('has empty selection and deselects through the bridge', () async {

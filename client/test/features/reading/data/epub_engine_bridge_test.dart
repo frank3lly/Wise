@@ -153,5 +153,80 @@ void main() {
         expect(command['theme'], entry.value);
       }
     });
+
+    test('decodes search events and rejects malformed search payloads', () {
+      final started = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'searchStarted',
+        'query': 'lantern',
+      });
+      expect(started, isA<EpubEngineSearchStarted>());
+
+      final progress = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'searchProgress',
+        'query': 'lantern',
+        'progress': 0.5,
+        'sectionIndex': 2,
+        'hasText': false,
+      }) as EpubEngineSearchProgress;
+      expect(progress.progress, 0.5);
+      expect(progress.sectionIndex, 2);
+      expect(progress.hasText, isFalse);
+
+      final results = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'searchResults',
+        'query': 'lantern',
+        'results': [
+          {
+            'cfi': 'epubcfi(/6/8!/4/2)',
+            'excerpt': '…lantern…',
+            'sectionIndex': 3,
+          },
+        ],
+        'total': 1,
+      }) as EpubEngineSearchResults;
+      expect(results.results.single.cfi, 'epubcfi(/6/8!/4/2)');
+      expect(results.results.single.sectionIndex, 3);
+
+      final complete = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'searchComplete',
+        'query': 'lantern',
+        'total': 6,
+        'textlessSections': 1,
+      }) as EpubEngineSearchComplete;
+      expect(complete.total, 6);
+      expect(complete.textlessSections, 1);
+
+      expect(
+        EpubBridgeProtocol.tryDecodeEvent({'type': 'searchStarted'}),
+        isNull,
+      );
+      expect(
+        EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'searchResults',
+          'query': 'x',
+          'results': [
+            {'cfi': 'bad', 'excerpt': 'x'},
+          ],
+          'total': 1,
+        }),
+        isNull,
+      );
+      expect(
+        EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'searchProgress',
+          'query': 'x',
+          'progress': double.nan,
+        }),
+        isNull,
+      );
+      expect(
+        EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'searchComplete',
+          'query': 'x',
+          'total': -1,
+        }),
+        isNull,
+      );
+    });
   });
 }

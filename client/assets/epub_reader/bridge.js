@@ -574,6 +574,9 @@ async function runSearch(command) {
         drawOptions: { color: SEARCH_COLOR },
     })
 
+    let sectionCursor = -1
+    let textlessSections = 0
+
     for await (const result of iterator) {
         if (generation !== searchGeneration) return
         if (result === 'done') break
@@ -614,15 +617,34 @@ async function runSearch(command) {
         }
 
         if (typeof result.progress === 'number') {
+            sectionCursor++
+            let hasText = true
+            try {
+                const section = view.book?.sections?.[sectionCursor]
+                if (section?.createDocument) {
+                    const doc = await section.createDocument()
+                    hasText = Boolean(doc?.body?.textContent?.trim())
+                }
+            } catch {
+                hasText = false
+            }
+            if (generation !== searchGeneration) return
+            if (!hasText) textlessSections++
             emit('searchProgress', {
                 query,
                 progress: Math.max(0, Math.min(1, result.progress)),
+                sectionIndex: sectionCursor,
+                hasText,
             })
         }
     }
 
     if (generation !== searchGeneration) return
-    emit('searchComplete', { query, total: searchResults.length })
+    emit('searchComplete', {
+        query,
+        total: searchResults.length,
+        textlessSections,
+    })
 }
 
 function addDebugHighlight(command) {
