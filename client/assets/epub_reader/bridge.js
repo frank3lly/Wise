@@ -1,0 +1,913 @@
+import { makeBook } from '/assets/epub_reader/vendor/foliate/view.js'
+import { Overlayer } from '/assets/epub_reader/vendor/foliate/overlayer.js'
+
+const CHANNEL = 'wiseEpubBridge'
+const SEARCH_COLOR = '#F2C94C'
+const HIGHLIGHT_COLORS = {
+    yellow: '#F2C94C',
+    green: '#6FCF97',
+    blue: '#56CCF2',
+    pink: '#F28DB2',
+}
+const HIGHLIGHT_OPACITY = {
+    night: '0.32',
+    light: '0.28',
+    sepia: '0.3',
+}
+const SECTION_CSP = [
+    "default-src 'none'",
+    "img-src 'self' blob: data:",
+    "style-src 'self' blob: 'unsafe-inline'",
+    "font-src 'self' blob: data:",
+    "script-src 'none'",
+    "object-src 'none'",
+    "connect-src 'none'",
+    "media-src 'none'",
+    "frame-src 'none'",
+].join('; ')
+
+const MARGIN_PRESETS = {
+    narrow: { paddingInline: 16, maxInlineSize: 760, gap: 6 },
+    standard: { paddingInline: 32, maxInlineSize: 700, gap: 7 },
+    wide: { paddingInline: 64, maxInlineSize: 640, gap: 8 },
+}
+
+const THEMES = {
+    night: {
+        background: '#0A0A0A',
+        text: '#E8E4D8',
+        muted: '#8A8A8A',
+        line: '#262626',
+        link: '#8A8A8A',
+    },
+    light: {
+        background: '#FFFFFF',
+        text: '#111111',
+        muted: '#6F6F6F',
+        line: '#D8D8D8',
+        link: '#6F6F6F',
+    },
+    sepia: {
+        background: '#F3E9D6',
+        text: '#2A2118',
+        muted: '#7B6A54',
+        line: '#D8C7AA',
+        link: '#7B6A54',
+    },
+}
+
+const defaultStyle = () => ({
+    fontSize: 19,
+    lineHeight: 1.85,
+    margin: 'standard',
+    fontFamily: 'Literata',
+    themeName: 'night',
+    theme: { ...THEMES.night },
+})
+
+let view = null
+let book = null
+let currentStyle = defaultStyle()
+let annotations = new Map()
+let annotationsByRange = new Map()
+let searchGeneration = 0
+let activeSearchQuery = null
+let searchResults = []
+let lastSelection = { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+
+function emit(type, payload = {}) {
+    const message = { type, ...payload }
+    try {
+        const encoded = JSON.stringify(message)
+        if (window.flutter_inappwebview?.callHandler) {
+            window.flutter_inappwebview.callHandler(CHANNEL, encoded)
+        } else {
+            console.log('wise-epub-event', encoded)
+        }
+    } catch (error) {
+        console.error('epub bridge emit failed', error)
+    }
+}
+
+function fail(command, error) {
+    emit('error', {
+        command: command ?? null,
+        message: error instanceof Error ? error.message : String(error),
+    })
+}
+
+function isSafeColor(value, fallback) {
+    return typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value)
+        ? value
+        : fallback
+}
+
+function resolveHighlightColor(value, fallback = SEARCH_COLOR) {
+    if (typeof value === 'string' && Object.hasOwn(HIGHLIGHT_COLORS, value)) {
+        return HIGHLIGHT_COLORS[value]
+    }
+    return isSafeColor(value, fallback)
+}
+
+function normalizeAnnotation(record) {
+    if (!record || typeof record !== 'object') return null
+    const id = typeof record.id === 'string' ? record.id.trim() : ''
+    const cfiRange = typeof record.cfiRange === 'string' ? record.cfiRange.trim() : ''
+    if (!id || !cfiRange.startsWith('epubcfi(')) return null
+    return {
+        id,
+        cfiRange,
+        color: resolveHighlightColor(record.color, HIGHLIGHT_COLORS.yellow),
+        note: typeof record.note === 'string' && record.note.length
+            ? record.note
+            : null,
+    }
+}
+
+function themeFrom(value, fallbackName = 'night') {
+    const palette = THEMES[value?.name ?? fallbackName] ?? THEMES.night
+    const source = value ?? palette
+    return {
+        name: value?.name ?? fallbackName,
+        background: isSafeColor(source.background, palette.background),
+        text: isSafeColor(source.text, palette.text),
+        muted: isSafeColor(source.muted, palette.muted),
+        line: isSafeColor(source.line, palette.line),
+        link: isSafeColor(source.link, palette.link),
+    }
+}
+
+function sanitizeHtmlDocument(source, mediaType) {
+    const parser = new DOMParser()
+    let doc = parser.parseFromString(source, mediaType)
+    if (mediaType === 'application/xhtml+xml'
+        && (doc.querySelector('parsererror') || !doc.documentElement?.namespaceURI)) {
+        doc = parser.parseFromString(source, 'text/html')
+    }
+
+    for (const element of doc.querySelectorAll('script, iframe, object, embed, applet, frame, frameset')) {
+        element.remove()
+    }
+
+    for (const element of doc.querySelectorAll('*')) {
+        for (const attribute of [...element.attributes]) {
+            const name = attribute.name.toLowerCase()
+            if (name.startsWith('on')) {
+                element.removeAttribute(attribute.name)
+                continue
+            }
+            if ((name === 'href' || name === 'src' || name === 'xlink:href'
+                    || name === 'action' || name === 'formaction' || name === 'poster'
+                    || name === 'data')
+                && /^\s*(?:javascript|vbscript):/i.test(attribute.value)) {
+                element.removeAttribute(attribute.name)
+            }
+        }
+    }
+
+    let head = doc.head ?? doc.querySelector('head')
+    if (!head && doc.documentElement) {
+        head = doc.createElementNS(
+            doc.documentElement.namespaceURI || 'http://www.w3.org/1999/xhtml',
+            'head',
+        )
+        doc.documentElement.prepend(head)
+    }
+    if (head) {
+        for (const existing of head.querySelectorAll(
+            'meta[http-equiv="Content-Security-Policy" i]')) {
+            existing.remove()
+        }
+        const meta = doc.createElementNS(
+            doc.documentElement?.namespaceURI || 'http://www.w3.org/1999/xhtml',
+            'meta',
+        )
+        meta.setAttribute('http-equiv', 'Content-Security-Policy')
+        meta.setAttribute('content', SECTION_CSP)
+        head.prepend(meta)
+    }
+
+    if (doc.contentType === 'text/html') {
+        return `<!doctype html>${doc.documentElement.outerHTML}`
+    }
+    return new XMLSerializer().serializeToString(doc)
+}
+
+function installBookSecurity(nextBook) {
+    const target = nextBook?.transformTarget
+    if (!target) return
+    target.addEventListener('load', event => {
+        const detail = event.detail
+        if (!detail) return
+        const scriptLike = detail.isScript === true
+            || (typeof detail.type === 'string'
+                && /\/(x-)?(javascript|ecmascript)/i.test(detail.type))
+        if (scriptLike) detail.allow = false
+    })
+    target.addEventListener('data', event => {
+        const detail = event.detail
+        if (!detail) return
+        const type = detail.type
+        if (typeof type === 'string'
+            && (type === 'application/xhtml+xml' || type === 'text/html')) {
+            detail.data = Promise.resolve(detail.data)
+                .then(source => sanitizeHtmlDocument(String(source), type))
+                .catch(error => {
+                    console.error('epub sanitize failed', error)
+                    return ''
+                })
+        }
+    })
+}
+
+function formatLanguageMap(value) {
+    if (!value) return ''
+    if (typeof value === 'string') return value
+    if (typeof value === 'object') {
+        const keys = Object.keys(value)
+        if (!keys.length) return ''
+        return formatLanguageMap(value[keys[0]])
+    }
+    return String(value)
+}
+
+function formatContributor(value) {
+    if (!value) return ''
+    if (typeof value === 'string') return value
+    if (Array.isArray(value)) {
+        return value.map(formatContributor).filter(Boolean).join(', ')
+    }
+    if (typeof value === 'object') return formatLanguageMap(value.name)
+    return String(value)
+}
+
+function serializeToc(items) {
+    if (!Array.isArray(items)) return []
+    return items.map(item => ({
+        label: typeof item?.label === 'string' ? item.label : '',
+        href: typeof item?.href === 'string' ? item.href : null,
+        children: serializeToc(item?.subitems ?? []),
+    }))
+}
+
+function bookMetadata(targetBook) {
+    const metadata = targetBook?.metadata ?? {}
+    return {
+        title: formatLanguageMap(metadata.title),
+        author: formatContributor(metadata.author),
+        language: typeof metadata.language === 'string'
+            ? metadata.language
+            : formatLanguageMap(metadata.language),
+        sectionCount: targetBook?.sections?.length ?? 0,
+    }
+}
+
+function buildStyleCss(style, preset) {
+    const fontBase = new URL('/assets/fonts/', location.origin).href
+    const regular = `${fontBase}Literata-Regular.ttf`
+    const italic = `${fontBase}Literata-Italic.ttf`
+    const fontFamily = /^[A-Za-z0-9 _-]+$/.test(style.fontFamily)
+        ? style.fontFamily
+        : 'Literata'
+    const theme = style.theme
+    return `
+@font-face {
+  font-family: 'Literata';
+  font-style: normal;
+  font-weight: 400;
+  src: url("${regular}") format("truetype");
+}
+@font-face {
+  font-family: 'Literata';
+  font-style: italic;
+  font-weight: 400;
+  src: url("${italic}") format("truetype");
+}
+html {
+  background: ${theme.background} !important;
+  color: ${theme.text} !important;
+  --overlayer-highlight-opacity: ${HIGHLIGHT_OPACITY[style.themeName] ?? HIGHLIGHT_OPACITY.night} !important;
+}
+body {
+  background: ${theme.background} !important;
+  color: ${theme.text} !important;
+  font-family: '${fontFamily}', Literata, Georgia, serif !important;
+  font-size: ${style.fontSize}px !important;
+  line-height: ${style.lineHeight} !important;
+  padding-left: ${preset.paddingInline}px !important;
+  padding-right: ${preset.paddingInline}px !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+p, li, blockquote, dd, dt, div, span {
+  line-height: ${style.lineHeight} !important;
+}
+a:link, a:visited {
+  color: ${theme.link} !important;
+}
+hr, table, td, th {
+  border-color: ${theme.line} !important;
+}
+blockquote, figcaption {
+  color: ${theme.muted} !important;
+}
+::selection {
+  background: ${theme.muted} !important;
+  color: ${theme.background} !important;
+}
+`
+}
+
+function normalizeStyle(input) {
+    const style = defaultStyle()
+    if (input == null) return style
+    if (typeof input !== 'object') throw new Error('Style payload must be an object.')
+    if (input.fontSize != null) {
+        const fontSize = Number(input.fontSize)
+        if (!Number.isFinite(fontSize) || fontSize < 14 || fontSize > 28) {
+            throw new Error('fontSize must be between 14 and 28.')
+        }
+        style.fontSize = fontSize
+    }
+    if (input.lineHeight != null) {
+        const lineHeight = Number(input.lineHeight)
+        if (!Number.isFinite(lineHeight) || lineHeight < 1.3 || lineHeight > 2.2) {
+            throw new Error('lineHeight must be between 1.3 and 2.2.')
+        }
+        style.lineHeight = lineHeight
+    }
+    if (input.margin != null) {
+        if (!(input.margin in MARGIN_PRESETS)) {
+            throw new Error('margin must be narrow, standard or wide.')
+        }
+        style.margin = input.margin
+    }
+    if (input.fontFamily != null) {
+        if (typeof input.fontFamily !== 'string' || !input.fontFamily.trim()) {
+            throw new Error('fontFamily must be a non-empty string.')
+        }
+        style.fontFamily = input.fontFamily.trim()
+    }
+    if (input.theme != null) {
+        if (typeof input.theme !== 'object') {
+            throw new Error('theme must be an object.')
+        }
+        style.theme = themeFrom(input.theme)
+        style.themeName = input.theme.name ?? style.themeName
+    }
+    return style
+}
+
+function applyStyleToRenderer(style) {
+    const preset = MARGIN_PRESETS[style.margin] ?? MARGIN_PRESETS.standard
+    // The overlayer lives in the bridge page's shadow DOM, not in the section
+    // iframe, so its theme-appropriate opacity variable belongs on this root.
+    document.documentElement.style.setProperty(
+        '--overlayer-highlight-opacity',
+        HIGHLIGHT_OPACITY[style.themeName] ?? HIGHLIGHT_OPACITY.night,
+    )
+    const renderer = view?.renderer
+    if (renderer) {
+        renderer.setAttribute('gap', `${preset.gap}%`)
+        renderer.setAttribute('max-inline-size', `${preset.maxInlineSize}px`)
+        renderer.setStyles?.(buildStyleCss(style, preset))
+        renderer.render?.()
+    }
+    const background = style.theme.background
+    document.documentElement.style.background = background
+    document.body.style.background = background
+}
+
+const EMPTY_SELECTION = Object.freeze({
+    text: '',
+    cfi: null,
+    cfiRange: null,
+    sectionIndex: null,
+})
+const SELECTION_REJECTED_MESSAGE = 'Select text within one chapter to highlight it.'
+
+function sameSelection(a, b) {
+    return a?.text === b?.text
+        && a?.cfi === b?.cfi
+        && a?.cfiRange === b?.cfiRange
+        && a?.sectionIndex === b?.sectionIndex
+}
+
+function clearSelectionState(emitEvent = true) {
+    const previous = lastSelection
+    const hadSelection = previous.text !== ''
+        || previous.cfiRange != null
+        || previous.cfi != null
+        || previous.sectionIndex != null
+    lastSelection = { ...EMPTY_SELECTION }
+    if (emitEvent && hadSelection) emit('selection', lastSelection)
+}
+
+function selectionForDocument(doc, sectionIndex) {
+    if (!Number.isInteger(sectionIndex) || sectionIndex < 0) {
+        return { ...EMPTY_SELECTION }
+    }
+    const selection = doc?.getSelection()
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        return { ...EMPTY_SELECTION }
+    }
+    // A selection that cannot be represented as one range inside one rendered
+    // section would otherwise create a partial highlight.
+    if (selection.rangeCount > 1) {
+        return {
+            ...EMPTY_SELECTION,
+            rejected: SELECTION_REJECTED_MESSAGE,
+        }
+    }
+    const range = selection.getRangeAt(0)
+    if (!range || range.collapsed) return { ...EMPTY_SELECTION }
+    const body = doc?.body
+    if (!body || !body.contains(range.commonAncestorContainer)) {
+        return { ...EMPTY_SELECTION }
+    }
+    const text = range.toString()
+    if (!text.trim()) {
+        return { ...EMPTY_SELECTION }
+    }
+    if (!view) return { ...EMPTY_SELECTION }
+    try {
+        const cfiRange = view.getCFI(sectionIndex, range)
+        const startRange = range.cloneRange()
+        startRange.collapse(true)
+        const cfi = view.getCFI(sectionIndex, startRange)
+        if (typeof cfiRange !== 'string' || !cfiRange.startsWith('epubcfi(')) {
+            return { ...EMPTY_SELECTION }
+        }
+        if (typeof cfi !== 'string' || !cfi.startsWith('epubcfi(')) {
+            return { ...EMPTY_SELECTION }
+        }
+        return { text, cfi, cfiRange, sectionIndex }
+    } catch {
+        return { ...EMPTY_SELECTION }
+    }
+}
+
+function handleSelectionChange(doc, sectionIndex) {
+    const next = selectionForDocument(doc, sectionIndex)
+    if (next.rejected) {
+        clearSelectionState(true)
+        emit('selectionRejected', { message: next.rejected })
+        return
+    }
+    if (sameSelection(next, lastSelection)) return
+    lastSelection = next
+    emit('selection', next)
+}
+
+function handleRelocate(event) {
+    const detail = event.detail ?? {}
+    let cfi = typeof detail.cfi === 'string' ? detail.cfi : null
+    if (!cfi) return
+    const range = detail.range
+    const sectionIndex = detail.section?.current ?? 0
+    if (view && range && typeof range.cloneRange === 'function') {
+        try {
+            const start = range.cloneRange()
+            start.collapse(true)
+            // The engine's visible range can begin on the whitespace at the end
+            // of the previous page. Move onto the first visible character so
+            // the saved collapsed CFI restores the same page.
+            const node = start.startContainer
+            if (node?.nodeType === 3) {
+                const text = node.nodeValue ?? ''
+                let offset = start.startOffset
+                while (offset < text.length && /\s/.test(text[offset])) offset++
+                if (offset > start.startOffset && offset < text.length) {
+                    start.setStart(node, offset)
+                    start.collapse(true)
+                }
+            }
+            cfi = view.getCFI(sectionIndex, start)
+        } catch {
+            // Keep the engine's range CFI if collapsing is not possible.
+        }
+    }
+    const fraction = Number(detail.fraction)
+    emit('relocated', {
+        cfi,
+        fraction: Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0,
+        sectionIndex,
+        chapterLabel: detail.tocItem?.label ?? null,
+    })
+}
+
+function attachViewListeners(targetView) {
+    targetView.addEventListener('relocate', handleRelocate)
+
+    targetView.addEventListener('load', event => {
+        const doc = event.detail?.doc
+        const index = event.detail?.index
+        if (!doc || typeof index !== 'number') return
+        doc.addEventListener('selectionchange', () => handleSelectionChange(doc, index))
+    })
+
+    targetView.addEventListener('create-overlay', () => {
+        for (const annotation of annotations.values()) {
+            try {
+                Promise.resolve(targetView.addAnnotation({
+                    value: annotation.cfiRange,
+                    id: annotation.id,
+                    color: annotation.color,
+                    note: annotation.note,
+                })).catch(error => console.error('epub restore annotation failed', error))
+            } catch (error) {
+                console.error('epub restore annotation failed', error)
+            }
+        }
+    })
+
+    targetView.addEventListener('draw-annotation', event => {
+        const { draw, annotation } = event.detail ?? {}
+        if (typeof draw !== 'function') return
+        const color = isSafeColor(annotation?.color, SEARCH_COLOR)
+        draw(Overlayer.highlight, { color })
+    })
+
+    targetView.addEventListener('show-annotation', event => {
+        const cfiRange = event.detail?.value
+        const id = annotationsByRange.get(cfiRange) ?? null
+        const annotation = id == null ? null : annotations.get(id) ?? null
+        emit('annotationTap', {
+            id,
+            cfiRange,
+            color: annotation?.color ?? null,
+            sectionIndex: event.detail?.index ?? null,
+        })
+    })
+
+    targetView.addEventListener('external-link', event => {
+        event.preventDefault()
+        emit('blockedNavigation', { url: event.detail?.href_ ?? null })
+    })
+
+    targetView.addEventListener('link', event => {
+        const href = event.detail?.href
+        if (typeof href !== 'string' || !href
+            || /^\s*(?:javascript|vbscript|data):/i.test(href)) {
+            event.preventDefault()
+            emit('blockedNavigation', { url: href ?? null })
+        }
+    })
+}
+
+function tearDownView() {
+    if (view) {
+        try {
+            view.close()
+        } catch {
+            // The engine may already be gone while the WebView disposes.
+        }
+        try {
+            view.remove()
+        } catch {
+            // Ignore removal races during teardown.
+        }
+    }
+    view = null
+    book = null
+    searchGeneration++
+    searchResults = []
+    activeSearchQuery = null
+    annotations = new Map()
+    annotationsByRange = new Map()
+    clearSelectionState(false)
+}
+
+async function openBook(command) {
+    const bookUrl = command?.bookUrl
+    if (typeof bookUrl !== 'string' || !bookUrl) {
+        throw new Error('open requires a bookUrl.')
+    }
+    const url = new URL(bookUrl, location.origin)
+    if (url.origin !== location.origin || !url.pathname.startsWith('/book/')) {
+        throw new Error('The EPUB URL must use the loopback server.')
+    }
+
+    tearDownView()
+    const container = document.getElementById('view-container')
+    if (!container) throw new Error('The bridge view container is missing.')
+
+    const nextBook = await makeBook(url.href)
+    installBookSecurity(nextBook)
+
+    const nextView = document.createElement('foliate-view')
+    attachViewListeners(nextView)
+    container.append(nextView)
+    book = nextBook
+    view = nextView
+
+    await nextView.open(nextBook)
+    applyStyleToRenderer(currentStyle)
+    if (view !== nextView) return
+    emit('ready', {
+        metadata: bookMetadata(nextBook),
+        toc: serializeToc(nextBook.toc),
+    })
+    await nextView.next()
+}
+
+async function goTo(target) {
+    if (!view) throw new Error('The EPUB book is not open.')
+    if (typeof target !== 'string' || !target) {
+        throw new Error('goTo requires a CFI or href target.')
+    }
+    const resolved = view.resolveNavigation(target)
+    if (!resolved) throw new Error('The EPUB target could not be resolved.')
+    await view.goTo(target)
+}
+
+async function applyStyle(command) {
+    const style = normalizeStyle(command?.style ?? command)
+    currentStyle = style
+    if (!view) return
+    const previousCfi = view.lastLocation?.cfi
+    applyStyleToRenderer(style)
+    if (previousCfi) {
+        try {
+            await view.goTo(previousCfi)
+        } catch (error) {
+            console.error('epub restore position after style failed', error)
+        }
+    }
+}
+
+async function runSearch(command) {
+    if (!view) throw new Error('The EPUB book is not open.')
+    const query = command?.query
+    if (typeof query !== 'string' || !query.trim()) {
+        throw new Error('search requires a non-empty query.')
+    }
+
+    const generation = ++searchGeneration
+    activeSearchQuery = query
+    searchResults = []
+    view.clearSearch()
+    emit('searchStarted', { query })
+
+    const iterator = view.search({
+        query,
+        draw: Overlayer.highlight,
+        drawOptions: { color: SEARCH_COLOR },
+    })
+
+    let sectionCursor = -1
+    let textlessSections = 0
+
+    for await (const result of iterator) {
+        if (generation !== searchGeneration) return
+        if (result === 'done') break
+        if (!result) continue
+
+        if (Array.isArray(result.subitems)) {
+            const batch = result.subitems
+                .filter(item => typeof item?.cfi === 'string')
+                .map(item => ({
+                    cfi: item.cfi,
+                    excerpt: typeof item.excerpt === 'string' ? item.excerpt : '',
+                    sectionIndex: result.index ?? null,
+                }))
+            if (batch.length) {
+                searchResults.push(...batch)
+                emit('searchResults', {
+                    query,
+                    results: batch,
+                    total: searchResults.length,
+                })
+            }
+            continue
+        }
+
+        if (typeof result.cfi === 'string') {
+            const item = {
+                cfi: result.cfi,
+                excerpt: typeof result.excerpt === 'string' ? result.excerpt : '',
+                sectionIndex: result.index ?? null,
+            }
+            searchResults.push(item)
+            emit('searchResults', {
+                query,
+                results: [item],
+                total: searchResults.length,
+            })
+            continue
+        }
+
+        if (typeof result.progress === 'number') {
+            sectionCursor++
+            let hasText = true
+            try {
+                const section = view.book?.sections?.[sectionCursor]
+                if (section?.createDocument) {
+                    const doc = await section.createDocument()
+                    hasText = Boolean(doc?.body?.textContent?.trim())
+                }
+            } catch {
+                hasText = false
+            }
+            if (generation !== searchGeneration) return
+            if (!hasText) textlessSections++
+            emit('searchProgress', {
+                query,
+                progress: Math.max(0, Math.min(1, result.progress)),
+                sectionIndex: sectionCursor,
+                hasText,
+            })
+        }
+    }
+
+    if (generation !== searchGeneration) return
+    emit('searchComplete', {
+        query,
+        total: searchResults.length,
+        textlessSections,
+    })
+}
+
+async function setAnnotations(command) {
+    const rawList = command?.annotations
+    if (!Array.isArray(rawList)) {
+        throw new Error('setAnnotations requires an annotations list.')
+    }
+    const previous = [...annotations.values()]
+    annotations = new Map()
+    annotationsByRange = new Map()
+    for (const annotation of previous) {
+        if (!view) continue
+        try {
+            await view.deleteAnnotation({ value: annotation.cfiRange })
+        } catch (error) {
+            console.error('epub remove annotation failed', error)
+        }
+    }
+    const next = []
+    for (const raw of rawList) {
+        const annotation = normalizeAnnotation(raw)
+        if (!annotation) continue
+        if (annotations.has(annotation.id)) continue
+        annotations.set(annotation.id, annotation)
+        annotationsByRange.set(annotation.cfiRange, annotation.id)
+        next.push(annotation)
+    }
+    if (!view) return
+    for (const annotation of next) {
+        try {
+            await view.addAnnotation({
+                value: annotation.cfiRange,
+                id: annotation.id,
+                color: annotation.color,
+                note: annotation.note,
+            })
+        } catch (error) {
+            console.error('epub add annotation failed', error)
+        }
+    }
+}
+
+async function addDebugHighlight(command) {
+    if (!view) throw new Error('The EPUB book is not open.')
+    const id = command?.id
+    const cfiRange = command?.cfiRange
+    const color = resolveHighlightColor(command?.color, SEARCH_COLOR)
+    if (typeof id !== 'string' || !id) throw new Error('addDebugHighlight requires an id.')
+    if (typeof cfiRange !== 'string' || !cfiRange.startsWith('epubcfi(')) {
+        throw new Error('addDebugHighlight requires a CFI range.')
+    }
+    const existing = annotations.get(id)
+    if (existing) {
+        annotationsByRange.delete(existing.cfiRange)
+        Promise.resolve(view.deleteAnnotation({ value: existing.cfiRange }))
+            .catch(error => console.error('epub remove highlight failed', error))
+    }
+    const annotation = { id, cfiRange, color, note: command?.note ?? null }
+    annotations.set(id, annotation)
+    annotationsByRange.set(cfiRange, id)
+    Promise.resolve(view.addAnnotation({
+        value: cfiRange,
+        id,
+        color,
+        note: annotation.note,
+    })).catch(error => console.error('epub add highlight failed', error))
+}
+
+function removeDebugHighlight(command) {
+    const id = command?.id
+    if (typeof id !== 'string' || !id) throw new Error('removeDebugHighlight requires an id.')
+    const annotation = annotations.get(id)
+    if (!annotation) return
+    annotations.delete(id)
+    if (annotationsByRange.get(annotation.cfiRange) === id) {
+        annotationsByRange.delete(annotation.cfiRange)
+    }
+    if (view) {
+        Promise.resolve(view.deleteAnnotation({ value: annotation.cfiRange }))
+            .catch(error => console.error('epub remove highlight failed', error))
+    }
+}
+
+async function handleCommand(rawCommand) {
+    const command = rawCommand && typeof rawCommand === 'object'
+        ? rawCommand
+        : null
+    if (!command) throw new Error('The bridge command must be an object.')
+    const type = command.type
+    switch (type) {
+        case 'ping':
+            emit('pageReady', { protocol: 1 })
+            return
+        case 'open':
+            await openBook(command)
+            return
+        case 'getToc':
+            emit('toc', { toc: serializeToc(book?.toc) })
+            return
+        case 'goTo':
+            await goTo(command.target ?? command.cfi ?? command.href)
+            return
+        case 'goToSearchResult':
+            await goTo(command.cfi ?? command.target)
+            return
+        case 'next':
+            if (!view) throw new Error('The EPUB book is not open.')
+            await view.next()
+            return
+        case 'previous':
+            if (!view) throw new Error('The EPUB book is not open.')
+            await view.prev()
+            return
+        case 'goToFraction': {
+            if (!view) throw new Error('The EPUB book is not open.')
+            const fraction = Number(command.fraction)
+            if (!Number.isFinite(fraction)) {
+                throw new Error('goToFraction requires a finite fraction.')
+            }
+            await view.goToFraction(Math.max(0, Math.min(1, fraction)))
+            return
+        }
+        case 'deselect':
+            if (view) view.deselect()
+            clearSelectionState(true)
+            return
+        case 'addDebugHighlight':
+            addDebugHighlight(command)
+            return
+        case 'removeDebugHighlight':
+            removeDebugHighlight(command)
+            return
+        case 'setAnnotations':
+            await setAnnotations(command)
+            return
+        case 'search':
+            void runSearch(command).catch(error => fail('search', error))
+            return
+        case 'clearSearch':
+            searchGeneration++
+            activeSearchQuery = null
+            searchResults = []
+            if (view) view.clearSearch()
+            emit('searchCleared')
+            return
+        case 'style':
+        case 'setStyle':
+            await applyStyle(command)
+            return
+        case 'close':
+            tearDownView()
+            emit('closed', { reason: 'command' })
+            return
+        default:
+            throw new Error(`Unknown bridge command: ${String(type)}`)
+    }
+}
+
+let commandQueue = Promise.resolve()
+
+function receive(payload) {
+    let command
+    try {
+        command = typeof payload === 'string' ? JSON.parse(payload) : payload
+    } catch (error) {
+        fail(null, error)
+        return
+    }
+    commandQueue = commandQueue.then(async () => {
+        try {
+            await handleCommand(command)
+        } catch (error) {
+            fail(command?.type ?? null, error)
+        }
+    })
+}
+
+window.wiseEpubBridge = { receive }
+
+window.addEventListener('beforeunload', () => {
+    tearDownView()
+    emit('closed', { reason: 'unload' })
+})
+
+emit('pageReady', { protocol: 1 })

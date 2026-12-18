@@ -1,13 +1,46 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wise/app/app.dart';
+import 'package:wise/core/database/app_database.dart';
+import 'package:wise/core/database/database_providers.dart';
+import 'package:wise/features/library/data/book_storage.dart';
+import 'package:wise/features/library/data/library_providers.dart';
+
+import 'helpers/test_database.dart';
 
 void main() {
+  late AppDatabase database;
+  late Directory root;
+
+  setUp(() async {
+    database = openTestDatabase();
+    root = await Directory.systemTemp.createTemp('wise_app_');
+  });
+
+  tearDown(() async {
+    await database.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  Widget buildApp() {
+    return ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        bookStorageProvider.overrideWith((ref) => BookStorage(root)),
+      ],
+      child: const WiseApp(),
+    );
+  }
+
   testWidgets('starts on the Library section and navigates to Statistics', (
     tester,
   ) async {
-    await tester.pumpWidget(const ProviderScope(child: WiseApp()));
+    await tester.pumpWidget(buildApp());
     await tester.pumpAndSettle();
 
     expect(find.text('Library'), findsWidgets);
@@ -20,7 +53,7 @@ void main() {
   });
 
   testWidgets('reaches all four sections from the navigation', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: WiseApp()));
+    await tester.pumpWidget(buildApp());
     await tester.pumpAndSettle();
 
     const sections = <String, String>{
@@ -45,7 +78,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: WiseApp()));
+    await tester.pumpWidget(buildApp());
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationRail), findsOneWidget);

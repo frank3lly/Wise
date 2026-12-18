@@ -1,0 +1,554 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wise/core/database/app_database.dart';
+import 'package:wise/design/theme.dart';
+import 'package:wise/features/library/data/book_repository.dart';
+import 'package:wise/features/library/data/book_storage.dart';
+import 'package:wise/features/library/data/library_providers.dart';
+import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/reading/data/reader_repository.dart';
+import 'package:wise/features/reading/domain/highlight.dart';
+import 'package:wise/features/reading/domain/reader_selection.dart';
+import 'package:wise/features/reading/domain/reading_locator.dart';
+import 'package:wise/features/reading/presentation/reader_providers.dart';
+import 'package:wise/features/reading/presentation/reader_screen.dart';
+import 'package:wise/features/reading/presentation/highlight_colors.dart';
+import 'package:wise/features/reading/presentation/widgets/reader_highlights_panel.dart';
+
+import '../../../helpers/fake_reader.dart';
+import '../../../helpers/test_database.dart';
+
+void main() {
+  late Directory root;
+  late BookStorage storage;
+  late AppDatabase database;
+  late TestClock clock;
+  late BookRepository repository;
+  late ReaderRepository readerRepository;
+  late FakeReaderDocumentController fake;
+  List<Highlight> renderedHighlights = [];
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('wise_highlights_');
+    storage = BookStorage(root);
+    database = openTestDatabase();
+    clock = TestClock();
+    repository = BookRepository(database, clock: clock.call);
+    readerRepository = ReaderRepository(database, clock: clock.call);
+    fake = FakeReaderDocumentController();
+    renderedHighlights = [];
+  });
+
+  tearDown(() async {
+    if (!fake.disposed) fake.dispose();
+    await database.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  Future<void> seedBook() async {
+    await repository.insertImportedBook(
+      id: 'book',
+      title: 'The Quiet Slope',
+      authors: const ['Ada Lovelace'],
+      format: BookFormat.pdf,
+      fileHash: 'a' * 64,
+      fileSize: 100,
+      filePath: 'books/book.pdf',
+    );
+    final file = storage.resolve('books/book.pdf');
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync([1, 2, 3]);
+  }
+
+  PdfLocator locator(int page) {
+    return PdfLocator(
+      page: page,
+      offsetX: 0.1,
+      offsetY: 0.2,
+      zoom: 1,
+      rects: [NormalizedRect(x: 0.1, y: 0.2, width: 0.5, height: 0.05)],
+    );
+  }
+
+  ReaderSelectionRange selectionRange({
+    required int page,
+    required String text,
+    bool withRects = true,
+  }) {
+    return ReaderSelectionRange(
+      locator: PdfLocator(
+        page: page,
+        offsetX: 0.05,
+        offsetY: 0.1,
+        zoom: 1,
+        rects: withRects
+            ? [
+                NormalizedRect(x: 0.2, y: 0.1, width: 0.5, height: 0.05),
+                NormalizedRect(x: 0.2, y: 0.2, width: 0.4, height: 0.05),
+              ]
+            : const [],
+      ),
+      text: text,
+    );
+  }
+
+  Widget readerApp() {
+    final router = GoRouter(
+      initialLocation: '/reader/book',
+      routes: [
+        GoRoute(
+          path: '/reader/:bookId',
+          builder: (context, state) =>
+              ReaderScreen(bookId: state.pathParameters['bookId']!),
+        ),
+        GoRoute(
+          path: '/library',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Library route')),
+        ),
+      ],
+    );
+    return ProviderScope(
+      overrides: [
+        bookRepositoryProvider.overrideWithValue(repository),
+        bookStorageProvider.overrideWith((ref) => storage),
+        readerRepositoryProvider.overrideWithValue(readerRepository),
+        readerDocumentControllerFactoryProvider.overrideWithValue(
+          (book, filePath) => fake,
+        ),
+        readerSurfaceBuilderProvider.overrideWithValue(({
+          required context,
+          required controller,
+          required filePath,
+          required initialPageNumber,
+          required highlights,
+          required onHighlightTap,
+          required onCreateHighlight,
+          required onBack,
+        }) {
+          renderedHighlights = List.of(highlights);
+          return ColoredBox(
+            key: const ValueKey('fake-reader-surface'),
+            color: Colors.black,
+            child: Center(
+              child: TextButton(
+                key: const ValueKey('fake-highlight-tap'),
+                onPressed: () {
+                  if (controller.selection == null && highlights.isNotEmpty) {
+                    onHighlightTap(highlights.last);
+                  } else if (controller.selection == null &&
+                      highlights.isEmpty) {
+                    onCreateHighlight();
+                  }
+                },
+                child: const Text('Fake PDF surface'),
+              ),
+            ),
+          );
+        }),
+      ],
+      child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
+    );
+  }
+
+  Future<void> pumpReader(
+    WidgetTester tester, {
+    Size size = const Size(800, 900),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(readerApp());
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openPanel(WidgetTester tester, String tabId) async {
+    await tester.tap(find.byKey(ValueKey('reader-action-$tabId')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('creates multi-page highlights with color and note', (
+    tester,
+  ) async {
+    await seedBook();
+    await pumpReader(tester);
+    fake.emitSelection(
+      ReaderSelection([
+        selectionRange(page: 2, text: 'First line'),
+        selectionRange(page: 5, text: 'Second line'),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reader-highlight-selection')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+    expect(find.textContaining('First line'), findsWidgets);
+    expect(find.textContaining('Second line'), findsWidgets);
+    final yellow = tester.widget<ChoiceChip>(
+      find.byKey(const ValueKey('highlight-color-yellow')),
+    );
+    expect(yellow.selected, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('highlight-color-green')));
+    await tester.enterText(
+      find.byKey(const ValueKey('highlight-note-field')),
+      '  Key idea  ',
+    );
+    await tester.tap(find.byKey(const ValueKey('highlight-sheet-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+    expect(fake.clearSelectionCalls, greaterThanOrEqualTo(1));
+    expect(
+      find.byKey(const ValueKey('reader-highlight-selection')),
+      findsNothing,
+    );
+    expect(find.text('Highlights 2'), findsOneWidget);
+    expect(renderedHighlights, hasLength(2));
+
+    final rows = await database.select(database.highlightEntries).get();
+    expect(rows, hasLength(2));
+    expect(rows.map((row) => row.color), everyElement(HighlightColor.green));
+    expect(rows.map((row) => row.note), everyElement('Key idea'));
+    expect(rows.map((row) => row.textContent), ['First line', 'Second line']);
+    final firstLocator =
+        ReadingLocator.decode(rows.first.locator) as PdfLocator;
+    final secondLocator =
+        ReadingLocator.decode(rows.last.locator) as PdfLocator;
+    expect(firstLocator.page, 2);
+    expect(firstLocator.offsetX, closeTo(0.2, 1e-9));
+    expect(firstLocator.offsetY, closeTo(0.1, 1e-9));
+    expect(firstLocator.rects, hasLength(2));
+    expect(secondLocator.page, 5);
+  });
+
+  testWidgets('cancelling the highlight sheet clears the selection', (
+    tester,
+  ) async {
+    await seedBook();
+    await pumpReader(tester);
+    fake.emitSelection(
+      ReaderSelection([selectionRange(page: 2, text: 'First line')]),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('highlight-sheet-cancel')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+    expect(fake.clearSelectionCalls, greaterThanOrEqualTo(1));
+    expect(await database.select(database.highlightEntries).get(), isEmpty);
+  });
+
+  testWidgets('an invalid selection shows a message and no sheet', (
+    tester,
+  ) async {
+    await seedBook();
+    await pumpReader(tester);
+    fake.emitSelection(
+      ReaderSelection([
+        selectionRange(page: 2, text: 'No rects', withRects: false),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+    expect(find.textContaining('Select text to highlight'), findsOneWidget);
+    expect(await database.select(database.highlightEntries).get(), isEmpty);
+  });
+
+  testWidgets('a failed highlight write keeps the sheet and selection', (
+    tester,
+  ) async {
+    await seedBook();
+    readerRepository = FailingHighlightRepository(database, clock: clock.call);
+    await pumpReader(tester);
+    fake.emitSelection(
+      ReaderSelection([selectionRange(page: 2, text: 'First line')]),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('highlight-sheet-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('highlight-sheet-error')), findsOneWidget);
+    expect(find.text('The highlight could not be saved.'), findsOneWidget);
+    expect(fake.clearSelectionCalls, 0);
+    expect(await database.select(database.highlightEntries).get(), isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('highlight-sheet-cancel')));
+    await tester.pumpAndSettle();
+    expect(fake.clearSelectionCalls, greaterThanOrEqualTo(1));
+  });
+
+  testWidgets('highlights panel lists, edits and deletes highlights', (
+    tester,
+  ) async {
+    await seedBook();
+    await pumpReader(tester);
+    await openPanel(tester, 'highlights');
+    expect(find.byKey(const ValueKey('highlights-empty')), findsOneWidget);
+    expect(
+      find.text(
+        'No highlights yet. Select text in the book and choose Highlight to save one.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Highlights 0'), findsOneWidget);
+
+    final added = await readerRepository.addHighlights(
+      bookId: 'book',
+      drafts: [
+        HighlightDraft(
+          locator: locator(2),
+          color: HighlightColor.yellow,
+          text: 'First quote',
+          note: 'A note',
+        ),
+        HighlightDraft(
+          locator: locator(4),
+          color: HighlightColor.blue,
+          text: 'Second quote',
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(ValueKey('highlight-item-${added[0].id}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey('highlight-item-${added[1].id}')),
+      findsOneWidget,
+    );
+    expect(find.text('First quote'), findsOneWidget);
+    expect(find.text('A note'), findsOneWidget);
+    expect(find.text('Highlights 2'), findsOneWidget);
+    final mark = tester.widget<Container>(
+      find.byKey(ValueKey('highlight-color-mark-${added[0].id}')),
+    );
+    final decoration = mark.decoration! as BoxDecoration;
+    expect(decoration.color, highlightColorFor(HighlightColor.yellow));
+
+    await tester.tap(find.byKey(ValueKey('highlight-edit-${added[0].id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit highlight'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('highlight-note-field')))
+          .controller!
+          .text,
+      'A note',
+    );
+    await tester.tap(find.byKey(const ValueKey('highlight-color-pink')));
+    await tester.enterText(
+      find.byKey(const ValueKey('highlight-note-field')),
+      '',
+    );
+    await tester.tap(find.byKey(const ValueKey('highlight-sheet-save')));
+    await tester.pumpAndSettle();
+
+    final editedRow = (await database.select(database.highlightEntries).get())
+        .firstWhere((row) => row.id == added[0].id);
+    expect(editedRow.color, HighlightColor.pink);
+    expect(editedRow.note, isNull);
+    expect(editedRow.textContent, 'First quote');
+    expect(ReadingLocator.decode(editedRow.locator), added[0].locator);
+
+    await tester.tap(find.byKey(ValueKey('highlight-delete-${added[1].id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(ValueKey('highlight-item-${added[1].id}')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(ValueKey('highlight-delete-${added[1].id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('highlight-delete-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('highlight-item-${added[1].id}')), findsNothing);
+    expect(find.text('Highlights 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('highlight-edit-${added[0].id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('highlight-sheet-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('highlight-sheet-delete-confirm')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+    expect(find.byKey(ValueKey('highlight-item-${added[0].id}')), findsNothing);
+    expect(find.byKey(const ValueKey('highlights-empty')), findsOneWidget);
+    expect(find.text('Highlights 0'), findsOneWidget);
+  });
+
+  testWidgets(
+    'tapping a painted highlight opens the editor when no selection',
+    (tester) async {
+      await seedBook();
+      final added = await readerRepository.addHighlights(
+        bookId: 'book',
+        drafts: [
+          HighlightDraft(
+            locator: locator(2),
+            color: HighlightColor.green,
+            text: 'Tap me',
+          ),
+        ],
+      );
+      await pumpReader(tester);
+      expect(renderedHighlights, hasLength(1));
+
+      await tester.tap(find.byKey(const ValueKey('fake-highlight-tap')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
+      expect(find.text('Edit highlight'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('highlight-sheet-delete')),
+        findsOneWidget,
+      );
+      expect(find.text('Tap me'), findsOneWidget);
+      expect(added, hasLength(1));
+    },
+  );
+
+  testWidgets('highlights panel fits at 360, 800 and 1400 pixels', (
+    tester,
+  ) async {
+    await seedBook();
+    await readerRepository.addHighlights(
+      bookId: 'book',
+      drafts: [
+        HighlightDraft(
+          locator: locator(2),
+          color: HighlightColor.pink,
+          text:
+              'A very long highlighted excerpt that should truncate or wrap '
+              'without overflowing the panel at narrow widths.',
+          note: 'A long note that is also shown below the excerpt in the list.',
+        ),
+      ],
+    );
+    await pumpReader(tester, size: const Size(360, 800));
+    await openPanel(tester, 'highlights');
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(800, 900);
+    await tester.pumpAndSettle();
+    await openPanel(tester, 'highlights');
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(1400, 900);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('highlights panel shows loading and error states', (
+    tester,
+  ) async {
+    readerRepository = PendingHighlightsRepository(database, clock: clock.call);
+    final localFake = FakeReaderDocumentController();
+    addTearDown(localFake.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          readerRepositoryProvider.overrideWithValue(readerRepository),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              height: 600,
+              child: ReaderHighlightsPanel(
+                bookId: 'book',
+                controller: localFake,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('highlights-loading')), findsOneWidget);
+
+    readerRepository = ErrorHighlightsRepository(database, clock: clock.call);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          readerRepositoryProvider.overrideWithValue(readerRepository),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              height: 600,
+              child: ReaderHighlightsPanel(
+                bookId: 'book',
+                controller: localFake,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('highlights-error')), findsOneWidget);
+  });
+}
+
+class FailingHighlightRepository extends ReaderRepository {
+  FailingHighlightRepository(super.db, {super.clock});
+
+  @override
+  Future<List<Highlight>> addHighlights({
+    required String bookId,
+    required List<HighlightDraft> drafts,
+  }) async {
+    throw StateError('write failed');
+  }
+}
+
+class PendingHighlightsRepository extends ReaderRepository {
+  PendingHighlightsRepository(super.db, {super.clock});
+
+  final Completer<List<Highlight>> _pending = Completer<List<Highlight>>();
+
+  @override
+  Stream<List<Highlight>> watchHighlights(String bookId) {
+    return Stream<List<Highlight>>.fromFuture(_pending.future);
+  }
+}
+
+class ErrorHighlightsRepository extends ReaderRepository {
+  ErrorHighlightsRepository(super.db, {super.clock});
+
+  @override
+  Stream<List<Highlight>> watchHighlights(String bookId) {
+    return Stream<List<Highlight>>.error(StateError('load failed'));
+  }
+}
