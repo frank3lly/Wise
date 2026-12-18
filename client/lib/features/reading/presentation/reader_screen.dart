@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import '../../library/data/library_providers.dart';
 import '../../library/domain/book_details.dart';
 import '../application/highlight_draft_builder.dart';
 import '../application/reader_progress_controller.dart';
+import '../application/reading_session_tracker.dart';
 import '../data/epub_document_controller.dart';
 import '../data/epub_engine_bridge.dart';
 import '../data/pdf_reader_document_controller.dart';
@@ -143,6 +145,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     with WidgetsBindingObserver {
   late final ReaderDocumentController _controller;
   late final ReaderProgressController _progress;
+  late final ReadingSessionTracker _sessionTracker;
   StreamSubscription<ReaderPosition>? _positionSubscription;
   StreamSubscription<ReaderSelection?>? _selectionSubscription;
   StreamSubscription<Highlight>? _highlightTapSubscription;
@@ -171,6 +174,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       repository: ref.read(readerRepositoryProvider),
       document: _controller,
     );
+    _sessionTracker = ref.read(readingSessionTrackerFactoryProvider)(
+      widget.book.id,
+    );
+    HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _position = _controller.position;
     _selection = _controller.selection;
     _positionSubscription = _controller.positionStream.listen(_onPosition);
@@ -214,6 +221,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       _initialPage = _progress.initialPage;
     });
     _progress.start();
+    if (!_sessionTracker.isStopped && !_sessionTracker.isDisposed) {
+      _sessionTracker.start();
+    }
   }
 
   Future<void> _markOpened() async {
@@ -230,11 +240,13 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _progress.handleAppLifecycleState(state);
+    _sessionTracker.handleAppLifecycleState(state);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     _positionSubscription?.cancel();
     _selectionSubscription?.cancel();
     _highlightTapSubscription?.cancel();
@@ -244,18 +256,32 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       (controller as Listenable).removeListener(_onControllerChanged);
     }
     unawaited(_progress.dispose());
+    unawaited(_sessionTracker.dispose());
     _controller.dispose();
     super.dispose();
+  }
+
+  bool _onKeyEvent(KeyEvent event) {
+    if (event is KeyDownEvent && mounted) {
+      _sessionTracker.recordActivity();
+    }
+    return false;
+  }
+
+  void _recordActivity() {
+    _sessionTracker.recordActivity();
   }
 
   void _onPosition(ReaderPosition position) {
     if (!mounted) return;
     if (position == _position) return;
+    _recordActivity();
     setState(() => _position = position);
   }
 
   void _onSelection(ReaderSelection? selection) {
     if (!mounted) return;
+    _recordActivity();
     setState(() => _selection = selection);
   }
 
@@ -319,6 +345,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   Future<void> _goBack() async {
     await _progress.flush();
+    await _sessionTracker.stop();
     if (!mounted) return;
     final router = GoRouter.of(context);
     if (router.canPop()) {
@@ -603,61 +630,67 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ],
     );
 
-    return Column(
-      children: [
-        _ReaderTopBar(
-          title: widget.book.title,
-          onBack: () => unawaited(_goBack()),
-          actions: _panelActions(
-            wide,
-            bookmarkCount: bookmarkCount,
-            highlightCount: highlightCount,
-            tabs: panelTabs,
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _recordActivity(),
+      onPointerMove: (_) => _recordActivity(),
+      onPointerSignal: (_) => _recordActivity(),
+      child: Column(
+        children: [
+          _ReaderTopBar(
+            title: widget.book.title,
+            onBack: () => unawaited(_goBack()),
+            actions: _panelActions(
+              wide,
+              bookmarkCount: bookmarkCount,
+              highlightCount: highlightCount,
+              tabs: panelTabs,
+            ),
           ),
-        ),
-        Expanded(
-          child: Row(
-            children: [
-              Expanded(child: readerColumn),
-              if (wide && _panelOpen)
-                Container(
-                  key: const ValueKey('reader-panel-side'),
-                  width: 340,
-                  decoration: BoxDecoration(
-                    color: theme.scaffoldBackgroundColor,
-                    border: Border(
-                      left: BorderSide(
-                        color: theme.colorScheme.outline,
-                        width: AppBorders.width,
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(child: readerColumn),
+                if (wide && _panelOpen)
+                  Container(
+                    key: const ValueKey('reader-panel-side'),
+                    width: 340,
+                    decoration: BoxDecoration(
+                      color: theme.scaffoldBackgroundColor,
+                      border: Border(
+                        left: BorderSide(
+                          color: theme.colorScheme.outline,
+                          width: AppBorders.width,
+                        ),
                       ),
                     ),
+                    child: ReaderPanel(
+                      tabs: panelTabs,
+                      initialTabId: _openPanelTabId ?? 'contents',
+                      onTabChanged: (id) {
+                        if (mounted) setState(() => _openPanelTabId = id);
+                      },
+                      onClose: () {
+                        setState(() {
+                          _panelOpen = false;
+                          _openPanelTabId = null;
+                        });
+                      },
+                      builder: (context, tabId) =>
+                          _buildPanelContent(tabId, compact: false),
+                    ),
                   ),
-                  child: ReaderPanel(
-                    tabs: panelTabs,
-                    initialTabId: _openPanelTabId ?? 'contents',
-                    onTabChanged: (id) {
-                      if (mounted) setState(() => _openPanelTabId = id);
-                    },
-                    onClose: () {
-                      setState(() {
-                        _panelOpen = false;
-                        _openPanelTabId = null;
-                      });
-                    },
-                    builder: (context, tabId) =>
-                        _buildPanelContent(tabId, compact: false),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-        if (_selection != null && _selection!.isNotEmpty)
-          _SelectionHint(
-            selection: _selection!,
-            onHighlight: () => unawaited(_createHighlightFromSelection()),
-            onClear: () => unawaited(_controller.clearSelection()),
-          ),
-      ],
+          if (_selection != null && _selection!.isNotEmpty)
+            _SelectionHint(
+              selection: _selection!,
+              onHighlight: () => unawaited(_createHighlightFromSelection()),
+              onClear: () => unawaited(_controller.clearSelection()),
+            ),
+        ],
+      ),
     );
   }
 }

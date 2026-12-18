@@ -4,13 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wise/features/library/domain/book_details.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/library/domain/reading_status.dart';
+import 'package:wise/features/reading/application/reading_session_tracker.dart';
 import 'package:wise/features/reading/data/epub_document_controller.dart';
 import 'package:wise/features/reading/data/pdf_reader_document_controller.dart';
+import 'package:wise/features/reading/data/reading_session_repository.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/widgets/epub_reader_surface.dart';
 import 'package:wise/features/reading/presentation/widgets/pdf_reader_surface.dart';
 
 import '../../../helpers/fake_epub_bridge.dart';
+import '../../../helpers/reading_session_tracker_test_support.dart';
 
 BookDetails book(BookFormat format) {
   return BookDetails(
@@ -58,6 +61,25 @@ void main() {
     expect(epub, isA<EpubDocumentController>());
     expect(identical(epub, epubController), isTrue);
     epub.dispose();
+  });
+
+  test('session tracker factory uses the repository and default timeout', () {
+    final repository = FakeReadingSessionRepository();
+    final container = ProviderContainer(
+      overrides: [
+        readingSessionRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final tracker = container.read(readingSessionTrackerFactoryProvider)(
+      'book',
+    );
+
+    expect(tracker.bookId, 'book');
+    expect(tracker.repository, same(repository));
+    expect(tracker.idleTimeout, ReadingSessionTracker.defaultIdleTimeout);
+    expect(tracker.idleTimeout, const Duration(minutes: 2));
   });
 
   testWidgets('surface builder uses format-specific surfaces', (tester) async {

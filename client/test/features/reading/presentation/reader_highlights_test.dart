@@ -21,6 +21,7 @@ import 'package:wise/features/reading/presentation/highlight_colors.dart';
 import 'package:wise/features/reading/presentation/widgets/reader_highlights_panel.dart';
 
 import '../../../helpers/fake_reader.dart';
+import '../../../helpers/reading_session_tracker_test_support.dart';
 import '../../../helpers/test_database.dart';
 
 void main() {
@@ -120,6 +121,9 @@ void main() {
         bookRepositoryProvider.overrideWithValue(repository),
         bookStorageProvider.overrideWith((ref) => storage),
         readerRepositoryProvider.overrideWithValue(readerRepository),
+        readingSessionTrackerFactoryProvider.overrideWithValue(
+          createTestSessionTrackerFactory(clock: clock.call),
+        ),
         readerDocumentControllerFactoryProvider.overrideWithValue(
           (book, filePath) => fake,
         ),

@@ -600,6 +600,44 @@ reload.
   the same debounce/commit/lifecycle/back/dispose rules as PDF progress, and
   remains local (not synced) in this stage.
 
+## Reading time tracking
+
+The reader measures active reading time locally for one open book. A reading
+session is one continuous active segment with UTC start and end timestamps and
+a whole-second duration.
+
+- Tracking starts after saved progress has loaded and the reader view is shown.
+  Missing books, missing files, loading errors and the loading state never start
+  a tracker.
+- Activity is any pointer down, pointer move, scroll wheel/pointer signal,
+  keyboard key-down event, document position change or selection change inside
+  the reader. While active, activity restarts the idle timer.
+- The default idle timeout is two minutes. It is exposed as
+  `ReadingSessionTracker.defaultIdleTimeout`, injectable through the tracker
+  constructor for tests, and is not a user setting. When it expires, the active
+  segment is finalized at that moment and counting stops; the gap is excluded
+  until new activity starts a new segment.
+- App lifecycle states `inactive`, `hidden`, `paused` and `detached` finalize
+  the active segment immediately and cancel the idle timer. `resumed` starts a
+  new segment only while the reader is still open and tracking was not already
+  idle-paused. Idle-paused tracking stays idle across background and resume
+  until activity arrives.
+- Back and disposal finalize the active segment and await pending saves.
+  Stopping and disposing are idempotent; late activity or lifecycle events are
+  ignored and no callbacks or timers run after disposal.
+- Sessions are written once through `ReadingSessionRepository.recordSegment`
+  and pending segments are queued in order. A failed write reports through an
+  optional `onSaveError` callback without interrupting reading, stays pending
+  and retries on a later transition or stop. Successful writes are removed from
+  the queue so stop and dispose never create duplicate rows. Non-positive
+  segments (including a clock moving backwards) are dropped quietly; short
+  positive segments are passed to the repository, which floors to whole seconds
+  and writes no row under one second.
+- The reader layer provides an injectable `readingSessionTrackerFactoryProvider`
+  so tests use fake clocks, timer schedulers and repositories instead of real
+  wall time. Reading sessions are local-only in this stage and are not synced
+  or uploaded yet.
+
 ## Known limits
 
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, DRM-protected,
