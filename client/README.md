@@ -1,10 +1,12 @@
 # Wise client
 
 The Wise client is a Flutter application for Android and Windows. It is
-the reading application: it holds the local library, opens PDF books, remembers
-reading progress, and stores bookmarks and highlights with notes. This version
-contains the application shell, navigation, design tokens, the monochrome theme,
-the bundled typefaces, the local library, and both the PDF and EPUB readers.
+the reading application: it holds the local library, opens PDF and EPUB books,
+remembers reading progress, stores bookmarks and highlights with notes, records
+local reading sessions, shows local statistics and keeps a local-first Settings
+screen. This version contains the application shell, navigation, design tokens,
+the monochrome theme, the bundled typefaces, the local library, both readers,
+reading time tracking, the Statistics dashboard and Settings.
 Wise works locally by default: no server is required for the library, readers,
 reading time tracking, statistics or settings. Sync with an optional server
 arrives in later stages.
@@ -545,16 +547,19 @@ affect book content, while the Flutter chrome stays monochrome:
 
 ### Current status
 
-Stage 400 is complete. The engine gate is approved: the spike passed on a
-fresh Android 36 emulator and on Windows using Visual Studio Build Tools 2022,
-NuGet CLI, Developer Mode, the WebView2 runtime and Flutter 3.50.2 for Windows.
-The final Windows debug build and manual EPUB checks (pagination, selection,
-typography, themes, search, bookmarks, highlights and progress) passed on the
-Windows host; Android manual checks passed on a fresh API 36 emulator. The
-engine host, bridge, document controller, shared reader shell and EPUB reader
-are in place with local typography preferences, progress and continue-reading
-entry points, search, bookmarks, highlights and notes. Reading sessions,
-statistics and sync remain for later stages.
+Stage 500 is complete. The client has the local library, PDF and EPUB readers,
+progress, bookmarks, highlights, reading preferences, honest local reading
+sessions with local-midnight splitting, the Statistics dashboard with 7, 30 and
+90 day ranges, and a local-first Settings screen with an optional stored Render
+address. The database schema is version 5 with `reading_sessions` and
+`app_settings`. The EPUB engine gate remains approved from stage 400: the spike
+passed on a fresh Android 36 emulator and on Windows using Visual Studio Build
+Tools 2022, NuGet CLI, Developer Mode, the WebView2 runtime and Flutter 3.50.2
+for Windows, and the final Windows debug build and manual EPUB checks passed on
+the Windows host while Android manual checks passed on a fresh API 36 emulator.
+Reading, tracking, statistics and Settings need no server and make no network
+requests in this stage. Sync and the server stages remain for later work; the
+optional server address is stored only and is not contacted or tested yet.
 
 ## Shared reader shell and EPUB reader
 
@@ -776,16 +781,25 @@ and statistics stay on the device, and the default status is `Local only`.
 - EPUB highlights, notes, progress, bookmarks and reading preferences are
   local-only and are not synced yet. A highlight must fit in one rendered
   section; cross-section highlights are out of scope.
-- Reading sessions and statistics are local-only in this stage; there is no
-  session editing, deletion, export, upload or sync yet. Reading time is
-  measured locally while a book is open in the foreground with a fixed two
-  minute idle timeout that is not a user setting.
-- The optional server address in Settings is stored locally and is not
-  contacted, tested or used for synchronization yet. Sync with the server
-  arrives in a later stage; no server is required for the client.
+- Reading time is measured locally while a book is open in the foreground. The
+  two minute idle timeout is fixed and is not a user setting.
+- Sessions are append-only and local-only in this stage; there is no manual
+  session editing, deletion, export or upload yet.
+- Statistics are computed locally from stored sessions and use local calendar
+  days; server-computed statistics arrive in later stages.
+- Removing a book preserves its historical reading time under the stored book
+  title.
+- The optional server address is stored locally for future sync and is not
+  contacted, tested or used for synchronization in this stage; no server is
+  required for the client.
+- Existing limits for PDF OCR, EPUB formats and engine requirements still
+  apply.
 - Manual Android checks need a physical device or a fresh emulator; the
   `wise_api36` emulator was unstable during the library work and may need a
-  fresh data wipe before manual checks.
+  fresh data wipe before manual checks. Windows builds require a Windows host
+  with Visual Studio, Developer Mode, NuGet CLI and the WebView2 runtime; the
+  Windows project is present and kept buildable, but the Windows build is not
+  verified on the Linux host.
 
 ## Tests and generated code
 
@@ -834,12 +848,16 @@ client/
       library/domain/       Library value types
       library/data/         Repository and import pipeline
       library/presentation/library_screen.dart
-      reading/domain/       Locators, reader documents, search and annotations
-      reading/data/         Reader repositories, pdfrx/EPUB controllers, engine host and bridge
-      reading/application/  Progress controller and draft builders
+      reading/domain/       Locators, documents, search, annotations and reading sessions
+      reading/data/         Reader and session repositories, pdfrx/EPUB controllers, engine host and bridge
+      reading/application/  Progress controller, reading session tracker and draft builders
       reading/presentation/ Reader shell, panels, sheets, location labels and Reading section
-      stats/presentation/stats_screen.dart
-      settings/presentation/settings_screen.dart
+      stats/domain/         CalendarDay, ranges, daily, book and snapshot value types
+      stats/data/           On-demand local statistics aggregation repository
+      stats/presentation/   Statistics screen, bar chart and formatting helpers
+      settings/domain/      Server address normalization and AppSettings value type
+      settings/data/        Local app settings repository
+      settings/presentation/Settings screen
     shared/
       widgets/
         section_scaffold.dart

@@ -4,7 +4,7 @@ Wise is a personal reading hub. It keeps a library of PDF and EPUB books, rememb
 
 ## Current state
 
-The foundation, local library, PDF reader and EPUB reader are in place. The repository has the design reference and artwork, the shared domain model and version 1 API contract, a Fastify server skeleton with health and keepalive routes, and a Flutter application with the monochrome design foundation. The Flutter app imports PDF and EPUB files, keeps them on the device, stores metadata, covers and reading status, provides search, sort, filters, book details, ratings and removal, and reads both formats. PDFs have page navigation, zoom and fit modes, contents, in-book search, saved progress, continue reading, bookmarks, and highlights with notes. Reflowable EPUB 2/3 books have paginated chapter reading, a table of contents, local typography, margins and Night/Light/Sepia themes, CFI progress and continue reading, in-book search, bookmarks, and CFI-anchored highlights with notes, using a pinned local `foliate-js` engine in a WebView. Later stages add reading time and statistics, server persistence and sync.
+The foundation, local library, PDF reader, EPUB reader, local reading time and statistics, and local-first Settings are in place. The repository has the design reference and artwork, the shared domain model and version 1 API contract, a Fastify server skeleton with health and keepalive routes, and a Flutter application with the monochrome design foundation. The Flutter app imports PDF and EPUB files, keeps them on the device, stores metadata, covers and reading status, provides search, sort, filters, book details, ratings and removal, and reads both formats. PDFs have page navigation, zoom and fit modes, contents, in-book search, saved progress, continue reading, bookmarks, and highlights with notes. Reflowable EPUB 2/3 books have paginated chapter reading, a table of contents, local typography, margins and Night/Light/Sepia themes, CFI progress and continue reading, in-book search, bookmarks, and CFI-anchored highlights with notes, using a pinned local `foliate-js` engine in a WebView. The reader records active reading sessions locally with idle and lifecycle handling, midnight splitting and duration flooring, and the Statistics dashboard shows total time, daily bars, streaks and per-book totals for 7, 30 and 90 day ranges. Settings shows the local-first default and stores an optional Render server address on the device for future sync. The app works locally without a server: the optional address is configured only and no sync or server is required for any current client feature. Later stages add server persistence, sync and the sync engine.
 
 - `client/`: Flutter application for Android and Windows.
 - `server/`: Node.js, Fastify and Postgres sync server.
@@ -14,7 +14,8 @@ The foundation, local library, PDF reader and EPUB reader are in place. The repo
 - PDF and EPUB only.
 - A local library with metadata, covers, search, sort and reading status.
 - A reader with progress, table of contents, bookmarks, highlights and notes.
-- Reading time tracking and simple statistics.
+- Local reading time tracking with daily totals, streaks and per-book statistics.
+- A local-first Settings screen with an optional stored Render server address for future sync.
 - Offline-first operation. The server is a sync target, not a requirement for reading.
 - Book files stay on the device. The server stores metadata, progress and annotations only.
 
