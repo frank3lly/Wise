@@ -390,18 +390,18 @@ void main() {
   });
 
   group('schema and migrations', () {
-    test('opens at schema version 4 with session table and indexes', () async {
+    test('opens at schema version 5 with session table and indexes', () async {
       final version = await database
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, 4);
+      expect(version.data.values.first, 5);
 
       final tables = await database
           .customSelect(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reading_sessions'",
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('reading_sessions', 'app_settings')",
           )
           .get();
-      expect(tables, hasLength(1));
+      expect(tables, hasLength(2));
 
       final indexes = await database
           .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
@@ -414,7 +414,7 @@ void main() {
     });
 
     test(
-      'a version 3 database upgrades to version 4 without losing rows',
+      'a version 3 database upgrades to the current schema without losing rows',
       () async {
         final directory = await Directory.systemTemp.createTemp(
           'wise_sessions_migration_',
@@ -466,6 +466,7 @@ void main() {
           ),
         );
         await before.customStatement('DROP TABLE reading_sessions');
+        await before.customStatement('DROP TABLE app_settings');
         await before.customStatement('PRAGMA user_version = 3');
         await before.close();
 
@@ -474,13 +475,13 @@ void main() {
         final version = await migrated
             .customSelect('PRAGMA user_version')
             .getSingle();
-        expect(version.data.values.first, 4);
-        final table = await migrated
+        expect(version.data.values.first, 5);
+        final tables = await migrated
             .customSelect(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reading_sessions'",
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('reading_sessions', 'app_settings')",
             )
             .get();
-        expect(table, hasLength(1));
+        expect(tables, hasLength(2));
         final indexes = await migrated
             .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
             .get();

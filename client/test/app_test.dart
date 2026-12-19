@@ -68,7 +68,7 @@ void main() {
       'Statistics':
           'Reading sessions are recorded while a book is open and stay on '
           'this device. Open a book to start counting.',
-      'Settings': 'Defaults for now.',
+      'Settings': 'Local only',
       'Library': 'No books yet.',
     };
 

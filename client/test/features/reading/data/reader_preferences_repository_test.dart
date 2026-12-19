@@ -137,6 +137,7 @@ void main() {
       );
       await before.customStatement('DROP TABLE reader_preferences');
       await before.customStatement('DROP TABLE reading_sessions');
+      await before.customStatement('DROP TABLE app_settings');
       await before.customStatement('PRAGMA user_version = 2');
       await before.close();
 
@@ -145,13 +146,13 @@ void main() {
       final version = await migrated
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, 4);
+      expect(version.data.values.first, 5);
       final tables = await migrated
           .customSelect(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('reader_preferences', 'reading_sessions')",
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('reader_preferences', 'reading_sessions', 'app_settings')",
           )
           .get();
-      expect(tables, hasLength(2));
+      expect(tables, hasLength(3));
       final prefsRepo = ReaderPreferencesRepository(
         migrated,
         clock: clock.call,

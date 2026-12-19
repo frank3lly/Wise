@@ -228,6 +228,22 @@ class ReadingSessionEntries extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Local client settings. A single optional row with id 1 when present.
+@DataClassName('AppSettingsRow')
+class AppSettingsEntries extends Table {
+  @override
+  String get tableName => 'app_settings';
+
+  IntColumn get id => integer()();
+
+  TextColumn get serverUrl => text().nullable()();
+
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 /// Local EPUB reading preferences. A single row with id 1 when present.
 @DataClassName('ReaderPreferencesRow')
 class ReaderPreferencesEntries extends Table {
@@ -261,13 +277,14 @@ class ReaderPreferencesEntries extends Table {
     HighlightEntries,
     ReaderPreferencesEntries,
     ReadingSessionEntries,
+    AppSettingsEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration {
@@ -293,6 +310,9 @@ class AppDatabase extends _$AppDatabase {
           await migrator.createTable(readingSessionEntries);
           await migrator.createIndex(readingSessionsBook);
           await migrator.createIndex(readingSessionsStarted);
+        }
+        if (from < 5) {
+          await migrator.createTable(appSettingsEntries);
         }
       },
       beforeOpen: (details) async {

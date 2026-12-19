@@ -5,7 +5,9 @@ the reading application: it holds the local library, opens PDF books, remembers
 reading progress, and stores bookmarks and highlights with notes. This version
 contains the application shell, navigation, design tokens, the monochrome theme,
 the bundled typefaces, the local library, and both the PDF and EPUB readers.
-Reading statistics and sync are added in later stages.
+Wise works locally by default: no server is required for the library, readers,
+reading time tracking, statistics or settings. Sync with an optional server
+arrives in later stages.
 
 ## Requirements
 
@@ -124,6 +126,11 @@ Tables:
   `duration_seconds`, UTC `created_at` and `updated_at`, nullable `deleted_at`
   and nullable `device_id`. Indexes cover `book_id` (`reading_sessions_book`)
   and `started_at` (`reading_sessions_started`).
+- `app_settings`: one optional row (`id = 1`) with nullable `server_url` and
+  UTC `updated_at`. The row stores the normalized optional server address or
+  null for local-only mode. No default row is inserted when the database is
+  created or migrated; `AppSettingsRepository` returns `AppSettings.defaults`
+  until the first save.
 
 Book and cover paths in the database are relative to the application support
 directory, so moving the application container does not break the library.
@@ -131,12 +138,13 @@ Reading statuses are stored with their wire values (`to_read`, `reading`,
 `finished`, `paused`, `abandoned`). Date-time values are stored as ISO 8601
 text in UTC. Reader colour values are stored with their wire names.
 
-The schema is version 4. Version 1 databases upgrade in place through versions
-2, 3 and 4 without losing their books, authors, links or reader rows; the
-version 2 to 3 migration creates `reader_preferences` without inserting a
-default row, and the version 3 to 4 migration creates `reading_sessions` and
-its indexes. A later stage that changes a table must bump `schemaVersion` and
-add a migration to the `MigrationStrategy` in
+The schema is version 5. Version 1 databases upgrade in place through versions
+2, 3, 4 and 5 without losing their books, authors, links, reader rows or
+sessions; the version 2 to 3 migration creates `reader_preferences` without
+inserting a default row, the version 3 to 4 migration creates
+`reading_sessions` and its indexes, and the version 4 to 5 migration creates
+`app_settings` without inserting a row. A later stage that changes a table must
+bump `schemaVersion` and add a migration to the `MigrationStrategy` in
 `lib/core/database/app_database.dart`; installed databases are migrated in
 place, never recreated.
 
@@ -708,6 +716,37 @@ It never reads the server address and never makes a network request.
 - All values come from stored sessions and books, are computed on demand and
   need no server or network.
 
+## Settings and optional server address
+
+The Settings section is local-first. Wise works without a server and no
+current feature requires one: books, progress, annotations, reading sessions
+and statistics stay on the device, and the default status is `Local only`.
+
+- The optional server field (`Server address (optional)`) starts empty in
+  local-only mode or prefilled with the stored normalized address. Saving
+  validates and stores it locally; clearing with `Use local only` stores null
+  and returns the status to `Local only`.
+- Accepted addresses are absolute `http` or `https` URLs with a host and no
+  credentials, query string or fragment. Normalization trims surrounding
+  whitespace, lowercases the scheme and host, removes trailing slashes and
+  collapses a root path to no path while preserving an optional non-root path
+  and explicit port. Invalid input shows an error under the field
+  (`settings-server-error`), writes nothing and leaves the previously stored
+  value unchanged.
+- The local-first status is keyed `settings-local-status` and shows `Local
+  only` or `Server address saved`. Saving a valid address or clearing shows a
+  quiet confirmation and trims the field to the normalized value. Typing is
+  preserved while unchanged settings stream updates arrive.
+- The settings stream shows the spinner key `settings-loading` while loading
+  and a local `settings-error` message with Retry on read failure. Layout uses
+  the existing monochrome design, sharp corners, IBM Plex Mono chrome and 48
+  pixel touch targets at 360, 800 and 1400 logical pixels without overflow.
+- **The server address is stored only.** In this stage no HTTP request,
+  connection test, ping, sync or network access uses it; the address is
+  configuration for a later sync stage. There is no network dependency for the
+  client, and invalid addresses are rejected locally without contacting
+  anything.
+
 ## Known limits
 
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, DRM-protected,
@@ -737,8 +776,13 @@ It never reads the server address and never makes a network request.
 - EPUB highlights, notes, progress, bookmarks and reading preferences are
   local-only and are not synced yet. A highlight must fit in one rendered
   section; cross-section highlights are out of scope.
-- Reading sessions, time tracking and statistics arrive in stage 500.
-- Sync with the server arrives after the local readers and statistics.
+- Reading sessions and statistics are local-only in this stage; there is no
+  session editing, deletion, export, upload or sync yet. Reading time is
+  measured locally while a book is open in the foreground with a fixed two
+  minute idle timeout that is not a user setting.
+- The optional server address in Settings is stored locally and is not
+  contacted, tested or used for synchronization yet. Sync with the server
+  arrives in a later stage; no server is required for the client.
 - Manual Android checks need a physical device or a fresh emulator; the
   `wise_api36` emulator was unstable during the library work and may need a
   fresh data wipe before manual checks.
