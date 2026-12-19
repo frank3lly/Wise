@@ -558,8 +558,13 @@ Tools 2022, NuGet CLI, Developer Mode, the WebView2 runtime and Flutter 3.50.2
 for Windows, and the final Windows debug build and manual EPUB checks passed on
 the Windows host while Android manual checks passed on a fresh API 36 emulator.
 Reading, tracking, statistics and Settings need no server and make no network
-requests in this stage. Sync and the server stages remain for later work; the
-optional server address is stored only and is not contacted or tested yet.
+requests in this stage. The stage 500 Windows debug build and desktop smoke
+checks passed on the Windows host with Flutter 3.50.2, Visual Studio Build
+Tools 2022, Developer Mode, NuGet CLI and the WebView2 runtime: the app
+launched, migrated and kept the existing library, showed the empty Statistics
+state and saved and cleared the optional server address in Settings. Sync and
+the server stages remain for later work; the optional server address is
+stored only and is not contacted or tested yet.
 
 ## Shared reader shell and EPUB reader
 
@@ -796,10 +801,10 @@ and statistics stay on the device, and the default status is `Local only`.
   apply.
 - Manual Android checks need a physical device or a fresh emulator; the
   `wise_api36` emulator was unstable during the library work and may need a
-  fresh data wipe before manual checks. Windows builds require a Windows host
-  with Visual Studio, Developer Mode, NuGet CLI and the WebView2 runtime; the
-  Windows project is present and kept buildable, but the Windows build is not
-  verified on the Linux host.
+  fresh data wipe before manual checks. Windows builds cannot be produced on
+  the Linux development host; they require a Windows host with Visual Studio,
+  Developer Mode, NuGet CLI and the WebView2 runtime. The Windows project is
+  present, and the stage 500 Windows debug build passed on the Windows host.
 
 ## Tests and generated code
 
