@@ -44,7 +44,7 @@ class ContinueReadingCard extends ConsumerWidget {
 
     return Container(
       key: cardKey ?? ValueKey('$keyPrefix-continue-card'),
-      padding: const EdgeInsets.all(AppSpacing.space16),
+      padding: const EdgeInsets.all(AppSpacing.space12),
       decoration: BoxDecoration(
         color: AppColors.surfaceDark,
         border: Border.all(color: outline, width: AppBorders.width),
@@ -52,7 +52,7 @@ class ContinueReadingCard extends ConsumerWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 520;
-          final coverWidth = wide ? 104.0 : 78.0;
+          final coverWidth = wide ? 104.0 : 58.0;
           final cover = SizedBox(
             width: coverWidth,
             child: AspectRatio(
@@ -72,18 +72,21 @@ class ContinueReadingCard extends ConsumerWidget {
             children: [
               Text(
                 'CONTINUE READING / $percentLabel',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: AppTypography.meta.copyWith(
                   color: muted,
-                  letterSpacing: 1.4,
+                  fontSize: wide ? 10 : 9,
+                  letterSpacing: wide ? 1.4 : 0.7,
                 ),
               ),
-              const SizedBox(height: AppSpacing.space8),
+              SizedBox(height: wide ? AppSpacing.space8 : 6),
               Text(
                 book.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.bookTitle.copyWith(
-                  fontSize: wide ? 26 : 20,
+                  fontSize: wide ? 26 : 18,
                   color: foreground,
                 ),
               ),
@@ -92,15 +95,16 @@ class ContinueReadingCard extends ConsumerWidget {
                 book.authorLine,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTypography.small.copyWith(color: muted),
+                style: (wide ? AppTypography.small : AppTypography.meta)
+                    .copyWith(color: muted),
               ),
-              const SizedBox(height: AppSpacing.space16),
+              SizedBox(height: wide ? AppSpacing.space16 : AppSpacing.space8),
               SlopeProgressBar(
                 key: ValueKey('$keyPrefix-progress-bar'),
                 progress: percent,
-                height: 26,
+                height: wide ? 26 : 20,
               ),
-              const SizedBox(height: AppSpacing.space8),
+              SizedBox(height: wide ? AppSpacing.space8 : AppSpacing.space4),
               Row(
                 children: [
                   Text(
@@ -126,7 +130,7 @@ class ContinueReadingCard extends ConsumerWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.space16),
+              SizedBox(height: wide ? AppSpacing.space16 : AppSpacing.space8),
               FilledButton.icon(
                 key: buttonKey ?? ValueKey('$keyPrefix-continue'),
                 onPressed: () =>
@@ -142,6 +146,9 @@ class ContinueReadingCard extends ConsumerWidget {
                     ),
                   ),
                   minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.space12,
+                  ),
                   textStyle: AppTypography.small,
                 ),
               ),
@@ -152,7 +159,7 @@ class ContinueReadingCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               cover,
-              const SizedBox(width: AppSpacing.space16),
+              SizedBox(width: wide ? AppSpacing.space16 : AppSpacing.space12),
               Expanded(child: details),
             ],
           );
@@ -162,7 +169,6 @@ class ContinueReadingCard extends ConsumerWidget {
   }
 }
 
-/// A slim Continue Reading bar shown after the Library shelf starts scrolling.
 class CompactContinueReadingCard extends ConsumerWidget {
   const CompactContinueReadingCard({super.key, required this.book});
 

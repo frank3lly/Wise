@@ -27,9 +27,60 @@ const SECTION_CSP = [
 ].join('; ')
 
 const MARGIN_PRESETS = {
-    narrow: { paddingInline: 16, maxInlineSize: 760, gap: 6 },
-    standard: { paddingInline: 32, maxInlineSize: 700, gap: 7 },
-    wide: { paddingInline: 64, maxInlineSize: 640, gap: 8 },
+    narrow: {
+        paddingInline: 16,
+        compactPaddingInline: 4,
+        maxInlineSize: 760,
+        gap: 6,
+        compactGap: 1.5,
+    },
+    standard: {
+        paddingInline: 32,
+        compactPaddingInline: 10,
+        maxInlineSize: 700,
+        gap: 7,
+        compactGap: 2,
+    },
+    wide: {
+        paddingInline: 64,
+        compactPaddingInline: 18,
+        maxInlineSize: 640,
+        gap: 8,
+        compactGap: 2.5,
+    },
+}
+
+// Phones need nearly full-width text. Zen trims the remaining page padding so
+// the reading surface is all text with just enough room to avoid glyph clipping.
+const COMPACT_VIEWPORT_EDGE = 600
+const COMPACT_PAGE_MARGIN = 8
+const DESKTOP_PAGE_MARGIN = 48
+const ZEN_COMPACT_LAYOUT = { paddingInline: 4, gap: 1, margin: 2 }
+const ZEN_DESKTOP_LAYOUT = { paddingInline: 12, gap: 3, margin: 12 }
+
+function resolveLayout(style) {
+    const preset = MARGIN_PRESETS[style.margin] ?? MARGIN_PRESETS.standard
+    const compact = Math.min(window.innerWidth, window.innerHeight)
+        <= COMPACT_VIEWPORT_EDGE
+    if (style.zen) {
+        return compact
+            ? { ...preset, ...ZEN_COMPACT_LAYOUT }
+            : { ...preset, ...ZEN_DESKTOP_LAYOUT }
+    }
+    if (!compact) {
+        return {
+            ...preset,
+            paddingInline: preset.paddingInline,
+            gap: preset.gap,
+            margin: DESKTOP_PAGE_MARGIN,
+        }
+    }
+    return {
+        ...preset,
+        paddingInline: preset.compactPaddingInline,
+        gap: preset.compactGap,
+        margin: COMPACT_PAGE_MARGIN,
+    }
 }
 
 const THEMES = {
@@ -63,6 +114,7 @@ const defaultStyle = () => ({
     fontFamily: 'Literata',
     themeName: 'night',
     theme: { ...THEMES.night },
+    zen: false,
 })
 
 let view = null
@@ -355,11 +407,17 @@ function normalizeStyle(input) {
         style.theme = themeFrom(input.theme)
         style.themeName = input.theme.name ?? style.themeName
     }
+    if (input.zen != null) {
+        if (typeof input.zen !== 'boolean') {
+            throw new Error('zen must be a boolean.')
+        }
+        style.zen = input.zen
+    }
     return style
 }
 
 function applyStyleToRenderer(style) {
-    const preset = MARGIN_PRESETS[style.margin] ?? MARGIN_PRESETS.standard
+    const layout = resolveLayout(style)
     // The overlayer lives in the bridge page's shadow DOM, not in the section
     // iframe, so its theme-appropriate opacity variable belongs on this root.
     document.documentElement.style.setProperty(
@@ -368,9 +426,10 @@ function applyStyleToRenderer(style) {
     )
     const renderer = view?.renderer
     if (renderer) {
-        renderer.setAttribute('gap', `${preset.gap}%`)
-        renderer.setAttribute('max-inline-size', `${preset.maxInlineSize}px`)
-        renderer.setStyles?.(buildStyleCss(style, preset))
+        renderer.setAttribute('gap', `${layout.gap}%`)
+        renderer.setAttribute('margin', `${layout.margin}px`)
+        renderer.setAttribute('max-inline-size', `${layout.maxInlineSize}px`)
+        renderer.setStyles?.(buildStyleCss(style, layout))
         renderer.render?.()
     }
     const background = style.theme.background

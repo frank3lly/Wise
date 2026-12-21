@@ -167,6 +167,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   int? _pageTapPointer;
   Offset? _pageTapStart;
   Duration? _pageTapStartedAt;
+  Duration? _lastCenterTapAt;
+  Offset? _lastCenterTapPosition;
 
   @override
   void initState() {
@@ -372,16 +374,45 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               return;
             }
             if (_selection != null && _selection!.isNotEmpty) return;
-            if (constraints.maxWidth <= 0) return;
-            final x = event.localPosition.dx;
-            if (x >= constraints.maxWidth * 0.68) {
+            if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
+              return;
+            }
+            final pos = event.localPosition;
+            final x = pos.dx;
+            final width = constraints.maxWidth;
+            final inCenterX = x > width * 0.32 && x < width * 0.68;
+            final inCenterY =
+                pos.dy > constraints.maxHeight * 0.15 &&
+                pos.dy < constraints.maxHeight * 0.85;
+            if (inCenterX && inCenterY) {
+              final lastAt = _lastCenterTapAt;
+              final lastPos = _lastCenterTapPosition;
+              if (lastAt != null &&
+                  lastPos != null &&
+                  event.timeStamp - lastAt <=
+                      const Duration(milliseconds: 350) &&
+                  (pos - lastPos).distance <= 48) {
+                _clearCenterTap();
+                _toggleZen();
+                unawaited(_clearSelectionAfterDoubleTap());
+              } else {
+                _lastCenterTapAt = event.timeStamp;
+                _lastCenterTapPosition = pos;
+              }
+              return;
+            }
+            _clearCenterTap();
+            if (x >= width * 0.68) {
               unawaited(_turnPage(next: true));
-            } else if (x <= constraints.maxWidth * 0.32) {
+            } else if (x <= width * 0.32) {
               unawaited(_turnPage(next: false));
             }
           },
           onPointerCancel: (event) {
-            if (_pageTapPointer == event.pointer) _clearPageTap();
+            if (_pageTapPointer == event.pointer) {
+              _clearPageTap();
+              _clearCenterTap();
+            }
           },
           child: child,
         );
@@ -393,6 +424,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _pageTapPointer = null;
     _pageTapStart = null;
     _pageTapStartedAt = null;
+  }
+
+  void _clearCenterTap() {
+    _lastCenterTapAt = null;
+    _lastCenterTapPosition = null;
+  }
+
+  Future<void> _clearSelectionAfterDoubleTap() async {
+    unawaited(_controller.clearSelection());
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (!mounted) return;
+    unawaited(_controller.clearSelection());
   }
 
   bool _editingText() {
@@ -409,6 +452,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _setZen(bool enabled) {
     if (_zenMode == enabled) return;
+    _clearCenterTap();
     setState(() {
       _zenMode = enabled;
       if (_zenMode) {
@@ -416,6 +460,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         _openPanelTabId = null;
       }
     });
+    if (widget.book.format == BookFormat.epub) {
+      unawaited(_applyPreferences());
+    }
   }
 
   void _recordActivity() {
@@ -471,7 +518,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         : null;
     if (controls == null) return;
     try {
-      await controls.applyStyle(EpubReaderStyle.fromPreferences(_preferences));
+      await controls.applyStyle(
+        EpubReaderStyle.fromPreferences(_preferences, zen: _zenMode),
+      );
     } catch (_) {
       // A style failure must never interrupt reading.
     }
@@ -857,7 +906,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       child: Stack(
         children: [
           Positioned.fill(child: content),
-          if (_zenMode)
+          if (_zenMode && Theme.of(context).platform != TargetPlatform.android)
             Positioned(
               top: AppSpacing.space8,
               right: AppSpacing.space8,

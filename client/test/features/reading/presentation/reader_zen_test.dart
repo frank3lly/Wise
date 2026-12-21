@@ -62,6 +62,7 @@ void main() {
   Future<void> pumpReader(
     WidgetTester tester, {
     Size size = const Size(800, 900),
+    TargetPlatform? platform,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -107,7 +108,12 @@ void main() {
             }) => const FakeReaderSurface(),
           ),
         ],
-        child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
+        child: MaterialApp.router(
+          theme: platform == null
+              ? AppTheme.dark
+              : AppTheme.dark.copyWith(platform: platform),
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -116,7 +122,7 @@ void main() {
   testWidgets('Zen button hides chrome and the restore control exits it', (
     tester,
   ) async {
-    await pumpReader(tester);
+    await pumpReader(tester, platform: TargetPlatform.windows);
     expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-action-zen')), findsOneWidget);
@@ -139,7 +145,7 @@ void main() {
   testWidgets('Z toggles Zen and Esc exits while tracking stays running', (
     tester,
   ) async {
-    await pumpReader(tester);
+    await pumpReader(tester, platform: TargetPlatform.windows);
     clock.advance(const Duration(seconds: 10));
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
     await tester.pumpAndSettle();
@@ -161,10 +167,45 @@ void main() {
     expect(sessions!.percent, closeTo(3 / 12, 1e-9));
   });
 
+  testWidgets('Android double tap center toggles Zen without an icon', (
+    tester,
+  ) async {
+    await pumpReader(tester, platform: TargetPlatform.android);
+    final surface = find.byKey(const ValueKey('fake-reader-surface'));
+
+    final center = tester.getRect(surface).center;
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
+
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
+    expect(fake.goToPageCalls, isEmpty);
+    expect(fake.clearSelectionCalls, greaterThan(0));
+    expect(tester.takeException(), isNull);
+
+    final zenCenter = tester.getRect(surface).center;
+    await tester.tapAt(zenCenter);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(zenCenter);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
+    expect(fake.goToPageCalls, isEmpty);
+  });
+
   testWidgets('compact Zen mode provides the floating restore control', (
     tester,
   ) async {
-    await pumpReader(tester, size: const Size(360, 800));
+    await pumpReader(
+      tester,
+      size: const Size(360, 800),
+      platform: TargetPlatform.windows,
+    );
     await tester.tap(find.byKey(const ValueKey('reader-action-zen')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
