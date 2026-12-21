@@ -14,12 +14,9 @@ import '../domain/reading_status_filter.dart';
 
 /// Reads and writes the local library records.
 class BookRepository {
-  BookRepository(
-    this._db, {
-    Uuid? uuid,
-    DateTime Function()? clock,
-  }) : _uuid = uuid ?? const Uuid(),
-       _clock = clock ?? (() => DateTime.now().toUtc());
+  BookRepository(this._db, {Uuid? uuid, DateTime Function()? clock})
+    : _uuid = uuid ?? const Uuid(),
+      _clock = clock ?? (() => DateTime.now().toUtc());
 
   final AppDatabase _db;
   final Uuid _uuid;
@@ -31,18 +28,22 @@ class BookRepository {
     required LibrarySort sort,
     required ReadingStatusFilter filter,
   }) {
-    final query = _db.select(_db.books).join([
-      leftOuterJoin(
-        _db.bookAuthors,
-        _db.bookAuthors.bookId.equalsExp(_db.books.id),
-      ),
-      leftOuterJoin(_db.authors, _db.authors.id.equalsExp(_db.bookAuthors.authorId)),
-    ])
-      ..where(_db.books.deletedAt.isNull())
-      ..orderBy([
-        OrderingTerm.asc(_db.bookAuthors.position),
-        OrderingTerm.asc(_db.authors.name),
-      ]);
+    final query =
+        _db.select(_db.books).join([
+            leftOuterJoin(
+              _db.bookAuthors,
+              _db.bookAuthors.bookId.equalsExp(_db.books.id),
+            ),
+            leftOuterJoin(
+              _db.authors,
+              _db.authors.id.equalsExp(_db.bookAuthors.authorId),
+            ),
+          ])
+          ..where(_db.books.deletedAt.isNull())
+          ..orderBy([
+            OrderingTerm.asc(_db.bookAuthors.position),
+            OrderingTerm.asc(_db.authors.name),
+          ]);
 
     return query.watch().map((rows) {
       final books = _groupRows(rows);
@@ -56,9 +57,7 @@ class BookRepository {
         books.retainWhere((book) {
           return book.title.toLowerCase().contains(term) ||
               (book.subtitle?.toLowerCase().contains(term) ?? false) ||
-              book.authors.any(
-                (author) => author.toLowerCase().contains(term),
-              );
+              book.authors.any((author) => author.toLowerCase().contains(term));
         });
       }
 
@@ -104,18 +103,22 @@ class BookRepository {
 
   /// Reads the full record for an active book, or null when it is absent.
   Future<BookDetails?> getBook(String id) async {
-    final query = _db.select(_db.books).join([
-      leftOuterJoin(
-        _db.bookAuthors,
-        _db.bookAuthors.bookId.equalsExp(_db.books.id),
-      ),
-      leftOuterJoin(_db.authors, _db.authors.id.equalsExp(_db.bookAuthors.authorId)),
-    ])
-      ..where(_db.books.id.equals(id) & _db.books.deletedAt.isNull())
-      ..orderBy([
-        OrderingTerm.asc(_db.bookAuthors.position),
-        OrderingTerm.asc(_db.authors.name),
-      ]);
+    final query =
+        _db.select(_db.books).join([
+            leftOuterJoin(
+              _db.bookAuthors,
+              _db.bookAuthors.bookId.equalsExp(_db.books.id),
+            ),
+            leftOuterJoin(
+              _db.authors,
+              _db.authors.id.equalsExp(_db.bookAuthors.authorId),
+            ),
+          ])
+          ..where(_db.books.id.equals(id) & _db.books.deletedAt.isNull())
+          ..orderBy([
+            OrderingTerm.asc(_db.bookAuthors.position),
+            OrderingTerm.asc(_db.authors.name),
+          ]);
 
     final rows = await query.get();
     if (rows.isEmpty) return null;
@@ -158,15 +161,16 @@ class BookRepository {
     String fileHash,
     BookFormat format,
   ) async {
-    final row = await (_db.select(_db.books)
-          ..where(
-            (book) =>
-                book.fileHash.equals(fileHash.toLowerCase()) &
-                book.format.equalsValue(format) &
-                book.deletedAt.isNull(),
-          )
-          ..limit(1))
-        .getSingleOrNull();
+    final row =
+        await (_db.select(_db.books)
+              ..where(
+                (book) =>
+                    book.fileHash.equals(fileHash.toLowerCase()) &
+                    book.format.equalsValue(format) &
+                    book.deletedAt.isNull(),
+              )
+              ..limit(1))
+            .getSingleOrNull();
     if (row == null) return null;
     return _libraryBookFor(row);
   }
@@ -191,59 +195,66 @@ class BookRepository {
     final normalizedHash = fileHash.toLowerCase();
 
     await _db.transaction(() async {
-      await _db.into(_db.books).insert(
-        BooksCompanion.insert(
-          id: id,
-          title: title,
-          format: format,
-          fileHash: normalizedHash,
-          fileSize: fileSize,
-          filePath: filePath,
-          createdAt: now,
-          updatedAt: now,
-          importedAt: now,
-          subtitle: Value(subtitle),
-          description: Value(description),
-          coverPath: Value(coverPath),
-          pageCount: Value(pageCount),
-          wordCount: Value(wordCount),
-          status: Value(status),
-        ),
-      );
+      await _db
+          .into(_db.books)
+          .insert(
+            BooksCompanion.insert(
+              id: id,
+              title: title,
+              format: format,
+              fileHash: normalizedHash,
+              fileSize: fileSize,
+              filePath: filePath,
+              createdAt: now,
+              updatedAt: now,
+              importedAt: now,
+              subtitle: Value(subtitle),
+              description: Value(description),
+              coverPath: Value(coverPath),
+              pageCount: Value(pageCount),
+              wordCount: Value(wordCount),
+              status: Value(status),
+            ),
+          );
 
       var position = 0;
       for (final rawName in authors) {
         final name = rawName.trim();
         if (name.isEmpty) continue;
 
-        final existing = await (_db.select(_db.authors)
-              ..where(
-                (author) =>
-                    author.name.lower().equals(name.toLowerCase()) &
-                    author.deletedAt.isNull(),
-              )
-              ..limit(1))
-            .getSingleOrNull();
+        final existing =
+            await (_db.select(_db.authors)
+                  ..where(
+                    (author) =>
+                        author.name.lower().equals(name.toLowerCase()) &
+                        author.deletedAt.isNull(),
+                  )
+                  ..limit(1))
+                .getSingleOrNull();
 
         final authorId = existing?.id ?? _uuid.v4();
         if (existing == null) {
-          await _db.into(_db.authors).insert(
-            AuthorsCompanion.insert(
-              id: authorId,
-              name: name,
-              createdAt: now,
-              updatedAt: now,
-            ),
-          );
+          await _db
+              .into(_db.authors)
+              .insert(
+                AuthorsCompanion.insert(
+                  id: authorId,
+                  name: name,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
         }
 
-        await _db.into(_db.bookAuthors).insert(
-          BookAuthorsCompanion.insert(
-            bookId: id,
-            authorId: authorId,
-            position: Value(position),
-          ),
-        );
+        await _db
+            .into(_db.bookAuthors)
+            .insert(
+              BookAuthorsCompanion.insert(
+                bookId: id,
+                authorId: authorId,
+                position: Value(position),
+              ),
+            );
         position++;
       }
     });
@@ -253,9 +264,10 @@ class BookRepository {
   Future<void> updateStatus(String id, ReadingStatus status) async {
     final now = _clock();
     await _db.transaction(() async {
-      final current = await (_db.select(_db.books)
-            ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
-          .getSingleOrNull();
+      final current =
+          await (_db.select(_db.books)
+                ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
+              .getSingleOrNull();
       if (current == null) return;
 
       var startedAt = current.startedAt;
@@ -270,16 +282,16 @@ class BookRepository {
         finishedAt = null;
       }
 
-      await (_db.update(_db.books)
-            ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
-          .write(
-            BooksCompanion(
-              status: Value(status),
-              startedAt: Value(startedAt),
-              finishedAt: Value(finishedAt),
-              updatedAt: Value(now),
-            ),
-          );
+      await (_db.update(
+        _db.books,
+      )..where((book) => book.id.equals(id) & book.deletedAt.isNull())).write(
+        BooksCompanion(
+          status: Value(status),
+          startedAt: Value(startedAt),
+          finishedAt: Value(finishedAt),
+          updatedAt: Value(now),
+        ),
+      );
     });
   }
 
@@ -302,25 +314,26 @@ class BookRepository {
   Future<void> markOpened(String id) async {
     final now = _clock();
     await _db.transaction(() async {
-      final current = await (_db.select(_db.books)
-            ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
-          .getSingleOrNull();
+      final current =
+          await (_db.select(_db.books)
+                ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
+              .getSingleOrNull();
       if (current == null) return;
 
       final movesToReading =
           current.status == ReadingStatus.toRead ||
           current.status == ReadingStatus.paused;
       if (movesToReading) {
-        await (_db.update(_db.books)
-              ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
-            .write(
-              BooksCompanion(
-                lastOpenedAt: Value(now),
-                status: Value(ReadingStatus.reading),
-                startedAt: Value(current.startedAt ?? now),
-                updatedAt: Value(now),
-              ),
-            );
+        await (_db.update(
+          _db.books,
+        )..where((book) => book.id.equals(id) & book.deletedAt.isNull())).write(
+          BooksCompanion(
+            lastOpenedAt: Value(now),
+            status: Value(ReadingStatus.reading),
+            startedAt: Value(current.startedAt ?? now),
+            updatedAt: Value(now),
+          ),
+        );
       } else {
         await (_db.update(_db.books)
               ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
@@ -329,25 +342,37 @@ class BookRepository {
     });
   }
 
+  /// Watches the sum of stored book file sizes for active books.
+  Stream<int> watchActiveFileBytes() {
+    final query = _db.select(_db.books)
+      ..where((book) => book.deletedAt.isNull());
+    return query.watch().map(
+      (rows) => rows.fold<int>(0, (total, row) => total + row.fileSize),
+    );
+  }
+
   /// Watches the active book with the latest `lastOpenedAt`, or null.
   Stream<LibraryBook?> watchLastOpenedBook() {
-    final query = _db.select(_db.books).join([
-      leftOuterJoin(
-        _db.bookAuthors,
-        _db.bookAuthors.bookId.equalsExp(_db.books.id),
-      ),
-      leftOuterJoin(
-        _db.authors,
-        _db.authors.id.equalsExp(_db.bookAuthors.authorId),
-      ),
-    ])
-      ..where(_db.books.deletedAt.isNull() & _db.books.lastOpenedAt.isNotNull())
-      ..orderBy([
-        OrderingTerm.desc(_db.books.lastOpenedAt),
-        OrderingTerm.asc(_db.books.id),
-        OrderingTerm.asc(_db.bookAuthors.position),
-        OrderingTerm.asc(_db.authors.name),
-      ]);
+    final query =
+        _db.select(_db.books).join([
+            leftOuterJoin(
+              _db.bookAuthors,
+              _db.bookAuthors.bookId.equalsExp(_db.books.id),
+            ),
+            leftOuterJoin(
+              _db.authors,
+              _db.authors.id.equalsExp(_db.bookAuthors.authorId),
+            ),
+          ])
+          ..where(
+            _db.books.deletedAt.isNull() & _db.books.lastOpenedAt.isNotNull(),
+          )
+          ..orderBy([
+            OrderingTerm.desc(_db.books.lastOpenedAt),
+            OrderingTerm.asc(_db.books.id),
+            OrderingTerm.asc(_db.bookAuthors.position),
+            OrderingTerm.asc(_db.authors.name),
+          ]);
 
     return query.watch().map((rows) {
       final books = _groupRows(rows);
@@ -366,11 +391,10 @@ class BookRepository {
             ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
           .write(BooksCompanion(deletedAt: Value(now), updatedAt: Value(now)));
 
-      await (_db.update(_db.readingProgressEntries)
-            ..where(
-              (progress) =>
-                  progress.bookId.equals(id) & progress.deletedAt.isNull(),
-            ))
+      await (_db.update(_db.readingProgressEntries)..where(
+            (progress) =>
+                progress.bookId.equals(id) & progress.deletedAt.isNull(),
+          ))
           .write(
             ReadingProgressEntriesCompanion(
               deletedAt: Value(now),
@@ -378,11 +402,10 @@ class BookRepository {
             ),
           );
 
-      await (_db.update(_db.bookmarkEntries)
-            ..where(
-              (bookmark) =>
-                  bookmark.bookId.equals(id) & bookmark.deletedAt.isNull(),
-            ))
+      await (_db.update(_db.bookmarkEntries)..where(
+            (bookmark) =>
+                bookmark.bookId.equals(id) & bookmark.deletedAt.isNull(),
+          ))
           .write(
             BookmarkEntriesCompanion(
               deletedAt: Value(now),
@@ -390,11 +413,10 @@ class BookRepository {
             ),
           );
 
-      await (_db.update(_db.highlightEntries)
-            ..where(
-              (highlight) =>
-                  highlight.bookId.equals(id) & highlight.deletedAt.isNull(),
-            ))
+      await (_db.update(_db.highlightEntries)..where(
+            (highlight) =>
+                highlight.bookId.equals(id) & highlight.deletedAt.isNull(),
+          ))
           .write(
             HighlightEntriesCompanion(
               deletedAt: Value(now),
@@ -405,12 +427,16 @@ class BookRepository {
   }
 
   Future<LibraryBook?> _libraryBookFor(BookRow book) async {
-    final authorRows = await (_db.select(_db.bookAuthors).join([
-      innerJoin(_db.authors, _db.authors.id.equalsExp(_db.bookAuthors.authorId)),
-    ])
-          ..where(_db.bookAuthors.bookId.equals(book.id))
-          ..orderBy([OrderingTerm.asc(_db.bookAuthors.position)]))
-        .get();
+    final authorRows =
+        await (_db.select(_db.bookAuthors).join([
+                innerJoin(
+                  _db.authors,
+                  _db.authors.id.equalsExp(_db.bookAuthors.authorId),
+                ),
+              ])
+              ..where(_db.bookAuthors.bookId.equals(book.id))
+              ..orderBy([OrderingTerm.asc(_db.bookAuthors.position)]))
+            .get();
 
     final authors = [
       for (final row in authorRows)

@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
 import '../../data/library_providers.dart';
@@ -12,6 +12,7 @@ class BookCover extends ConsumerWidget {
     required this.title,
     required this.author,
     this.coverPath,
+    this.seed,
   });
 
   final String title;
@@ -20,12 +21,19 @@ class BookCover extends ConsumerWidget {
   /// Path relative to the application support directory.
   final String? coverPath;
 
+  /// Stable book identity used to choose the generated fallback variant.
+  final String? seed;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final path = coverPath?.trim();
     final storage = ref.watch(bookStorageProvider).asData?.value;
-    final fallback = FallbackBookCover(title: title, author: author);
+    final fallback = FallbackBookCover(
+      title: title,
+      author: author,
+      seed: seed,
+    );
 
     Widget content = fallback;
     if (path != null &&

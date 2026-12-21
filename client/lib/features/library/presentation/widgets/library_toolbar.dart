@@ -29,40 +29,41 @@ class LibraryToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final outline = theme.colorScheme.outline;
-    final foreground = theme.colorScheme.onSurface;
     final compact = MediaQuery.sizeOf(context).width < AppBreakpoints.medium;
 
     final search = _SearchField(
       controller: searchController,
       query: query,
+      compact: compact,
       onChanged: onSearchChanged,
       onClear: onClearSearch,
     );
     final sort = _SortControl(
       sort: query.sort,
+      compact: compact,
       onChanged: onSortChanged,
     );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      key: const ValueKey('library-toolbar'),
+      padding: EdgeInsets.fromLTRB(
         AppSpacing.space16,
+        compact ? AppSpacing.space8 : AppSpacing.space16,
         AppSpacing.space16,
-        AppSpacing.space16,
-        AppSpacing.space12,
+        compact ? AppSpacing.space8 : AppSpacing.space12,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (compact) ...[
-            search,
-            const SizedBox(height: AppSpacing.space12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: sort,
-            ),
-          ] else
+          if (compact)
+            Row(
+              children: [
+                Expanded(child: search),
+                const SizedBox(width: AppSpacing.space8),
+                sort,
+              ],
+            )
+          else
             Row(
               children: [
                 Expanded(child: search),
@@ -70,39 +71,22 @@ class LibraryToolbar extends StatelessWidget {
                 sort,
               ],
             ),
-          const SizedBox(height: AppSpacing.space12),
+          SizedBox(height: compact ? AppSpacing.space8 : AppSpacing.space12),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
                 for (final filter in ReadingStatusFilter.values)
                   Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.space8),
-                    child: FilterChip(
+                    padding: EdgeInsets.only(
+                      right: compact ? AppSpacing.space4 : AppSpacing.space8,
+                    ),
+                    child: _FilterButton(
+                      filter: filter,
                       selected: query.filter == filter,
-                      showCheckmark: true,
-                      checkmarkColor: foreground,
-                      backgroundColor: Colors.transparent,
-                      selectedColor: foreground.withValues(alpha: 0.14),
-                      side: BorderSide(
-                        color: query.filter == filter ? foreground : outline,
-                        width: AppBorders.width,
-                      ),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.all(
-                          Radius.circular(AppRadii.none),
-                        ),
-                      ),
-                      label: Text(
-                        '${filter.label} (${_countFor(filter)})',
-                        style: AppTypography.small.copyWith(
-                          color: foreground,
-                          fontWeight: query.filter == filter
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                      onSelected: (_) => onFilterChanged(filter),
+                      count: _countFor(filter),
+                      compact: compact,
+                      onTap: () => onFilterChanged(filter),
                     ),
                   ),
               ],
@@ -123,16 +107,79 @@ class LibraryToolbar extends StatelessWidget {
   }
 }
 
+class _FilterButton extends StatelessWidget {
+  const _FilterButton({
+    required this.filter,
+    required this.selected,
+    required this.count,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final ReadingStatusFilter filter;
+  final bool selected;
+  final int count;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final outline = theme.colorScheme.outline;
+    final label = filter.label.toUpperCase();
+    final countText = count.toString().padLeft(2, '0');
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label $countText',
+      child: Material(
+        color: selected ? foreground : Colors.transparent,
+        child: InkWell(
+          key: ValueKey('library-filter-${filter.name}'),
+          onTap: onTap,
+          child: Container(
+            constraints: BoxConstraints(minHeight: compact ? 36 : 48),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? AppSpacing.space8 : AppSpacing.space12,
+            ),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: selected ? foreground : outline,
+                width: AppBorders.width,
+              ),
+            ),
+            child: Text(
+              '$label $countText',
+              style: AppTypography.meta.copyWith(
+                color: selected ? theme.scaffoldBackgroundColor : muted,
+                fontSize: compact ? 9 : 10,
+                letterSpacing: compact ? 0.6 : 1.0,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SearchField extends StatelessWidget {
   const _SearchField({
     required this.controller,
     required this.query,
+    required this.compact,
     required this.onChanged,
     required this.onClear,
   });
 
   final TextEditingController controller;
   final LibraryQuery query;
+  final bool compact;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
 
@@ -155,7 +202,10 @@ class _SearchField extends StatelessWidget {
       decoration: InputDecoration(
         hintText: 'Search title, subtitle or author',
         hintStyle: AppTypography.small.copyWith(color: muted),
-        prefixIcon: Icon(Icons.search, size: 18, color: muted),
+        prefixIcon: Icon(Icons.search, size: compact ? 16 : 18, color: muted),
+        prefixIconConstraints: compact
+            ? const BoxConstraints(minWidth: 36, minHeight: 36)
+            : null,
         suffixIcon: query.hasSearch
             ? IconButton(
                 tooltip: 'Clear search',
@@ -166,9 +216,9 @@ class _SearchField extends StatelessWidget {
         isDense: true,
         filled: true,
         fillColor: Colors.transparent,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.space12,
-          vertical: AppSpacing.space12,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: compact ? AppSpacing.space8 : AppSpacing.space12,
+          vertical: compact ? AppSpacing.space8 : AppSpacing.space12,
         ),
         border: border,
         enabledBorder: border,
@@ -181,42 +231,82 @@ class _SearchField extends StatelessWidget {
 }
 
 class _SortControl extends StatelessWidget {
-  const _SortControl({required this.sort, required this.onChanged});
+  const _SortControl({
+    required this.sort,
+    required this.compact,
+    required this.onChanged,
+  });
 
   final LibrarySort sort;
+  final bool compact;
   final ValueChanged<LibrarySort> onChanged;
+
+  String _labelFor(LibrarySort value) {
+    return switch (value) {
+      LibrarySort.recent => 'Recently read',
+      LibrarySort.title => 'Title',
+      LibrarySort.author => 'Author',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final outline = theme.colorScheme.outline;
+    final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
-    return SegmentedButton<LibrarySort>(
-      segments: [
+    return PopupMenuButton<LibrarySort>(
+      key: const ValueKey('library-sort-menu'),
+      tooltip: 'Sort library',
+      onSelected: onChanged,
+      color: theme.scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+      ),
+      itemBuilder: (context) => [
         for (final value in LibrarySort.values)
-          ButtonSegment<LibrarySort>(
+          PopupMenuItem<LibrarySort>(
             value: value,
-            label: Text(value.label),
+            height: 48,
+            child: Text(
+              _labelFor(value),
+              style: AppTypography.small.copyWith(
+                color: value == sort ? foreground : muted,
+                fontWeight: value == sort ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
           ),
       ],
-      selected: {sort},
-      onSelectionChanged: (selection) => onChanged(selection.first),
-      showSelectedIcon: false,
-      style: ButtonStyle(
-        shape: const WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
-          ),
+      child: Container(
+        constraints: BoxConstraints(
+          minWidth: compact ? 44 : 0,
+          minHeight: compact ? 44 : 48,
         ),
-        side: WidgetStatePropertyAll(
-          BorderSide(color: outline, width: AppBorders.width),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? AppSpacing.space8 : AppSpacing.space12,
         ),
-        minimumSize: const WidgetStatePropertyAll(Size(48, 42)),
-        padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: AppSpacing.space12),
+        decoration: BoxDecoration(
+          border: Border.all(color: outline, width: AppBorders.width),
         ),
-        textStyle: WidgetStatePropertyAll(AppTypography.small),
-        visualDensity: VisualDensity.standard,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (compact)
+              Icon(Icons.sort, size: 18, color: foreground)
+            else ...[
+              Text(
+                'Sort: ${_labelFor(sort)}',
+                style: AppTypography.meta.copyWith(
+                  color: foreground,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.space4),
+            ],
+            if (!compact) Icon(Icons.arrow_drop_down, size: 16, color: muted),
+          ],
+        ),
       ),
     );
   }

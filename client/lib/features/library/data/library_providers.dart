@@ -96,6 +96,11 @@ final activeBookCountProvider = Provider<int?>((ref) {
   return counts.values.fold<int>(0, (total, count) => total + count);
 });
 
+/// Total bytes of active imported book files, for the local storage summary.
+final activeBookBytesProvider = StreamProvider<int>((ref) {
+  return ref.watch(bookRepositoryProvider).watchActiveFileBytes();
+});
+
 /// The summary of the last completed import, until it is dismissed.
 final importReportProvider =
     NotifierProvider<ImportReportNotifier, ImportReport?>(

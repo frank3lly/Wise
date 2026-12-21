@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../library/domain/book_details.dart';
 import '../../library/domain/book_format.dart';
+import '../application/reading_session_tracker.dart';
 import '../data/epub_document_controller.dart';
 import '../data/pdf_reader_document_controller.dart';
+import '../data/reading_session_repository.dart';
 import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
 import 'widgets/epub_reader_surface.dart';
@@ -15,6 +17,22 @@ typedef ReaderDocumentControllerFactory = ReaderDocumentController Function(
   BookDetails book,
   String filePath,
 );
+
+/// Builds the reading time tracker for one opened book. Tests override this.
+typedef ReadingSessionTrackerFactory = ReadingSessionTracker Function(
+  String bookId,
+);
+
+final readingSessionTrackerFactoryProvider =
+    Provider<ReadingSessionTrackerFactory>((ref) {
+      final repository = ref.watch(readingSessionRepositoryProvider);
+      return (bookId) => ReadingSessionTracker(
+        bookId: bookId,
+        repository: repository,
+        idleTimeout: ReadingSessionTracker.defaultIdleTimeout,
+        clock: () => DateTime.now().toUtc(),
+      );
+    });
 
 /// Builds the document surface for an opened book.
 typedef ReaderSurfaceBuilder = Widget Function({

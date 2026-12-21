@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import '../../library/data/library_providers.dart';
 import '../../library/domain/book_details.dart';
 import '../application/highlight_draft_builder.dart';
 import '../application/reader_progress_controller.dart';
+import '../application/reading_session_tracker.dart';
 import '../data/epub_document_controller.dart';
 import '../data/epub_engine_bridge.dart';
 import '../data/pdf_reader_document_controller.dart';
@@ -141,8 +143,12 @@ class _ReaderView extends ConsumerStatefulWidget {
 
 class _ReaderViewState extends ConsumerState<_ReaderView>
     with WidgetsBindingObserver {
+  static const MethodChannel _readerKeysChannel = MethodChannel(
+    'wise/reader_keys',
+  );
   late final ReaderDocumentController _controller;
   late final ReaderProgressController _progress;
+  late final ReadingSessionTracker _sessionTracker;
   StreamSubscription<ReaderPosition>? _positionSubscription;
   StreamSubscription<ReaderSelection?>? _selectionSubscription;
   StreamSubscription<Highlight>? _highlightTapSubscription;
@@ -157,6 +163,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   bool _panelOpen = false;
   String? _openPanelTabId;
   ReaderPreferences _preferences = ReaderPreferences.defaults;
+  bool _zenMode = false;
+  int? _pageTapPointer;
+  Offset? _pageTapStart;
+  Duration? _pageTapStartedAt;
 
   @override
   void initState() {
@@ -171,6 +181,12 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       repository: ref.read(readerRepositoryProvider),
       document: _controller,
     );
+    _sessionTracker = ref.read(readingSessionTrackerFactoryProvider)(
+      widget.book.id,
+    );
+    HardwareKeyboard.instance.addHandler(_onKeyEvent);
+    _readerKeysChannel.setMethodCallHandler(_onPlatformKey);
+    unawaited(_setPlatformReaderActive(true));
     _position = _controller.position;
     _selection = _controller.selection;
     _positionSubscription = _controller.positionStream.listen(_onPosition);
@@ -214,6 +230,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       _initialPage = _progress.initialPage;
     });
     _progress.start();
+    if (!_sessionTracker.isStopped && !_sessionTracker.isDisposed) {
+      _sessionTracker.start();
+    }
   }
 
   Future<void> _markOpened() async {
@@ -230,11 +249,15 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _progress.handleAppLifecycleState(state);
+    _sessionTracker.handleAppLifecycleState(state);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
+    _readerKeysChannel.setMethodCallHandler(null);
+    unawaited(_setPlatformReaderActive(false));
     _positionSubscription?.cancel();
     _selectionSubscription?.cancel();
     _highlightTapSubscription?.cancel();
@@ -244,18 +267,171 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       (controller as Listenable).removeListener(_onControllerChanged);
     }
     unawaited(_progress.dispose());
+    unawaited(_sessionTracker.dispose());
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _setPlatformReaderActive(bool active) async {
+    try {
+      await _readerKeysChannel.invokeMethod<void>('setReaderActive', active);
+    } catch (_) {
+      // Native volume-key forwarding is Android-only and optional in tests.
+    }
+  }
+
+  Future<void> _onPlatformKey(MethodCall call) async {
+    if (!mounted || call.method != 'onVolumeKey') return;
+    _sessionTracker.recordActivity();
+    final direction = call.arguments;
+    if (direction == 'up') {
+      unawaited(_turnPage(next: true));
+    } else if (direction == 'down') {
+      unawaited(_turnPage(next: false));
+    }
+  }
+
+  bool _onKeyEvent(KeyEvent event) {
+    if (event is KeyDownEvent && mounted) {
+      _sessionTracker.recordActivity();
+      final routeIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+      if (routeIsCurrent && !_editingText() && _progressLoaded) {
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.keyZ) {
+          _toggleZen();
+        } else if (_zenMode && key == LogicalKeyboardKey.escape) {
+          _setZen(false);
+        } else if (_isNextPageKey(key)) {
+          unawaited(_turnPage(next: true));
+        } else if (_isPreviousPageKey(key)) {
+          unawaited(_turnPage(next: false));
+        }
+      }
+    }
+    return false;
+  }
+
+  bool _isNextPageKey(LogicalKeyboardKey key) {
+    return key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.pageDown ||
+        key == LogicalKeyboardKey.audioVolumeUp;
+  }
+
+  bool _isPreviousPageKey(LogicalKeyboardKey key) {
+    return key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.pageUp ||
+        key == LogicalKeyboardKey.audioVolumeDown;
+  }
+
+  Future<void> _turnPage({required bool next}) async {
+    if (!mounted || !_progressLoaded) return;
+    final controller = _controller;
+    if (controller is EpubReaderControls) {
+      final controls = controller as EpubReaderControls;
+      if (!controls.isReady) return;
+      if (next) {
+        if (controls.canGoNext) await controls.nextPage();
+      } else if (controls.canGoPrevious) {
+        await controls.previousPage();
+      }
+      return;
+    }
+    if (controller is! PdfReaderControls) return;
+    final controls = controller as PdfReaderControls;
+    if (!controls.isReady) return;
+    final count = controls.pageCount;
+    final current = _position?.locator.sortIndex ?? 1;
+    final target = next ? current + 1 : current - 1;
+    if (count == null || count <= 1 || target < 1 || target > count) return;
+    await controls.goToPage(target);
+  }
+
+  Widget _withAndroidPageTaps(BuildContext context, Widget child) {
+    if (Theme.of(context).platform != TargetPlatform.android) return child;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (event) {
+            _pageTapPointer = event.pointer;
+            _pageTapStart = event.localPosition;
+            _pageTapStartedAt = event.timeStamp;
+          },
+          onPointerUp: (event) {
+            if (_pageTapPointer != event.pointer) return;
+            final start = _pageTapStart;
+            final startedAt = _pageTapStartedAt;
+            _clearPageTap();
+            if (start == null || startedAt == null) return;
+            final delta = event.localPosition - start;
+            if (delta.distance > 16) return;
+            if (event.timeStamp - startedAt >
+                const Duration(milliseconds: 600)) {
+              return;
+            }
+            if (_selection != null && _selection!.isNotEmpty) return;
+            if (constraints.maxWidth <= 0) return;
+            final x = event.localPosition.dx;
+            if (x >= constraints.maxWidth * 0.68) {
+              unawaited(_turnPage(next: true));
+            } else if (x <= constraints.maxWidth * 0.32) {
+              unawaited(_turnPage(next: false));
+            }
+          },
+          onPointerCancel: (event) {
+            if (_pageTapPointer == event.pointer) _clearPageTap();
+          },
+          child: child,
+        );
+      },
+    );
+  }
+
+  void _clearPageTap() {
+    _pageTapPointer = null;
+    _pageTapStart = null;
+    _pageTapStartedAt = null;
+  }
+
+  bool _editingText() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    return focusContext.widget is EditableText ||
+        focusContext.findAncestorWidgetOfExactType<EditableText>() != null ||
+        focusContext.findAncestorWidgetOfExactType<TextField>() != null;
+  }
+
+  void _toggleZen() {
+    _setZen(!_zenMode);
+  }
+
+  void _setZen(bool enabled) {
+    if (_zenMode == enabled) return;
+    setState(() {
+      _zenMode = enabled;
+      if (_zenMode) {
+        _panelOpen = false;
+        _openPanelTabId = null;
+      }
+    });
+  }
+
+  void _recordActivity() {
+    _sessionTracker.recordActivity();
   }
 
   void _onPosition(ReaderPosition position) {
     if (!mounted) return;
     if (position == _position) return;
+    _recordActivity();
     setState(() => _position = position);
   }
 
   void _onSelection(ReaderSelection? selection) {
     if (!mounted) return;
+    _recordActivity();
     setState(() => _selection = selection);
   }
 
@@ -319,6 +495,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   Future<void> _goBack() async {
     await _progress.flush();
+    await _sessionTracker.stop();
     if (!mounted) return;
     final router = GoRouter.of(context);
     if (router.canPop()) {
@@ -560,21 +737,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     final isEpubBook = widget.book.format == BookFormat.epub;
     final panelTabs = _panelTabsFor(isEpubBook);
 
+    final surface = surfaceBuilder(
+      context: context,
+      controller: _controller,
+      filePath: widget.filePath,
+      initialPageNumber: _initialPage,
+      highlights: highlights,
+      onHighlightTap: (highlight) => unawaited(_editHighlight(highlight)),
+      onCreateHighlight: () => unawaited(_createHighlightFromSelection()),
+      onBack: () => unawaited(_goBack()),
+    );
     final readerColumn = Column(
       children: [
-        Expanded(
-          child: surfaceBuilder(
-            context: context,
-            controller: _controller,
-            filePath: widget.filePath,
-            initialPageNumber: _initialPage,
-            highlights: highlights,
-            onHighlightTap: (highlight) => unawaited(_editHighlight(highlight)),
-            onCreateHighlight: () => unawaited(_createHighlightFromSelection()),
-            onBack: () => unawaited(_goBack()),
-          ),
-        ),
-        if (epubControls != null)
+        Expanded(child: _withAndroidPageTaps(context, surface)),
+        if (!_zenMode && epubControls != null)
           _EpubControlsBar(
             controls: epubControls,
             percent: percent,
@@ -586,7 +762,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               unawaited(epubControls.goToFraction(value));
             },
           ),
-        if (pdfControls != null)
+        if (!_zenMode && pdfControls != null)
           _ReaderControlsBar(
             controls: pdfControls,
             currentPage: currentPage,
@@ -603,23 +779,36 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ],
     );
 
-    return Column(
+    final actions = [
+      ..._panelActions(
+        wide,
+        bookmarkCount: bookmarkCount,
+        highlightCount: highlightCount,
+        tabs: panelTabs,
+      ),
+      _ReaderTopBarAction(
+        buttonKey: const ValueKey('reader-action-zen'),
+        icon: _zenMode ? Icons.fullscreen_exit : Icons.fullscreen,
+        label: 'Zen',
+        showLabel: wide,
+        active: _zenMode,
+        onPressed: _toggleZen,
+      ),
+    ];
+
+    final content = Column(
       children: [
-        _ReaderTopBar(
-          title: widget.book.title,
-          onBack: () => unawaited(_goBack()),
-          actions: _panelActions(
-            wide,
-            bookmarkCount: bookmarkCount,
-            highlightCount: highlightCount,
-            tabs: panelTabs,
+        if (!_zenMode)
+          _ReaderTopBar(
+            title: widget.book.title,
+            onBack: () => unawaited(_goBack()),
+            actions: actions,
           ),
-        ),
         Expanded(
           child: Row(
             children: [
               Expanded(child: readerColumn),
-              if (wide && _panelOpen)
+              if (!_zenMode && wide && _panelOpen)
                 Container(
                   key: const ValueKey('reader-panel-side'),
                   width: 340,
@@ -659,6 +848,46 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           ),
       ],
     );
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _recordActivity(),
+      onPointerMove: (_) => _recordActivity(),
+      onPointerSignal: (_) => _recordActivity(),
+      child: Stack(
+        children: [
+          Positioned.fill(child: content),
+          if (_zenMode)
+            Positioned(
+              top: AppSpacing.space8,
+              right: AppSpacing.space8,
+              child: Semantics(
+                button: true,
+                label: 'Exit Zen mode',
+                child: IconButton(
+                  key: const ValueKey('reader-zen-exit'),
+                  tooltip: 'Exit Zen mode (Esc)',
+                  onPressed: () => _setZen(false),
+                  style: IconButton.styleFrom(
+                    foregroundColor: theme.colorScheme.onSurface,
+                    backgroundColor: theme.scaffoldBackgroundColor,
+                    side: BorderSide(
+                      color: theme.colorScheme.outline,
+                      width: AppBorders.width,
+                    ),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(
+                        Radius.circular(AppRadii.none),
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.fullscreen_exit, size: 18),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
@@ -688,7 +917,7 @@ class _ReaderTopBarAction extends StatelessWidget {
     final outline = theme.colorScheme.outline;
     final count = badgeCount;
     if (showLabel) {
-      return TextButton.icon(
+      return TextButton(
         key: buttonKey,
         onPressed: onPressed,
         style: TextButton.styleFrom(
@@ -704,11 +933,21 @@ class _ReaderTopBarAction extends StatelessWidget {
             borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
           ),
           minimumSize: const Size(48, 44),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space8),
-          textStyle: AppTypography.small,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space4),
+          textStyle: AppTypography.meta,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        icon: Icon(icon, size: 18),
-        label: Text(count == null ? label : '$label $count'),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16),
+            const SizedBox(width: 4),
+            Text(
+              count == null ? label : '$label $count',
+              style: AppTypography.meta.copyWith(color: foreground),
+            ),
+          ],
+        ),
       );
     }
     Widget iconWidget = Icon(icon, size: 20);
@@ -761,6 +1000,9 @@ class _ReaderTopBarAction extends StatelessWidget {
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
           ),
+          minimumSize: const Size(44, 44),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         icon: iconWidget,
       ),

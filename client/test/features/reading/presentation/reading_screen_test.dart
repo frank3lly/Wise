@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise/app/app.dart';
 import 'package:wise/core/database/app_database.dart';
+import 'package:wise/core/database/database_providers.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
@@ -12,9 +13,11 @@ import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/library/presentation/widgets/book_cover.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
+import 'package:wise/design/sisyphus_motifs.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 
 import '../../../helpers/fake_reader.dart';
+import '../../../helpers/reading_session_tracker_test_support.dart';
 import '../../../helpers/test_database.dart';
 
 void main() {
@@ -70,9 +73,13 @@ void main() {
   Widget app() {
     return ProviderScope(
       overrides: [
+        appDatabaseProvider.overrideWithValue(database),
         bookRepositoryProvider.overrideWithValue(repository),
         bookStorageProvider.overrideWith((ref) => storage),
         readerRepositoryProvider.overrideWithValue(readerRepository),
+        readingSessionTrackerFactoryProvider.overrideWithValue(
+          createTestSessionTrackerFactory(clock: clock.call),
+        ),
         readerDocumentControllerFactoryProvider.overrideWithValue(
           (book, filePath) => fake,
         ),
@@ -116,7 +123,7 @@ void main() {
 
     expect(find.text('Nothing open.'), findsOneWidget);
     expect(
-      find.text('Open a PDF or EPUB from the library to begin.'),
+      find.text('Open a PDF or EPUB from the library.'),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('reading-go-library')), findsOneWidget);
@@ -143,10 +150,10 @@ void main() {
     expect(find.text('The Quiet Slope'), findsWidgets);
     expect(find.text('Ada Lovelace'), findsWidgets);
     expect(find.byKey(const ValueKey('reading-progress-bar')), findsOneWidget);
-    final bar = tester.widget<LinearProgressIndicator>(
+    final bar = tester.widget<SlopeProgressBar>(
       find.byKey(const ValueKey('reading-progress-bar')),
     );
-    expect(bar.value, closeTo(5 / 12, 1e-9));
+    expect(bar.progress, closeTo(5 / 12, 1e-9));
     expect(find.text('42%'), findsOneWidget);
     expect(find.text('Page 5 of 12'), findsOneWidget);
     expect(find.byKey(const ValueKey('continue-reading')), findsOneWidget);
@@ -176,10 +183,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('75%'), findsOneWidget);
-    final bar = tester.widget<LinearProgressIndicator>(
+    final bar = tester.widget<SlopeProgressBar>(
       find.byKey(const ValueKey('reading-progress-bar')),
     );
-    expect(bar.value, closeTo(0.75, 1e-9));
+    expect(bar.progress, closeTo(0.75, 1e-9));
   });
 
   testWidgets('shows an EPUB continue card, progress and opens the reader', (
@@ -241,10 +248,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('60%'), findsOneWidget);
-    final bar = tester.widget<LinearProgressIndicator>(
+    final bar = tester.widget<SlopeProgressBar>(
       find.byKey(const ValueKey('reading-progress-bar')),
     );
-    expect(bar.value, closeTo(0.6, 1e-9));
+    expect(bar.progress, closeTo(0.6, 1e-9));
     expect(find.text('EPUB'), findsOneWidget);
   });
 

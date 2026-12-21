@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wise/app/app.dart';
 import 'package:wise/core/database/app_database.dart';
 import 'package:wise/core/database/database_providers.dart';
+import 'package:wise/design/brand_marks.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 
@@ -45,11 +46,20 @@ void main() {
 
     expect(find.text('Library'), findsWidgets);
     expect(find.text('No books yet.'), findsOneWidget);
+    expect(find.byType(WiseMark), findsOneWidget);
+    expect(find.text('WISE'), findsOneWidget);
+    expect(find.text('W'), findsNothing);
+    expect(find.text('01'), findsNothing);
 
     await tester.tap(find.text('Statistics'));
     await tester.pumpAndSettle();
 
+    expect(find.text('STATISTICS'), findsOneWidget);
     expect(find.text('No reading time yet.'), findsOneWidget);
+    expect(find.text('Open a book to start counting.'), findsOneWidget);
+    for (final index in ['01', '02', '03', '04']) {
+      expect(find.text(index), findsNothing);
+    }
   });
 
   testWidgets('reaches all four sections from the navigation', (tester) async {
@@ -58,8 +68,8 @@ void main() {
 
     const sections = <String, String>{
       'Reading': 'Nothing open.',
-      'Statistics': 'No reading time yet.',
-      'Settings': 'Defaults for now.',
+      'Statistics': 'Open a book to start counting.',
+      'Settings': 'Local only',
       'Library': 'No books yet.',
     };
 
@@ -81,14 +91,35 @@ void main() {
     await tester.pumpWidget(buildApp());
     await tester.pumpAndSettle();
 
-    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-shell-rail')), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(BottomNavigationBar), findsNothing);
+    expect(find.text('WISE'), findsOneWidget);
 
     tester.view.physicalSize = const Size(400, 800);
     await tester.pumpAndSettle();
 
-    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byKey(const ValueKey('app-shell-rail')), findsNothing);
     expect(find.byType(BottomNavigationBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('reserves status bar space above the top bar on Android', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 44);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    final topBarTop = tester
+        .getTopLeft(find.byKey(const ValueKey('app-top-bar')))
+        .dy;
+    expect(topBarTop, greaterThanOrEqualTo(44));
     expect(tester.takeException(), isNull);
   });
 }

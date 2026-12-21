@@ -26,8 +26,12 @@ import 'package:wise/features/reading/presentation/highlight_colors.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
 
+import 'package:wise/features/reading/application/reading_session_tracker.dart';
+
 import '../../../helpers/fake_epub_bridge.dart';
 import '../../../helpers/fake_epub_reader.dart';
+import '../../../helpers/fake_timers.dart';
+import '../../../helpers/reading_session_tracker_test_support.dart';
 import '../../../helpers/test_database.dart';
 
 void main() {
@@ -85,6 +89,7 @@ void main() {
     ReaderPreferencesRepository? preferencesRepository,
     ReaderDocumentController Function(BookDetails, String)? controllerFactory,
     ReaderSurfaceBuilder? surfaceBuilder,
+    ReadingSessionTrackerFactory? sessionTrackerFactory,
   }) {
     final router = GoRouter(
       initialLocation: '/reader/$bookId',
@@ -107,6 +112,10 @@ void main() {
         bookStorageProvider.overrideWith((ref) => storage),
         readerRepositoryProvider.overrideWithValue(
           progressRepository ?? readerRepository,
+        ),
+        readingSessionTrackerFactoryProvider.overrideWithValue(
+          sessionTrackerFactory ??
+              createTestSessionTrackerFactory(clock: clock.call),
         ),
         readerPreferencesRepositoryProvider.overrideWithValue(
           preferencesRepository ??
@@ -143,6 +152,7 @@ void main() {
     ReaderPreferencesRepository? preferencesRepository,
     ReaderDocumentController Function(BookDetails, String)? controllerFactory,
     ReaderSurfaceBuilder? surfaceBuilder,
+    ReadingSessionTrackerFactory? sessionTrackerFactory,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
@@ -156,6 +166,7 @@ void main() {
         preferencesRepository: preferencesRepository,
         controllerFactory: controllerFactory,
         surfaceBuilder: surfaceBuilder,
+        sessionTrackerFactory: sessionTrackerFactory,
       ),
     );
     if (settle) {
@@ -285,6 +296,47 @@ void main() {
     delayed.gate!.complete();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+  });
+
+  testWidgets('starts tracking after saved EPUB progress loads', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    final delayed = DelayedEpubProgressRepository(database, clock: clock.call);
+    delayed.gate = Completer<void>();
+    final scheduler = FakeTimerScheduler();
+    ReadingSessionTracker? tracker;
+    await pumpReader(
+      tester,
+      progressRepository: delayed,
+      sessionTrackerFactory: createTestSessionTrackerFactory(
+        clock: clock.call,
+        timerScheduler: scheduler,
+        onCreated: (created) => tracker = created,
+      ),
+      settle: false,
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('reader-progress-loading')),
+      findsOneWidget,
+    );
+    expect(tracker, isNotNull);
+    expect(tracker!.isStarted, isFalse);
+    expect(scheduler.activeCount, 0);
+
+    delayed.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fake-epub-surface')), findsOneWidget);
+    expect(tracker!.isStarted, isTrue);
+    expect(tracker!.isActive, isTrue);
+    expect(scheduler.activeCount, 1);
+
+    await tester.tap(find.byKey(const ValueKey('reader-back')));
+    await tester.pumpAndSettle();
+    expect(tracker!.isStopped, isTrue);
   });
 
   testWidgets('EPUB reader shows chapter, navigation and progress slider', (
@@ -437,7 +489,15 @@ void main() {
     );
     expect(
       tester
-          .widget<ChoiceChip>(find.byKey(const ValueKey('style-theme-night')))
+          .widget<Semantics>(
+            find
+                .ancestor(
+                  of: find.byKey(const ValueKey('style-theme-night')),
+                  matching: find.byType(Semantics),
+                )
+                .first,
+          )
+          .properties
           .selected,
       isTrue,
     );

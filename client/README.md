@@ -1,11 +1,16 @@
 # Wise client
 
 The Wise client is a Flutter application for Android and Windows. It is
-the reading application: it holds the local library, opens PDF books, remembers
-reading progress, and stores bookmarks and highlights with notes. This version
-contains the application shell, navigation, design tokens, the monochrome theme,
-the bundled typefaces, the local library, and both the PDF and EPUB readers.
-Reading statistics and sync are added in later stages.
+the reading application: it holds the local library, opens PDF and EPUB books,
+remembers reading progress, stores bookmarks and highlights with notes, records
+local reading sessions, shows local statistics and keeps a local-first Settings
+screen. This version contains the application shell, navigation, design tokens,
+the monochrome theme, the Sisyphus brand marks/icons/splash, the bundled
+typefaces, the local library, both readers, reading time tracking, the
+Statistics dashboard and Settings, aligned with the design reference.
+Wise works locally by default: no server is required for the library, readers,
+reading time tracking, statistics or settings. Sync with an optional server
+arrives in later stages.
 
 ## Requirements
 
@@ -69,13 +74,46 @@ development host, so the Windows debug build is verified on a Windows machine.
 ## Application shell
 
 - Library, Reading, Statistics and Settings are the four top-level sections.
-- Below 720 logical pixels wide, the shell uses a bottom navigation bar.
-- At 720 logical pixels and wider, the shell uses a navigation rail.
+- No numeric `01`–`04` section indices are rendered next to titles, navigation
+  items, top bars or headers anywhere in the client.
+- Below 720 logical pixels wide, the shell uses a bottom navigation bar with
+  crisp monochrome line icons and a 2 px white indicator bar above the active
+  tab.
+- At 720 logical pixels and wider, a 236 px custom sidebar rail replaces the
+  former boxed `W` placeholder: it shows `WiseMark`, `WISE` and the boulder-`o`
+  `ONE MORE PAGE.` tagline, four sharp nav rows with inverted white active
+  fill and live local counts (books, reading percent, 30-day time) that hide
+  when zero.
+- A minimal `WISE / SECTION` breadcrumb top bar stays local-first and respects
+  the system status bar safe area on Android so it never overlaps battery,
+  network or notification icons. No fake sync card, device list, ping or
+  `Sync now` action is present; those belong to stage 800.
 - The selected section is preserved by an indexed navigation shell, so moving
   between sections does not reset their state.
 - The application uses the dark monochrome chrome. Book reading surfaces use
   their own Night, Light and Sepia themes while the chrome stays monochrome.
 - The chrome uses IBM Plex Mono and book titles use Literata.
+
+## Brand assets and design system
+
+- Android launcher icons use the Sisyphus exports from `design/brand/icons/png/`
+  for every density, plus `mipmap-anydpi-v26/ic_launcher.xml` with adaptive
+  background, foreground and Android 13 monochrome layers. The launch screen is
+  solid `#000000` with the centered stencil mark in both day and night themes,
+  with no white flash. Windows uses `design/brand/icons/wise.ico` and a black
+  window background brush.
+- `lib/design/brand_marks.dart` provides `WiseMark` (primary multi-tone mark),
+  `WiseStencilMark` (one-colour stencil for empty states and About) and
+  `WiseWordmark`, all drawn with `CustomPainter` without `flutter_svg`.
+- `lib/design/sisyphus_motifs.dart` provides the restrained boulder-as-`o`
+  `BoulderText` / `BoulderTagline` (with full readable semantics), `SlopeRule`,
+  `SlopePatternBackdrop` for empty states and `SlopeProgressBar` for Continue
+  cards. Motion respects `MediaQuery.disableAnimations`.
+- Tokens add `stone`, `sepia`, `space64`, `space96`, `space128`, `AppMotion`
+  durations/easing, aligned `h2`/`h3` sizes and a `displayHero` helper.
+- The Statistics screen adds the Sisyphus `JourneySlopeChart`: a quiet
+  monochrome climb line derived from real daily durations, with a boulder at
+  the latest point and a readable summary semantic label.
 
 ## Typefaces
 
@@ -119,6 +157,16 @@ Tables:
   `line_height`, a wire margin (`narrow`, `standard`, `wide`), a wire theme
   (`night`, `light`, `sepia`) and `updated_at`. Defaults are returned when the
   row is absent; no default row is inserted by the migration.
+- `reading_sessions`: append-only measured reading segments with `id`, `book_id`
+  (foreign key to `books.id`), UTC `started_at` and `ended_at`,
+  `duration_seconds`, UTC `created_at` and `updated_at`, nullable `deleted_at`
+  and nullable `device_id`. Indexes cover `book_id` (`reading_sessions_book`)
+  and `started_at` (`reading_sessions_started`).
+- `app_settings`: one optional row (`id = 1`) with nullable `server_url` and
+  UTC `updated_at`. The row stores the normalized optional server address or
+  null for local-only mode. No default row is inserted when the database is
+  created or migrated; `AppSettingsRepository` returns `AppSettings.defaults`
+  until the first save.
 
 Book and cover paths in the database are relative to the application support
 directory, so moving the application container does not break the library.
@@ -126,13 +174,24 @@ Reading statuses are stored with their wire values (`to_read`, `reading`,
 `finished`, `paused`, `abandoned`). Date-time values are stored as ISO 8601
 text in UTC. Reader colour values are stored with their wire names.
 
-The schema is version 3. Version 1 databases upgrade in place through version
-2 and version 3 without losing their books, authors, links or reader rows; the
-version 2 to 3 migration creates `reader_preferences` without inserting a
-default row. A later stage that changes a table must bump `schemaVersion` and
-add a migration to the `MigrationStrategy` in
+The schema is version 5. Version 1 databases upgrade in place through versions
+2, 3, 4 and 5 without losing their books, authors, links, reader rows or
+sessions; the version 2 to 3 migration creates `reader_preferences` without
+inserting a default row, the version 3 to 4 migration creates
+`reading_sessions` and its indexes, and the version 4 to 5 migration creates
+`app_settings` without inserting a row. A later stage that changes a table must
+bump `schemaVersion` and add a migration to the `MigrationStrategy` in
 `lib/core/database/app_database.dart`; installed databases are migrated in
 place, never recreated.
+
+Reading sessions use UUID version 4 identifiers, UTC timestamps and a nullable
+`deviceId` that stays empty until sync exists. Sessions are append-only:
+completed rows are never updated or tombstoned in this stage. A segment that
+crosses local midnight is split into one row per local calendar day at the
+midnight boundary, and each row's duration is the whole seconds in that part
+floored, never rounded up. Removing a book still tombstones its progress,
+bookmarks and highlights, but its session history stays in storage under the
+kept book row so future per-book totals can use the stored title.
 
 ### Reading data conventions
 
@@ -231,27 +290,42 @@ comes from its manifest. Books without a cover keep an empty `coverPath`.
 
 The Library section is the real shelf:
 
-- Import is available from the page header and from the empty state.
+- The solid white `+ Import` action is available from the page header and from
+  the empty state.
+- The header shows live local `In progress` and `Finished` counts on wide
+  windows. No filler description is rendered; the section opens directly on
+  the canvas with a hairline divider.
 - Search matches titles, subtitles and author names, case-insensitively. The
   search field stays focused while results update, and clearing it restores the
   shelf.
-- Sort offers Recent, Title and Author. Recent uses the last opened date when
-  present and falls back to the import date. Title and author sorts ignore case.
-- Status chips cover All, To read, Reading, Finished, Paused and Abandoned and
-  show live counts. Deleted books are excluded.
-- Below 720 logical pixels the shelf is a one-column list with 64 by 96 cover
+- Filter chips use solid white selected fill with ink text and transparent
+  outlined unselected states, with uppercase labels and live counts. Sort is a
+  compact sharp dropdown (`Sort: Recently read ▾`) for Recent, Title and Author.
+  On compact screens the search field and sort icon share one row and the filter
+  chips use a shorter single scrolling row, reclaiming vertical space on phones
+  while wide desktop keeps the fuller layout.
+- When the last opened book exists and no search is active, a bordered
+  `Continue Reading` hero card sits above the shelf with cover, percentage,
+  title, author, `SlopeProgressBar` and Resume action. The Reading section
+  reuses the same card. On both phones and desktop, scrolling down smoothly
+  compacts the Library card into a slim resume bar to free space for books;
+  returning to the top expands it again.
+- Book cards show their format tag, status/percent line and a thin 2 px
+  reading-progress bar backed by the real stored progress. Grid cards keep the
+  cover rule and clean typography below without a box around the whole card.
+- Missing covers use `FallbackBookCover` with ten deterministic monochrome
+  variants (`moon`, `stamp`, `lines`, `grid`, `rings`, `slope`, `type`, `paper`,
+  `indexCard`, `bars`) selected stably from the book identifier. Light paper
+  variants use ink text; dark variants keep paper text.
+- Below 720 logical pixels the shelf is a one-column list with 72 by 108 cover
   thumbnails. From 720 to 1099 it is a four-column grid; at 1100 and wider it is
-  a six-column grid. The grids scroll lazily and cover cards keep a 2:3 cover.
-- The empty, no-results, loading and database-error states each have a clear
-  message and action.
-- While an import runs, the screen shows the current file and remaining count
-  and disables the import button. When it finishes, a summary shows imported,
-  duplicate and failed counts; duplicates name the existing book and failures
-  name the file and the reason. A cancelled picker shows nothing.
+  a six-column grid. The grids scroll lazily and keep a 2:3 cover.
+- The empty, no-results, loading and database-error states each have terse
+  copy. Empty states show the stencil mark over a quiet slope backdrop and omit
+  redundant footnotes.
 
-`FallbackBookCover` draws the moon, slope, stone and reader from the design
-reference with a `CustomPainter` and places the title in Literata and the author
-in IBM Plex Mono. It is used whenever a cover file is missing or unreadable.
+`FallbackBookCover` draws monochrome cover artwork with a `CustomPainter` and
+places the title in Literata and the author in IBM Plex Mono.
 
 ## Book details
 
@@ -260,25 +334,18 @@ the Library navigation item stays selected and going back returns to the same
 search, sort and status filter. An unknown or removed identifier shows a
 not-found state with a back action instead of crashing.
 
-The details screen shows the cover, title, subtitle, authors in their stored
-order, format, file size, page count when the file provides one, import date,
-reading status, rating and description. On wide windows it uses two columns
-with the cover and controls on the left; on compact windows it is one scrolling
-column. Long descriptions scroll with the page.
+The details screen shows a crisp kicker (`EPUB / 42 PP / READING`), the cover,
+title, subtitle, authors, inline tag pills for format, file size, page count
+and a solid progress badge, plus a thin progress strip directly above the
+full-width solid `Read` / `Continue reading` action. Status controls use sharp
+inverted chips; rating 1–5 and removal stay local.
 
-- Reading status can be changed between all five statuses. The first move to
-  Reading records `startedAt`; the first move to Finished records `finishedAt`;
-  leaving Finished clears it; `startedAt` is never cleared.
-- The five rating marks store 1 to 5. Selecting the current rating again clears
-  it to unrated.
-- Removing a book first writes the `deletedAt` tombstone, then deletes the local
-  book file and cover. The shelf and status counts stop showing the row
-  immediately, but the tombstone stays in SQLite. If a file cannot be deleted,
-  the book is still hidden and the failure is reported; the tombstone is not
-  undone. There is no undo.
-
-`LibraryManagementService` owns that write order so the screen never touches the
-file system directly.
+The live `Notes & highlights` preview reads SQLite highlights for the book and
+shows each quote with a colored vertical accent bar, optional note and page or
+chapter label; an empty list shows `No highlights yet.` without inventing
+content. Removing a book opens a tightened confirmation (`Deletes the local
+file and cover. This cannot be undone.`), tombstones its reader rows and
+deletes its local files.
 
 ## PDF reader
 
@@ -522,16 +589,24 @@ affect book content, while the Flutter chrome stays monochrome:
 
 ### Current status
 
-Stage 400 is complete. The engine gate is approved: the spike passed on a
-fresh Android 36 emulator and on Windows using Visual Studio Build Tools 2022,
-NuGet CLI, Developer Mode, the WebView2 runtime and Flutter 3.50.2 for Windows.
-The final Windows debug build and manual EPUB checks (pagination, selection,
-typography, themes, search, bookmarks, highlights and progress) passed on the
-Windows host; Android manual checks passed on a fresh API 36 emulator. The
-engine host, bridge, document controller, shared reader shell and EPUB reader
-are in place with local typography preferences, progress and continue-reading
-entry points, search, bookmarks, highlights and notes. Reading sessions,
-statistics and sync remain for later stages.
+Stage 500 is complete. The client has the local library, PDF and EPUB readers,
+progress, bookmarks, highlights, reading preferences, honest local reading
+sessions with local-midnight splitting, the Statistics dashboard with 7, 30 and
+90 day ranges, and a local-first Settings screen with an optional stored Render
+address. The database schema is version 5 with `reading_sessions` and
+`app_settings`. The EPUB engine gate remains approved from stage 400: the spike
+passed on a fresh Android 36 emulator and on Windows using Visual Studio Build
+Tools 2022, NuGet CLI, Developer Mode, the WebView2 runtime and Flutter 3.50.2
+for Windows, and the final Windows debug build and manual EPUB checks passed on
+the Windows host while Android manual checks passed on a fresh API 36 emulator.
+Reading, tracking, statistics and Settings need no server and make no network
+requests in this stage. The stage 500 Windows debug build and desktop smoke
+checks passed on the Windows host with Flutter 3.50.2, Visual Studio Build
+Tools 2022, Developer Mode, NuGet CLI and the WebView2 runtime: the app
+launched, migrated and kept the existing library, showed the empty Statistics
+state and saved and cleared the optional server address in Settings. Sync and
+the server stages remain for later work; the optional server address is
+stored only and is not contacted or tested yet.
 
 ## Shared reader shell and EPUB reader
 
@@ -585,6 +660,172 @@ reload.
   the same debounce/commit/lifecycle/back/dispose rules as PDF progress, and
   remains local (not synced) in this stage.
 
+## Reading time tracking
+
+The reader measures active reading time locally for one open book. A reading
+session is one continuous active segment with UTC start and end timestamps and
+a whole-second duration.
+
+- Tracking starts after saved progress has loaded and the reader view is shown.
+  Missing books, missing files, loading errors and the loading state never start
+  a tracker.
+- Activity is any pointer down, pointer move, scroll wheel/pointer signal,
+  keyboard key-down event, document position change or selection change inside
+  the reader. While active, activity restarts the idle timer.
+- The default idle timeout is two minutes. It is exposed as
+  `ReadingSessionTracker.defaultIdleTimeout`, injectable through the tracker
+  constructor for tests, and is not a user setting. When it expires, the active
+  segment is finalized at that moment and counting stops; the gap is excluded
+  until new activity starts a new segment.
+- App lifecycle states `inactive`, `hidden`, `paused` and `detached` finalize
+  the active segment immediately and cancel the idle timer. `resumed` starts a
+  new segment only while the reader is still open and tracking was not already
+  idle-paused. Idle-paused tracking stays idle across background and resume
+  until activity arrives.
+- Back and disposal finalize the active segment and await pending saves.
+  Stopping and disposing are idempotent; late activity or lifecycle events are
+  ignored and no callbacks or timers run after disposal.
+- Sessions are written once through `ReadingSessionRepository.recordSegment`
+  and pending segments are queued in order. A failed write reports through an
+  optional `onSaveError` callback without interrupting reading, stays pending
+  and retries on a later transition or stop. Successful writes are removed from
+  the queue so stop and dispose never create duplicate rows. Non-positive
+  segments (including a clock moving backwards) are dropped quietly; short
+  positive segments are passed to the repository, which floors to whole seconds
+  and writes no row under one second.
+- The reader layer provides an injectable `readingSessionTrackerFactoryProvider`
+  so tests use fake clocks, timer schedulers and repositories instead of real
+  wall time. Reading sessions are local-only in this stage and are not synced
+  or uploaded yet.
+
+## Reader page turning
+
+- Android volume keys turn pages: volume up moves to the next page and volume
+  down moves to the previous page. `MainActivity` forwards volume keys through
+  the `wise/reader_keys` channel only while a reader is active, so system
+  volume still works elsewhere.
+- On Windows and other desktop keyboards, Right/Down (and PageDown) move
+  forward while Left/Up (and PageUp) move backward. Arrow and volume shortcuts
+  are ignored while a text field or dialog has focus.
+- On Android, tapping the right 32% of the reading surface turns to the next
+  page and tapping the left 32% turns back; taps in the center, drags, active
+  text selections and reader chrome are untouched. Both PDF and EPUB readers
+  use the same page-turn path as the visible navigation controls.
+
+## Reader Zen mode and visual polish
+
+- The reader top bar includes a `Zen` toggle (`reader-action-zen`). Zen mode
+  hides the top bar and bottom controls so the book fills the viewport; a
+  floating restore control (`reader-zen-exit`) remains available on touch and
+  compact layouts. Keyboard `Z` toggles Zen when no text input is focused and
+  `Esc` exits Zen before any back action. Session tracking and progress saving
+  continue normally in Zen mode.
+- The EPUB Style panel uses miniature Night/Light/Sepia theme preview cards
+  with sample line bars and inverted selected labels instead of tiny color
+  swatches. Highlights panels use a 3 px vertical colored accent bar beside
+  each quote.
+
+## Local statistics
+
+Statistics are computed on demand from `reading_sessions` joined with `books`;
+there are no stored totals tables and no materialization step. The query works
+entirely offline and updates reactively when sessions are recorded or book
+titles change.
+
+- Sessions are attributed to the local calendar date of their UTC `started_at`
+  converted to device local time. A segment recorded at local midnight belongs
+  to the new day, and midnight splitting in the session repository keeps stored
+  rows from crossing local days.
+- The 7, 30 and 90 day ranges are inclusive and end on today. Daily entries
+  cover every calendar day in the range in order, with zero duration and zero
+  sessions for days without reading. Day arithmetic uses local calendar date
+  construction rather than fixed durations.
+- Range totals, session counts, average session, best day, daily entries and
+  per-book totals only include active positive sessions whose attributed day is
+  inside the range. Zero, negative and tombstoned session rows are ignored.
+- Average session duration is total seconds divided by session count rounded to
+  the nearest whole second, or zero with no sessions. Best day is the day with
+  the largest positive duration in range; ties choose the earlier day, and it
+  is null when the range has no reading.
+- Per-book totals sum range sessions, count sessions and set `lastReadAt` to the
+  latest session `endedAt` in the range (UTC). Entries are ordered by duration
+  descending, then lower-cased title ascending, then book identifier ascending.
+  Removed books keep their session history in totals under the stored title.
+- Current and longest streaks use all active positive sessions across recorded
+  history, independent of the selected range. A reading day is a local calendar
+  day with positive total duration. Longest streak is the longest run of
+  consecutive reading days. Current streak counts consecutive reading days
+  ending today when today has reading; if today has none but yesterday does, it
+  counts the run ending yesterday, otherwise it is zero.
+- `hasReadingHistory` distinguishes a completely empty session history from a
+  selected range with no reading. Statistics need no server or network.
+
+## Statistics screen
+
+The Statistics section is a local dashboard backed by `statisticsProvider` and
+computed on demand from real SQLite sessions; no illustrative numbers or
+network calls are used.
+
+- The hero strip uses display-scale total reading time with smaller muted `h`
+  and `m` units, the selected range label, and a previous-period delta line
+  computed from the preceding range (omitted when both periods are empty).
+- The Current streak block shows the real day count, a 14-day square strip
+  (`streak-days`) with hollow zero days, solid reading days and a framed today,
+  and compact Sessions, Avg. session, Best day and Longest streak metrics.
+- The Reading journey band shows `JourneySlopeChart`, a restrained monochrome
+  climb line from the selected range's daily totals. Active days climb
+  proportionally, zero days slip gently while staying bounded above the
+  baseline, the latest point carries a boulder dot and a full summary is
+  exposed to accessibility.
+- `Daily reading` keeps the `stats-bar-<YYYY-MM-DD>` bar keys and semantics
+  labels, adds subtle horizontal guide lines, and puts the joined `7d / 30d /
+  90d` segmented control below the chart. The default range is 30 days.
+- `Reading days` shows a 7-row by 16-column (112-day) monochrome heatmap of
+  real daily intensity from 0 through 4 with a Less/More legend. A quiet
+  `All time` note covers streaks without repeating sentences.
+- `Recent sessions` lists the latest real active sessions with short local
+  date, Literata book title and duration (no fabricated pages column).
+- `Time of day` splits selected-range reading into Morning 06–12, Afternoon
+  12–18, Evening 18–23 and Night 23–06 from each session's local start hour,
+  with real duration shares and thin bars.
+- `Per book` uses compact tabular rows: stored title and session count left,
+  thin proportional bar middle, formatted time right. Removed books keep their
+  history under the stored title.
+- Empty history shows the stencil-mark empty state `No reading time yet.` with
+  `Open a book to start counting.` and no fabricated numbers. A selected range
+  without reading keeps the dashboard, zero values, range selector and clear
+  in-card messages. Loading shows `stats-loading`; errors show `stats-error`
+  with a Retry that refreshes the selected range.
+- All screens remain overflow-free at 360, 800 and 1400 logical pixels.
+
+## Settings and optional server address
+
+The Settings section is local-first, with a balanced two-column grid at 720
+logical pixels and wider and a single column on compact screens. It contains
+only real local features; sync status, ping, devices and `Sync now` remain
+deferred to stage 800.
+
+- **Reading**: Night/Light/Sepia preview cards shared with the reader Style
+  panel and `S / M / L / XL` type-size shortcuts (16/19/22/25 px) wired directly
+  to `ReaderPreferencesRepository`.
+- **Storage**: live active book count and total local book-file bytes from
+  SQLite (`N books · X MB`), with no fake export or cache controls.
+- **Optional server**: local-first status `Local only` / `Server address
+  saved`, generalized copy with no Render hardcoding, URL field with
+  `https://your-server.example.com` hint and `Save address` / `Use local only`
+  actions. Accepted addresses are absolute `http`/`https` URLs with a host and
+  no credentials, query or fragment; normalization trims whitespace, lowercases
+  scheme and host, removes trailing slashes and preserves optional paths and
+  explicit ports. Invalid input shows `settings-server-error`, writes nothing
+  and keeps the previous value. `Server address saved.` and quiet clear
+  confirmations follow successful writes. The address is stored locally only:
+  no HTTP request, connection test, ping or sync uses it.
+- **About**: Wise mark, name, boulder-`o` `One more page.` tagline, version
+  `1.0.0` and a quiet slope rule.
+- Stream loading/error states keep `settings-loading`, `settings-error` and
+  Retry. Typing is preserved while unchanged stream data arrives. Touch targets
+  are at least 48 logical pixels and 360/800/1400 layouts do not overflow.
+
 ## Known limits
 
 - Reflowable EPUB 2 and 3 are the target. Fixed-layout, DRM-protected,
@@ -614,11 +855,30 @@ reload.
 - EPUB highlights, notes, progress, bookmarks and reading preferences are
   local-only and are not synced yet. A highlight must fit in one rendered
   section; cross-section highlights are out of scope.
-- Reading sessions, time tracking and statistics arrive in stage 500.
-- Sync with the server arrives after the local readers and statistics.
+- Reading time is measured locally while a book is open in the foreground. The
+  two minute idle timeout is fixed and is not a user setting.
+- Sessions are append-only and local-only in this stage; there is no manual
+  session editing, deletion, export or upload yet.
+- Statistics are computed locally from stored sessions and use local calendar
+  days; server-computed statistics arrive in later stages.
+- Removing a book preserves its historical reading time under the stored book
+  title.
+- The optional server address is stored locally for future sync and is not
+  contacted, tested or used for synchronization in this stage; no server is
+  required for the client.
+- Existing limits for PDF OCR, EPUB formats and engine requirements still
+  apply.
+- No `01`–`04` numeric title indices are used anywhere; all descriptions stay
+  terse. Statistics heatmap, journey chart, recent sessions and time-of-day
+  panels derive from real local SQLite rows only.
+- Sync status, server ping, device lists and `Sync now` remain out of scope for
+  stage 550 and belong to stage 800; no fake sync UI is shown.
 - Manual Android checks need a physical device or a fresh emulator; the
   `wise_api36` emulator was unstable during the library work and may need a
-  fresh data wipe before manual checks.
+  fresh data wipe before manual checks. Windows builds cannot be produced on
+  the Linux development host; they require a Windows host with Visual Studio,
+  Developer Mode, NuGet CLI and the WebView2 runtime. The Windows project is
+  present, and the stage 500 Windows debug build passed on the Windows host.
 
 ## Tests and generated code
 
@@ -667,12 +927,17 @@ client/
       library/domain/       Library value types
       library/data/         Repository and import pipeline
       library/presentation/library_screen.dart
-      reading/domain/       Locators, reader documents, search and annotations
-      reading/data/         Reader repositories, pdfrx/EPUB controllers, engine host and bridge
-      reading/application/  Progress controller and draft builders
-      reading/presentation/ Reader shell, panels, sheets, location labels and Reading section
-      stats/presentation/stats_screen.dart
-      settings/presentation/settings_screen.dart
+      reading/domain/       Locators, documents, search, annotations and reading sessions
+      reading/data/         Reader and session repositories, pdfrx/EPUB controllers, engine host and bridge
+      reading/application/  Progress controller, reading session tracker and draft builders
+      reading/presentation/ Reader shell, panels, preview cards, Zen mode and Reading section
+      stats/domain/         CalendarDay, ranges, daily, book, heatmap, recent and time-of-day types
+      stats/data/           On-demand local statistics aggregation repository
+      stats/presentation/   Statistics screen, bar chart, journey chart and formatting helpers
+      settings/domain/      Server address normalization and AppSettings value type
+      settings/data/        Local app settings repository
+      settings/presentation/Settings screen with Reading, Storage, Server and About panels
+      design/               Tokens, theme, brand marks and Sisyphus motifs
     shared/
       widgets/
         section_scaffold.dart
