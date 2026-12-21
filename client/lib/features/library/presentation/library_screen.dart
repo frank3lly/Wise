@@ -23,6 +23,7 @@ class LibraryScreen extends ConsumerStatefulWidget {
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   late final TextEditingController _searchController;
   bool _importRunning = false;
+  bool _heroCollapsed = false;
 
   @override
   void initState() {
@@ -77,6 +78,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     ref.invalidate(statusCountsProvider);
   }
 
+  void _handleScroll(ScrollNotification notification) {
+    bool? next;
+    if (notification is ScrollUpdateNotification) {
+      final delta = notification.scrollDelta ?? 0;
+      if (delta > 1 && notification.metrics.pixels > 4) {
+        next = true;
+      } else if (delta < -1 && notification.metrics.pixels <= 4) {
+        next = false;
+      }
+    } else if (notification is ScrollEndNotification &&
+        notification.metrics.pixels <= 0) {
+      next = false;
+    }
+    if (next != null && next != _heroCollapsed && mounted) {
+      setState(() => _heroCollapsed = next!);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final query = ref.watch(libraryQueryProvider);
@@ -109,6 +128,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             statusCounts: counts.asData?.value,
             onSearchChanged: (value) {
               ref.read(libraryQueryProvider.notifier).setSearch(value);
+              if (value.trim().isNotEmpty && _heroCollapsed) {
+                setState(() => _heroCollapsed = false);
+              }
             },
             onClearSearch: _clearSearch,
             onSortChanged: (sort) {
@@ -138,22 +160,37 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       AppSpacing.space16,
                       0,
                     ),
-                    child: ContinueReadingCard(
-                      book: lastOpened,
-                      keyPrefix: 'library',
-                      buttonLabel: 'Resume',
-                      cardKey: const ValueKey('library-continue-card'),
-                      buttonKey: const ValueKey('library-resume-book'),
+                    child: AnimatedSize(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : AppMotion.normal,
+                      curve: AppMotion.curve,
+                      alignment: Alignment.topCenter,
+                      child: _heroCollapsed
+                          ? CompactContinueReadingCard(book: lastOpened)
+                          : ContinueReadingCard(
+                              book: lastOpened,
+                              keyPrefix: 'library',
+                              buttonLabel: 'Resume',
+                              cardKey: const ValueKey('library-continue-card'),
+                              buttonKey: const ValueKey('library-resume-book'),
+                            ),
                     ),
                   ),
                 Expanded(
-                  child: _Shelf(
-                    books: books,
-                    counts: counts,
-                    onImport: _startImport,
-                    onReset: _resetQuery,
-                    onRetry: _retry,
-                    onOpen: (book) => context.push('/library/${book.id}'),
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      _handleScroll(notification);
+                      return false;
+                    },
+                    child: _Shelf(
+                      books: books,
+                      counts: counts,
+                      onImport: _startImport,
+                      onReset: _resetQuery,
+                      onRetry: _retry,
+                      onOpen: (book) => context.push('/library/${book.id}'),
+                    ),
                   ),
                 ),
               ],

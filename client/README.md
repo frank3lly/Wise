@@ -84,9 +84,10 @@ development host, so the Windows debug build is verified on a Windows machine.
   `ONE MORE PAGE.` tagline, four sharp nav rows with inverted white active
   fill and live local counts (books, reading percent, 30-day time) that hide
   when zero.
-- A minimal `WISE / SECTION` breadcrumb top bar stays local-first. No fake sync
-  card, device list, ping or `Sync now` action is present; those belong to
-  stage 800.
+- A minimal `WISE / SECTION` breadcrumb top bar stays local-first and respects
+  the system status bar safe area on Android so it never overlaps battery,
+  network or notification icons. No fake sync card, device list, ping or
+  `Sync now` action is present; those belong to stage 800.
 - The selected section is preserved by an indexed navigation shell, so moving
   between sections does not reset their state.
 - The application uses the dark monochrome chrome. Book reading surfaces use
@@ -300,10 +301,15 @@ The Library section is the real shelf:
 - Filter chips use solid white selected fill with ink text and transparent
   outlined unselected states, with uppercase labels and live counts. Sort is a
   compact sharp dropdown (`Sort: Recently read ▾`) for Recent, Title and Author.
+  On compact screens the search field and sort icon share one row and the filter
+  chips use a shorter single scrolling row, reclaiming vertical space on phones
+  while wide desktop keeps the fuller layout.
 - When the last opened book exists and no search is active, a bordered
   `Continue Reading` hero card sits above the shelf with cover, percentage,
   title, author, `SlopeProgressBar` and Resume action. The Reading section
-  reuses the same card.
+  reuses the same card. On both phones and desktop, scrolling down smoothly
+  compacts the Library card into a slim resume bar to free space for books;
+  returning to the top expands it again.
 - Book cards show their format tag, status/percent line and a thin 2 px
   reading-progress bar backed by the real stored progress. Grid cards keep the
   cover rule and clean typography below without a box around the whole card.
@@ -691,6 +697,20 @@ a whole-second duration.
   so tests use fake clocks, timer schedulers and repositories instead of real
   wall time. Reading sessions are local-only in this stage and are not synced
   or uploaded yet.
+
+## Reader page turning
+
+- Android volume keys turn pages: volume up moves to the next page and volume
+  down moves to the previous page. `MainActivity` forwards volume keys through
+  the `wise/reader_keys` channel only while a reader is active, so system
+  volume still works elsewhere.
+- On Windows and other desktop keyboards, Right/Down (and PageDown) move
+  forward while Left/Up (and PageUp) move backward. Arrow and volume shortcuts
+  are ignored while a text field or dialog has focus.
+- On Android, tapping the right 32% of the reading surface turns to the next
+  page and tapping the left 32% turns back; taps in the center, drags, active
+  text selections and reader chrome are untouched. Both PDF and EPUB readers
+  use the same page-turn path as the visible navigation controls.
 
 ## Reader Zen mode and visual polish
 

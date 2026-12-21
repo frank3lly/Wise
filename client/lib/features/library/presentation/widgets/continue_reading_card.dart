@@ -161,3 +161,99 @@ class ContinueReadingCard extends ConsumerWidget {
     );
   }
 }
+
+/// A slim Continue Reading bar shown after the Library shelf starts scrolling.
+class CompactContinueReadingCard extends ConsumerWidget {
+  const CompactContinueReadingCard({super.key, required this.book});
+
+  final LibraryBook book;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final outline = theme.colorScheme.outline;
+    final progress = ref.watch(readerProgressProvider(book.id)).asData?.value;
+    final percent = (progress?.percent ?? 0).clamp(0.0, 1.0);
+    final percentLabel = '${(percent * 100).round()}%';
+
+    return Container(
+      key: const ValueKey('library-continue-card'),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceDark,
+        border: Border.all(color: outline, width: AppBorders.width),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('library-continue-compact'),
+          onTap: () => GoRouter.of(context).push('/reader/${book.id}'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.space12,
+              vertical: AppSpacing.space8,
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 36,
+                  child: BookCover(
+                    title: book.title,
+                    author: book.authorLine,
+                    coverPath: book.coverPath,
+                    seed: book.id,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.space12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'CONTINUE READING',
+                        style: AppTypography.micro.copyWith(
+                          color: muted,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bookTitle.copyWith(
+                          fontSize: 16,
+                          color: foreground,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.space8),
+                SizedBox(
+                  width: 64,
+                  child: SlopeProgressBar(
+                    key: const ValueKey('library-progress-bar'),
+                    progress: percent,
+                    height: 18,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.space4),
+                Text(
+                  percentLabel,
+                  key: const ValueKey('library-progress-percent'),
+                  style: AppTypography.small.copyWith(color: foreground),
+                ),
+                const SizedBox(width: AppSpacing.space8),
+                Icon(Icons.arrow_forward, size: 16, color: foreground),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

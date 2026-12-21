@@ -152,7 +152,10 @@ class AppShell extends ConsumerWidget {
           Expanded(
             child: Column(
               children: [
-                _TopBar(section: _labels[current]),
+                SafeArea(
+                  bottom: false,
+                  child: _TopBar(section: _labels[current]),
+                ),
                 Expanded(child: navigationShell),
               ],
             ),
@@ -170,7 +173,7 @@ class AppShell extends ConsumerWidget {
     return Scaffold(
       body: Column(
         children: [
-          _TopBar(section: _labels[current]),
+          SafeArea(bottom: false, child: _TopBar(section: _labels[current])),
           Expanded(child: navigationShell),
         ],
       ),

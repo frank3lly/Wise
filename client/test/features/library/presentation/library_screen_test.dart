@@ -385,6 +385,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('library-continue-card')), findsNothing);
   });
+
+  testWidgets('compact toolbar stays short and filters remain reachable', (
+    tester,
+  ) async {
+    await addBook(id: 'one', title: 'One');
+    await pumpScreen(tester, size: const Size(360, 800));
+
+    final toolbar = tester.getSize(
+      find.byKey(const ValueKey('library-toolbar')),
+    );
+    expect(toolbar.height, lessThan(140));
+    final filter = tester.getSize(
+      find.byKey(const ValueKey('library-filter-all')),
+    );
+    expect(filter.height, lessThanOrEqualTo(40));
+    expect(find.byKey(const ValueKey('library-sort-menu')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Continue Reading compacts when the shelf scrolls down', (
+    tester,
+  ) async {
+    for (var index = 0; index < 10; index++) {
+      await addBook(
+        id: 'book-$index',
+        title: 'Book $index',
+        authors: ['Author $index'],
+      );
+    }
+    await repository.markOpened('book-0');
+    await readerRepository.saveProgress(
+      bookId: 'book-0',
+      locator: PdfLocator(page: 3, offsetX: 0, offsetY: 0, zoom: 1),
+      percent: 0.3,
+    );
+    await pumpScreen(tester, size: const Size(360, 700));
+
+    final expandedHeight = tester
+        .getSize(find.byKey(const ValueKey('library-continue-card')))
+        .height;
+    expect(
+      find.byKey(const ValueKey('library-continue-compact')),
+      findsNothing,
+    );
+
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pump(const Duration(milliseconds: 90));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('library-continue-compact')),
+      findsOneWidget,
+    );
+    final compactHeight = tester
+        .getSize(find.byKey(const ValueKey('library-continue-card')))
+        .height;
+    expect(compactHeight, lessThan(expandedHeight));
+
+    await tester.drag(find.byType(ListView), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('library-continue-compact')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('library-resume-book')), findsOneWidget);
+  });
 }
 
 class FakeBookFilePicker implements BookFilePicker {

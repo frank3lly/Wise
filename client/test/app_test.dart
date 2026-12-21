@@ -103,4 +103,23 @@ void main() {
     expect(find.byType(BottomNavigationBar), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('reserves status bar space above the top bar on Android', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 44);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    final topBarTop = tester
+        .getTopLeft(find.byKey(const ValueKey('app-top-bar')))
+        .dy;
+    expect(topBarTop, greaterThanOrEqualTo(44));
+    expect(tester.takeException(), isNull);
+  });
 }

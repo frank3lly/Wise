@@ -34,26 +34,36 @@ class LibraryToolbar extends StatelessWidget {
     final search = _SearchField(
       controller: searchController,
       query: query,
+      compact: compact,
       onChanged: onSearchChanged,
       onClear: onClearSearch,
     );
-    final sort = _SortControl(sort: query.sort, onChanged: onSortChanged);
+    final sort = _SortControl(
+      sort: query.sort,
+      compact: compact,
+      onChanged: onSortChanged,
+    );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      key: const ValueKey('library-toolbar'),
+      padding: EdgeInsets.fromLTRB(
         AppSpacing.space16,
+        compact ? AppSpacing.space8 : AppSpacing.space16,
         AppSpacing.space16,
-        AppSpacing.space16,
-        AppSpacing.space12,
+        compact ? AppSpacing.space8 : AppSpacing.space12,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (compact) ...[
-            search,
-            const SizedBox(height: AppSpacing.space12),
-            Align(alignment: Alignment.centerLeft, child: sort),
-          ] else
+          if (compact)
+            Row(
+              children: [
+                Expanded(child: search),
+                const SizedBox(width: AppSpacing.space8),
+                sort,
+              ],
+            )
+          else
             Row(
               children: [
                 Expanded(child: search),
@@ -61,18 +71,21 @@ class LibraryToolbar extends StatelessWidget {
                 sort,
               ],
             ),
-          const SizedBox(height: AppSpacing.space12),
+          SizedBox(height: compact ? AppSpacing.space8 : AppSpacing.space12),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
                 for (final filter in ReadingStatusFilter.values)
                   Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.space8),
+                    padding: EdgeInsets.only(
+                      right: compact ? AppSpacing.space4 : AppSpacing.space8,
+                    ),
                     child: _FilterButton(
                       filter: filter,
                       selected: query.filter == filter,
                       count: _countFor(filter),
+                      compact: compact,
                       onTap: () => onFilterChanged(filter),
                     ),
                   ),
@@ -99,12 +112,14 @@ class _FilterButton extends StatelessWidget {
     required this.filter,
     required this.selected,
     required this.count,
+    required this.compact,
     required this.onTap,
   });
 
   final ReadingStatusFilter filter;
   final bool selected;
   final int count;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -126,8 +141,10 @@ class _FilterButton extends StatelessWidget {
           key: ValueKey('library-filter-${filter.name}'),
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space12),
+            constraints: BoxConstraints(minHeight: compact ? 36 : 48),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? AppSpacing.space8 : AppSpacing.space12,
+            ),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               border: Border.all(
@@ -139,7 +156,8 @@ class _FilterButton extends StatelessWidget {
               '$label $countText',
               style: AppTypography.meta.copyWith(
                 color: selected ? theme.scaffoldBackgroundColor : muted,
-                letterSpacing: 1.0,
+                fontSize: compact ? 9 : 10,
+                letterSpacing: compact ? 0.6 : 1.0,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
@@ -154,12 +172,14 @@ class _SearchField extends StatelessWidget {
   const _SearchField({
     required this.controller,
     required this.query,
+    required this.compact,
     required this.onChanged,
     required this.onClear,
   });
 
   final TextEditingController controller;
   final LibraryQuery query;
+  final bool compact;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
 
@@ -182,7 +202,10 @@ class _SearchField extends StatelessWidget {
       decoration: InputDecoration(
         hintText: 'Search title, subtitle or author',
         hintStyle: AppTypography.small.copyWith(color: muted),
-        prefixIcon: Icon(Icons.search, size: 18, color: muted),
+        prefixIcon: Icon(Icons.search, size: compact ? 16 : 18, color: muted),
+        prefixIconConstraints: compact
+            ? const BoxConstraints(minWidth: 36, minHeight: 36)
+            : null,
         suffixIcon: query.hasSearch
             ? IconButton(
                 tooltip: 'Clear search',
@@ -193,9 +216,9 @@ class _SearchField extends StatelessWidget {
         isDense: true,
         filled: true,
         fillColor: Colors.transparent,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.space12,
-          vertical: AppSpacing.space12,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: compact ? AppSpacing.space8 : AppSpacing.space12,
+          vertical: compact ? AppSpacing.space8 : AppSpacing.space12,
         ),
         border: border,
         enabledBorder: border,
@@ -208,9 +231,14 @@ class _SearchField extends StatelessWidget {
 }
 
 class _SortControl extends StatelessWidget {
-  const _SortControl({required this.sort, required this.onChanged});
+  const _SortControl({
+    required this.sort,
+    required this.compact,
+    required this.onChanged,
+  });
 
   final LibrarySort sort;
+  final bool compact;
   final ValueChanged<LibrarySort> onChanged;
 
   String _labelFor(LibrarySort value) {
@@ -251,23 +279,32 @@ class _SortControl extends StatelessWidget {
           ),
       ],
       child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space12),
+        constraints: BoxConstraints(
+          minWidth: compact ? 44 : 0,
+          minHeight: compact ? 44 : 48,
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? AppSpacing.space8 : AppSpacing.space12,
+        ),
         decoration: BoxDecoration(
           border: Border.all(color: outline, width: AppBorders.width),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'Sort: ${_labelFor(sort)}',
-              style: AppTypography.meta.copyWith(
-                color: foreground,
-                letterSpacing: 1.0,
+            if (compact)
+              Icon(Icons.sort, size: 18, color: foreground)
+            else ...[
+              Text(
+                'Sort: ${_labelFor(sort)}',
+                style: AppTypography.meta.copyWith(
+                  color: foreground,
+                  letterSpacing: 1.0,
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.space4),
-            Icon(Icons.arrow_drop_down, size: 16, color: muted),
+              const SizedBox(width: AppSpacing.space4),
+            ],
+            if (!compact) Icon(Icons.arrow_drop_down, size: 16, color: muted),
           ],
         ),
       ),

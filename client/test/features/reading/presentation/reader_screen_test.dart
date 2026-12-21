@@ -87,6 +87,7 @@ void main() {
     ReaderRepository? progressRepository,
     ValueChanged<int>? onInitialPage,
     ReadingSessionTrackerFactory? sessionTrackerFactory,
+    TargetPlatform? platform,
   }) {
     final router = GoRouter(
       initialLocation: '/reader/$bookId',
@@ -131,7 +132,12 @@ void main() {
           return const FakeReaderSurface();
         }),
       ],
-      child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
+      child: MaterialApp.router(
+        theme: platform == null
+            ? AppTheme.dark
+            : AppTheme.dark.copyWith(platform: platform),
+        routerConfig: router,
+      ),
     );
   }
 
@@ -142,6 +148,7 @@ void main() {
     ReaderRepository? progressRepository,
     ValueChanged<int>? onInitialPage,
     ReadingSessionTrackerFactory? sessionTrackerFactory,
+    TargetPlatform? platform,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -153,6 +160,7 @@ void main() {
         progressRepository: progressRepository,
         onInitialPage: onInitialPage,
         sessionTrackerFactory: sessionTrackerFactory,
+        platform: platform,
       ),
     );
     await tester.pumpAndSettle();
@@ -723,6 +731,57 @@ void main() {
       await ReadingSessionRepository(database, clock: clock.call).getSessions(),
       isEmpty,
     );
+  });
+  testWidgets('arrow keys and volume keys turn pages without typing focus', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2]);
+    expect(find.text('Page 2 / 12'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2, 1]);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2, 1, 2]);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2, 1, 2, 1]);
+
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'wise/reader_keys',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('onVolumeKey', 'up'),
+      ),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2, 1, 2, 1, 2]);
+  });
+
+  testWidgets('Android side taps turn pages right and left', (tester) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester, platform: TargetPlatform.android);
+
+    final surface = find.byKey(const ValueKey('fake-reader-surface'));
+    final rect = tester.getRect(surface);
+    await tester.tapAt(Offset(rect.left + rect.width * 0.85, rect.center.dy));
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2]);
+
+    final nextRect = tester.getRect(surface);
+    await tester.tapAt(
+      Offset(nextRect.left + nextRect.width * 0.15, nextRect.center.dy),
+    );
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2, 1]);
   });
 }
 
