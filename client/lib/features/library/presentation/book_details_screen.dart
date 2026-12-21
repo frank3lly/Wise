@@ -1,9 +1,14 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
 import '../../reading/data/reader_repository.dart';
+import '../../reading/domain/highlight.dart';
+import '../../reading/domain/reading_locator.dart';
+import '../../reading/domain/reading_progress.dart';
+import '../../reading/presentation/highlight_colors.dart';
+import '../../reading/presentation/reader_location_label.dart';
 import '../data/book_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/book_details.dart';
@@ -71,12 +76,20 @@ class _DetailsHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
+    return Container(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.space4,
         AppSpacing.space4,
         AppSpacing.space16,
         AppSpacing.space4,
+      ),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: theme.colorScheme.outline,
+            width: AppBorders.width,
+          ),
+        ),
       ),
       child: Row(
         children: [
@@ -87,7 +100,7 @@ class _DetailsHeader extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.space4),
           Text(
-            'BOOK / DETAILS',
+            'VOLUME / DETAILS',
             style: AppTypography.meta.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               letterSpacing: 2,
@@ -157,8 +170,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
           ),
           title: const Text('Remove this book?'),
           content: const Text(
-            'The local book file and cover will be deleted from this device. '
-            'The book leaves the library and this cannot be undone.',
+            'Deletes the local file and cover. This cannot be undone.',
           ),
           actions: [
             TextButton(
@@ -212,16 +224,17 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
     final book = widget.book;
+    final progress = ref.watch(readerProgressProvider(book.id)).asData?.value;
+    final highlights =
+        ref.watch(readerHighlightsProvider(book.id)).asData?.value ??
+        const <Highlight>[];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= AppBreakpoints.medium;
-        final progress = ref
-            .watch(readerProgressProvider(book.id))
-            .asData
-            ?.value;
-
         final cover = SizedBox(
           width: wide ? 280 : 200,
           child: AspectRatio(
@@ -230,26 +243,50 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
               title: book.title,
               author: book.authorLine,
               coverPath: book.coverPath,
+              seed: book.id,
             ),
           ),
         );
 
-        final controls = Column(
+        final metadata = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            FilledButton.icon(
-              key: const ValueKey('read-book'),
-              onPressed: () => GoRouter.of(context).push('/reader/${book.id}'),
-              icon: const Icon(Icons.chrome_reader_mode_outlined, size: 16),
-              label: Text(progress == null ? 'Read' : 'Continue reading'),
-              style: FilledButton.styleFrom(
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.all(
-                    Radius.circular(AppRadii.none),
+            Text(
+              '${book.format.label} / '
+              '${book.pageCount != null ? '${book.pageCount} PP / ' : ''}'
+              '${book.status.label.toUpperCase()}',
+              key: const ValueKey('details-kicker'),
+              style: AppTypography.meta.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                letterSpacing: 1.8,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.space8),
+            _TitleBlock(book: book),
+            const SizedBox(height: AppSpacing.space16),
+            _TagPills(book: book, progress: progress),
+            const SizedBox(height: AppSpacing.space16),
+            _ProgressStrip(book: book, progress: progress),
+            const SizedBox(height: AppSpacing.space12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const ValueKey('read-book'),
+                onPressed: () =>
+                    GoRouter.of(context).push('/reader/${book.id}'),
+                icon: const Icon(Icons.chrome_reader_mode_outlined, size: 16),
+                label: Text(progress == null ? 'Read' : 'Continue reading'),
+                style: FilledButton.styleFrom(
+                  foregroundColor: AppColors.ink,
+                  backgroundColor: AppColors.paper,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(
+                      Radius.circular(AppRadii.none),
+                    ),
                   ),
+                  minimumSize: const Size(48, 48),
+                  textStyle: AppTypography.small,
                 ),
-                minimumSize: const Size(48, 48),
-                textStyle: AppTypography.small,
               ),
             ),
             const SizedBox(height: AppSpacing.space24),
@@ -265,15 +302,33 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
               onChanged: _changeRating,
             ),
             const SizedBox(height: AppSpacing.space24),
+            _HighlightsPreview(highlights: highlights),
+            if (book.description != null &&
+                book.description!.trim().isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.space24),
+              Text(
+                'ABOUT',
+                style: AppTypography.meta.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  letterSpacing: 2,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.space8),
+              Text(
+                book.description!.trim(),
+                style: AppTypography.body.copyWith(color: foreground),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.space24),
             OutlinedButton.icon(
               key: const ValueKey('remove-book'),
               onPressed: _removing ? null : _remove,
               icon: const Icon(Icons.delete_outline, size: 16),
               label: Text(_removing ? 'Removing…' : 'Remove book'),
               style: OutlinedButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.onSurface,
+                foregroundColor: foreground,
                 side: BorderSide(
-                  color: Theme.of(context).colorScheme.outline,
+                  color: theme.colorScheme.outline,
                   width: AppBorders.width,
                 ),
                 shape: const RoundedRectangleBorder(
@@ -285,35 +340,6 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
                 textStyle: AppTypography.small,
               ),
             ),
-            const SizedBox(height: AppSpacing.space24),
-            const _DeviceNote(),
-          ],
-        );
-
-        final metadata = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _TitleBlock(book: book),
-            const SizedBox(height: AppSpacing.space24),
-            _MetadataBlock(book: book),
-            if (book.description != null &&
-                book.description!.trim().isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.space24),
-              Text(
-                'ABOUT',
-                style: AppTypography.meta.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  letterSpacing: 2,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.space8),
-              Text(
-                book.description!.trim(),
-                style: AppTypography.body.copyWith(
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-            ],
           ],
         );
 
@@ -326,11 +352,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
                     width: 280,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        cover,
-                        const SizedBox(height: AppSpacing.space32),
-                        controls,
-                      ],
+                      children: [cover],
                     ),
                   ),
                   const SizedBox(width: AppSpacing.space32),
@@ -344,8 +366,6 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
                   Center(child: cover),
                   const SizedBox(height: AppSpacing.space24),
                   metadata,
-                  const SizedBox(height: AppSpacing.space24),
-                  controls,
                 ],
               );
 
@@ -379,7 +399,7 @@ class _TitleBlock extends StatelessWidget {
         Text(
           book.title,
           style: AppTypography.bookTitle.copyWith(
-            fontSize: 30,
+            fontSize: 32,
             color: theme.colorScheme.onSurface,
             height: 1.15,
           ),
@@ -396,8 +416,9 @@ class _TitleBlock extends StatelessWidget {
         const SizedBox(height: AppSpacing.space8),
         Text(
           book.authorLine,
-          style: AppTypography.small.copyWith(
+          style: AppTypography.meta.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
+            letterSpacing: 1.2,
           ),
         ),
       ],
@@ -405,75 +426,164 @@ class _TitleBlock extends StatelessWidget {
   }
 }
 
-class _MetadataBlock extends StatelessWidget {
-  const _MetadataBlock({required this.book});
+class _TagPills extends StatelessWidget {
+  const _TagPills({required this.book, required this.progress});
 
   final BookDetails book;
+  final ReadingProgress? progress;
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final outline = theme.colorScheme.outline;
+    final percent = ((progress?.percent ?? 0).clamp(0.0, 1.0) * 100).round();
+    final tags = <String>[
+      book.format.label.toUpperCase(),
+      formatFileSize(book.fileSize).toUpperCase(),
+      if (book.pageCount != null) '${book.pageCount} PP',
+    ];
+
+    Widget pill(String label, {bool solid = false}) {
+      return Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.space8,
+          vertical: AppSpacing.space4,
+        ),
+        decoration: BoxDecoration(
+          color: solid ? foreground : Colors.transparent,
+          border: Border.all(
+            color: solid ? foreground : outline,
+            width: AppBorders.width,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTypography.meta.copyWith(
+            color: solid ? theme.scaffoldBackgroundColor : foreground,
+            fontWeight: solid ? FontWeight.w600 : FontWeight.w400,
+            letterSpacing: 0.8,
+          ),
+        ),
+      );
+    }
+
+    return Wrap(
+      spacing: AppSpacing.space8,
+      runSpacing: AppSpacing.space8,
       children: [
-        _MetaRow(label: 'FORMAT', value: book.format.label, muted: muted),
-        _MetaRow(
-          label: 'FILE SIZE',
-          value: formatFileSize(book.fileSize),
-          muted: muted,
+        for (final tag in tags) pill(tag),
+        if (progress != null) pill('$percent%', solid: true),
+      ],
+    );
+  }
+}
+
+class _ProgressStrip extends StatelessWidget {
+  const _ProgressStrip({required this.book, required this.progress});
+
+  final BookDetails book;
+  final ReadingProgress? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final foreground = theme.colorScheme.onSurface;
+    final outline = theme.colorScheme.outline;
+    final percent = (progress?.percent ?? 0).clamp(0.0, 1.0);
+    final percentLabel = '${(percent * 100).round()}%';
+    final locator = progress?.locator;
+    final String locationLabel;
+    if (locator is PdfLocator && book.pageCount != null) {
+      locationLabel = 'Page ${locator.page} of ${book.pageCount}';
+    } else if (book.format.label == 'EPUB') {
+      locationLabel = '$percentLabel read';
+    } else {
+      locationLabel = progress == null ? 'Not started' : '$percentLabel read';
+    }
+
+    return Column(
+      key: const ValueKey('details-progress-strip'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                locationLabel,
+                style: AppTypography.meta.copyWith(color: muted),
+              ),
+            ),
+            Text(
+              percentLabel,
+              style: AppTypography.meta.copyWith(color: foreground),
+            ),
+          ],
         ),
-        if (book.pageCount != null)
-          _MetaRow(label: 'PAGES', value: '${book.pageCount}', muted: muted),
-        _MetaRow(label: 'STATUS', value: book.status.label, muted: muted),
-        _MetaRow(
-          label: 'RATING',
-          value: book.rating == null ? 'Unrated' : '${book.rating} / 5',
-          muted: muted,
-        ),
-        _MetaRow(
-          label: 'IMPORTED',
-          value: formatDate(book.importedAt),
-          muted: muted,
+        const SizedBox(height: AppSpacing.space8),
+        LinearProgressIndicator(
+          key: const ValueKey('details-progress-bar'),
+          value: percent,
+          minHeight: 2,
+          backgroundColor: outline,
+          valueColor: AlwaysStoppedAnimation(foreground),
         ),
       ],
     );
   }
 }
 
-class _MetaRow extends StatelessWidget {
-  const _MetaRow({
+class _InvertedChip extends StatelessWidget {
+  const _InvertedChip({
+    required this.chipKey,
     required this.label,
-    required this.value,
-    required this.muted,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
   });
 
+  final Key chipKey;
   final String label;
-  final String value;
-  final Color muted;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.space8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 110,
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final outline = theme.colorScheme.outline;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? foreground : Colors.transparent,
+        child: InkWell(
+          key: chipKey,
+          onTap: enabled ? onTap : null,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: selected ? foreground : outline,
+                width: AppBorders.width,
+              ),
+            ),
             child: Text(
               label,
-              style: AppTypography.meta.copyWith(color: muted),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: AppTypography.body.copyWith(
-                color: Theme.of(context).colorScheme.onSurface,
+              style: AppTypography.small.copyWith(
+                color: selected ? theme.scaffoldBackgroundColor : muted,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -492,9 +602,7 @@ class _StatusControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final foreground = theme.colorScheme.onSurface;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -509,32 +617,12 @@ class _StatusControl extends StatelessWidget {
           runSpacing: AppSpacing.space8,
           children: [
             for (final value in ReadingStatus.values)
-              ChoiceChip(
-                key: ValueKey('status-${value.wireValue}'),
+              _InvertedChip(
+                chipKey: ValueKey('status-${value.wireValue}'),
+                label: value.label,
                 selected: value == status,
-                showCheckmark: true,
-                checkmarkColor: foreground,
-                backgroundColor: Colors.transparent,
-                selectedColor: foreground.withValues(alpha: 0.14),
-                side: BorderSide(
-                  color: value == status
-                      ? foreground
-                      : theme.colorScheme.outline,
-                  width: AppBorders.width,
-                ),
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.all(
-                    Radius.circular(AppRadii.none),
-                  ),
-                ),
-                label: Text(value.label),
-                labelStyle: AppTypography.small.copyWith(
-                  color: foreground,
-                  fontWeight: value == status
-                      ? FontWeight.w600
-                      : FontWeight.w400,
-                ),
-                onSelected: enabled ? (_) => onChanged(value) : null,
+                enabled: enabled,
+                onTap: () => onChanged(value),
               ),
           ],
         ),
@@ -596,21 +684,94 @@ class _RatingControl extends StatelessWidget {
   }
 }
 
-class _DeviceNote extends StatelessWidget {
-  const _DeviceNote();
+class _HighlightsPreview extends StatelessWidget {
+  const _HighlightsPreview({required this.highlights});
+
+  final List<Highlight> highlights;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.space12),
-      child: Text(
-        'The book file and cover stay on this device. Removing the book '
-        'deletes them from this device only.',
-        style: AppTypography.small.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final foreground = theme.colorScheme.onSurface;
+
+    return Column(
+      key: const ValueKey('details-highlights-preview'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'NOTES & HIGHLIGHTS',
+                style: AppTypography.meta.copyWith(
+                  color: muted,
+                  letterSpacing: 2,
+                ),
+              ),
+            ),
+            Text(
+              highlights.length.toString().padLeft(2, '0'),
+              style: AppTypography.meta.copyWith(color: muted),
+            ),
+          ],
         ),
-      ),
+        const SizedBox(height: AppSpacing.space8),
+        if (highlights.isEmpty)
+          Text(
+            'No highlights yet.',
+            key: const ValueKey('details-highlights-empty'),
+            style: AppTypography.small.copyWith(color: muted),
+          )
+        else
+          for (var index = 0; index < highlights.length && index < 4; index++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.space12),
+              child: Container(
+                key: ValueKey('details-highlight-${highlights[index].id}'),
+                padding: const EdgeInsets.only(left: AppSpacing.space12),
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(
+                      color: highlightColorFor(highlights[index].color),
+                      width: 3,
+                    ),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      highlights[index].text ?? 'Selected text',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bookTitle.copyWith(
+                        fontSize: 14,
+                        color: foreground,
+                      ),
+                    ),
+                    if (highlights[index].note != null &&
+                        highlights[index].note!.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.space4),
+                      Text(
+                        highlights[index].note!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.small.copyWith(color: muted),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.space4),
+                    Text(
+                      readerLocationLabel(highlights[index].locator),
+                      style: AppTypography.meta.copyWith(color: muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+      ],
     );
   }
 }

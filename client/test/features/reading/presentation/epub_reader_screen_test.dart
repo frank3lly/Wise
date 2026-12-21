@@ -489,7 +489,15 @@ void main() {
     );
     expect(
       tester
-          .widget<ChoiceChip>(find.byKey(const ValueKey('style-theme-night')))
+          .widget<Semantics>(
+            find
+                .ancestor(
+                  of: find.byKey(const ValueKey('style-theme-night')),
+                  matching: find.byType(Semantics),
+                )
+                .first,
+          )
+          .properties
           .selected,
       isTrue,
     );

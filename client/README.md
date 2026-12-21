@@ -5,8 +5,9 @@ the reading application: it holds the local library, opens PDF and EPUB books,
 remembers reading progress, stores bookmarks and highlights with notes, records
 local reading sessions, shows local statistics and keeps a local-first Settings
 screen. This version contains the application shell, navigation, design tokens,
-the monochrome theme, the bundled typefaces, the local library, both readers,
-reading time tracking, the Statistics dashboard and Settings.
+the monochrome theme, the Sisyphus brand marks/icons/splash, the bundled
+typefaces, the local library, both readers, reading time tracking, the
+Statistics dashboard and Settings, aligned with the design reference.
 Wise works locally by default: no server is required for the library, readers,
 reading time tracking, statistics or settings. Sync with an optional server
 arrives in later stages.
@@ -73,13 +74,45 @@ development host, so the Windows debug build is verified on a Windows machine.
 ## Application shell
 
 - Library, Reading, Statistics and Settings are the four top-level sections.
-- Below 720 logical pixels wide, the shell uses a bottom navigation bar.
-- At 720 logical pixels and wider, the shell uses a navigation rail.
+- No numeric `01`–`04` section indices are rendered next to titles, navigation
+  items, top bars or headers anywhere in the client.
+- Below 720 logical pixels wide, the shell uses a bottom navigation bar with
+  crisp monochrome line icons and a 2 px white indicator bar above the active
+  tab.
+- At 720 logical pixels and wider, a 236 px custom sidebar rail replaces the
+  former boxed `W` placeholder: it shows `WiseMark`, `WISE` and the boulder-`o`
+  `ONE MORE PAGE.` tagline, four sharp nav rows with inverted white active
+  fill and live local counts (books, reading percent, 30-day time) that hide
+  when zero.
+- A minimal `WISE / SECTION` breadcrumb top bar stays local-first. No fake sync
+  card, device list, ping or `Sync now` action is present; those belong to
+  stage 800.
 - The selected section is preserved by an indexed navigation shell, so moving
   between sections does not reset their state.
 - The application uses the dark monochrome chrome. Book reading surfaces use
   their own Night, Light and Sepia themes while the chrome stays monochrome.
 - The chrome uses IBM Plex Mono and book titles use Literata.
+
+## Brand assets and design system
+
+- Android launcher icons use the Sisyphus exports from `design/brand/icons/png/`
+  for every density, plus `mipmap-anydpi-v26/ic_launcher.xml` with adaptive
+  background, foreground and Android 13 monochrome layers. The launch screen is
+  solid `#000000` with the centered stencil mark in both day and night themes,
+  with no white flash. Windows uses `design/brand/icons/wise.ico` and a black
+  window background brush.
+- `lib/design/brand_marks.dart` provides `WiseMark` (primary multi-tone mark),
+  `WiseStencilMark` (one-colour stencil for empty states and About) and
+  `WiseWordmark`, all drawn with `CustomPainter` without `flutter_svg`.
+- `lib/design/sisyphus_motifs.dart` provides the restrained boulder-as-`o`
+  `BoulderText` / `BoulderTagline` (with full readable semantics), `SlopeRule`,
+  `SlopePatternBackdrop` for empty states and `SlopeProgressBar` for Continue
+  cards. Motion respects `MediaQuery.disableAnimations`.
+- Tokens add `stone`, `sepia`, `space64`, `space96`, `space128`, `AppMotion`
+  durations/easing, aligned `h2`/`h3` sizes and a `displayHero` helper.
+- The Statistics screen adds the Sisyphus `JourneySlopeChart`: a quiet
+  monochrome climb line derived from real daily durations, with a boulder at
+  the latest point and a readable summary semantic label.
 
 ## Typefaces
 
@@ -256,27 +289,37 @@ comes from its manifest. Books without a cover keep an empty `coverPath`.
 
 The Library section is the real shelf:
 
-- Import is available from the page header and from the empty state.
+- The solid white `+ Import` action is available from the page header and from
+  the empty state.
+- The header shows live local `In progress` and `Finished` counts on wide
+  windows. No filler description is rendered; the section opens directly on
+  the canvas with a hairline divider.
 - Search matches titles, subtitles and author names, case-insensitively. The
   search field stays focused while results update, and clearing it restores the
   shelf.
-- Sort offers Recent, Title and Author. Recent uses the last opened date when
-  present and falls back to the import date. Title and author sorts ignore case.
-- Status chips cover All, To read, Reading, Finished, Paused and Abandoned and
-  show live counts. Deleted books are excluded.
-- Below 720 logical pixels the shelf is a one-column list with 64 by 96 cover
+- Filter chips use solid white selected fill with ink text and transparent
+  outlined unselected states, with uppercase labels and live counts. Sort is a
+  compact sharp dropdown (`Sort: Recently read ▾`) for Recent, Title and Author.
+- When the last opened book exists and no search is active, a bordered
+  `Continue Reading` hero card sits above the shelf with cover, percentage,
+  title, author, `SlopeProgressBar` and Resume action. The Reading section
+  reuses the same card.
+- Book cards show their format tag, status/percent line and a thin 2 px
+  reading-progress bar backed by the real stored progress. Grid cards keep the
+  cover rule and clean typography below without a box around the whole card.
+- Missing covers use `FallbackBookCover` with ten deterministic monochrome
+  variants (`moon`, `stamp`, `lines`, `grid`, `rings`, `slope`, `type`, `paper`,
+  `indexCard`, `bars`) selected stably from the book identifier. Light paper
+  variants use ink text; dark variants keep paper text.
+- Below 720 logical pixels the shelf is a one-column list with 72 by 108 cover
   thumbnails. From 720 to 1099 it is a four-column grid; at 1100 and wider it is
-  a six-column grid. The grids scroll lazily and cover cards keep a 2:3 cover.
-- The empty, no-results, loading and database-error states each have a clear
-  message and action.
-- While an import runs, the screen shows the current file and remaining count
-  and disables the import button. When it finishes, a summary shows imported,
-  duplicate and failed counts; duplicates name the existing book and failures
-  name the file and the reason. A cancelled picker shows nothing.
+  a six-column grid. The grids scroll lazily and keep a 2:3 cover.
+- The empty, no-results, loading and database-error states each have terse
+  copy. Empty states show the stencil mark over a quiet slope backdrop and omit
+  redundant footnotes.
 
-`FallbackBookCover` draws the moon, slope, stone and reader from the design
-reference with a `CustomPainter` and places the title in Literata and the author
-in IBM Plex Mono. It is used whenever a cover file is missing or unreadable.
+`FallbackBookCover` draws monochrome cover artwork with a `CustomPainter` and
+places the title in Literata and the author in IBM Plex Mono.
 
 ## Book details
 
@@ -285,25 +328,18 @@ the Library navigation item stays selected and going back returns to the same
 search, sort and status filter. An unknown or removed identifier shows a
 not-found state with a back action instead of crashing.
 
-The details screen shows the cover, title, subtitle, authors in their stored
-order, format, file size, page count when the file provides one, import date,
-reading status, rating and description. On wide windows it uses two columns
-with the cover and controls on the left; on compact windows it is one scrolling
-column. Long descriptions scroll with the page.
+The details screen shows a crisp kicker (`EPUB / 42 PP / READING`), the cover,
+title, subtitle, authors, inline tag pills for format, file size, page count
+and a solid progress badge, plus a thin progress strip directly above the
+full-width solid `Read` / `Continue reading` action. Status controls use sharp
+inverted chips; rating 1–5 and removal stay local.
 
-- Reading status can be changed between all five statuses. The first move to
-  Reading records `startedAt`; the first move to Finished records `finishedAt`;
-  leaving Finished clears it; `startedAt` is never cleared.
-- The five rating marks store 1 to 5. Selecting the current rating again clears
-  it to unrated.
-- Removing a book first writes the `deletedAt` tombstone, then deletes the local
-  book file and cover. The shelf and status counts stop showing the row
-  immediately, but the tombstone stays in SQLite. If a file cannot be deleted,
-  the book is still hidden and the failure is reported; the tombstone is not
-  undone. There is no undo.
-
-`LibraryManagementService` owns that write order so the screen never touches the
-file system directly.
+The live `Notes & highlights` preview reads SQLite highlights for the book and
+shows each quote with a colored vertical accent bar, optional note and page or
+chapter label; an empty list shows `No highlights yet.` without inventing
+content. Removing a book opens a tightened confirmation (`Deletes the local
+file and cover. This cannot be undone.`), tombstones its reader rows and
+deletes its local files.
 
 ## PDF reader
 
@@ -656,6 +692,19 @@ a whole-second duration.
   wall time. Reading sessions are local-only in this stage and are not synced
   or uploaded yet.
 
+## Reader Zen mode and visual polish
+
+- The reader top bar includes a `Zen` toggle (`reader-action-zen`). Zen mode
+  hides the top bar and bottom controls so the book fills the viewport; a
+  floating restore control (`reader-zen-exit`) remains available on touch and
+  compact layouts. Keyboard `Z` toggles Zen when no text input is focused and
+  `Esc` exits Zen before any back action. Session tracking and progress saving
+  continue normally in Zen mode.
+- The EPUB Style panel uses miniature Night/Light/Sepia theme preview cards
+  with sample line bars and inverted selected labels instead of tiny color
+  swatches. Highlights panels use a 3 px vertical colored accent bar beside
+  each quote.
+
 ## Local statistics
 
 Statistics are computed on demand from `reading_sessions` joined with `books`;
@@ -693,69 +742,69 @@ titles change.
 
 ## Statistics screen
 
-The Statistics section is a local dashboard backed by `statisticsProvider`.
-It never reads the server address and never makes a network request.
+The Statistics section is a local dashboard backed by `statisticsProvider` and
+computed on demand from real SQLite sessions; no illustrative numbers or
+network calls are used.
 
-- The range selector offers 7d, 30d and 90d with 48 pixel touch targets,
-  visible selected state, keyboard focus and semantic labels `Last 7 days`,
-  `Last 30 days` and `Last 90 days`. The default range is 30 days.
-- Summary cards show total reading time for the range with the range long
-  label, session count with singular/plural wording, average session duration,
-  and the best day date plus duration (or `None`).
-- Streak cards show current and longest streaks as `1 day` or `N days` with a
-  note that they cover all reading history.
-- The Daily reading card shows a standard-Flutter bar chart for every day in
-  the range, proportional to the largest day. Zero days keep a minimal
-  baseline bar. Each bar has key `stats-bar-<YYYY-MM-DD>` and a semantic label
-  with the date and formatted duration or `no reading`. Start and end local
-  dates label the axis, and 90 bars fit at 360 logical pixels without overflow.
-- The Per book card lists stored titles, a monochrome bar relative to the
-  largest book total, formatted duration and session count. Long titles wrap or
-  truncate cleanly.
-- Empty history shows `No reading time yet.` with copy explaining local
-  sessions. A range without reading keeps the dashboard and selector available,
-  shows zero summary values and clear messages such as `No reading time in this
-  range.` and `No books recorded in this range.`.
-- Loading shows the centered spinner with key `stats-loading`. Stream errors
-  show a local message with key `stats-error` and a Retry action that refreshes
-  the selected range without stale or prototype data.
-- Below 720 logical pixels the cards scroll in a single column; at 720 and
-  above the metric cards use a two-column layout. The screen uses the existing
-  monochrome tokens, sharp corners, IBM Plex Mono chrome and Literata titles
-  and fits 360, 800 and 1400 logical pixels without overflow.
-- All values come from stored sessions and books, are computed on demand and
-  need no server or network.
+- The hero strip uses display-scale total reading time with smaller muted `h`
+  and `m` units, the selected range label, and a previous-period delta line
+  computed from the preceding range (omitted when both periods are empty).
+- The Current streak block shows the real day count, a 14-day square strip
+  (`streak-days`) with hollow zero days, solid reading days and a framed today,
+  and compact Sessions, Avg. session, Best day and Longest streak metrics.
+- The Reading journey band shows `JourneySlopeChart`, a restrained monochrome
+  climb line from the selected range's daily totals. Active days climb
+  proportionally, zero days slip gently while staying bounded above the
+  baseline, the latest point carries a boulder dot and a full summary is
+  exposed to accessibility.
+- `Daily reading` keeps the `stats-bar-<YYYY-MM-DD>` bar keys and semantics
+  labels, adds subtle horizontal guide lines, and puts the joined `7d / 30d /
+  90d` segmented control below the chart. The default range is 30 days.
+- `Reading days` shows a 7-row by 16-column (112-day) monochrome heatmap of
+  real daily intensity from 0 through 4 with a Less/More legend. A quiet
+  `All time` note covers streaks without repeating sentences.
+- `Recent sessions` lists the latest real active sessions with short local
+  date, Literata book title and duration (no fabricated pages column).
+- `Time of day` splits selected-range reading into Morning 06–12, Afternoon
+  12–18, Evening 18–23 and Night 23–06 from each session's local start hour,
+  with real duration shares and thin bars.
+- `Per book` uses compact tabular rows: stored title and session count left,
+  thin proportional bar middle, formatted time right. Removed books keep their
+  history under the stored title.
+- Empty history shows the stencil-mark empty state `No reading time yet.` with
+  `Open a book to start counting.` and no fabricated numbers. A selected range
+  without reading keeps the dashboard, zero values, range selector and clear
+  in-card messages. Loading shows `stats-loading`; errors show `stats-error`
+  with a Retry that refreshes the selected range.
+- All screens remain overflow-free at 360, 800 and 1400 logical pixels.
 
 ## Settings and optional server address
 
-The Settings section is local-first. Wise works without a server and no
-current feature requires one: books, progress, annotations, reading sessions
-and statistics stay on the device, and the default status is `Local only`.
+The Settings section is local-first, with a balanced two-column grid at 720
+logical pixels and wider and a single column on compact screens. It contains
+only real local features; sync status, ping, devices and `Sync now` remain
+deferred to stage 800.
 
-- The optional server field (`Server address (optional)`) starts empty in
-  local-only mode or prefilled with the stored normalized address. Saving
-  validates and stores it locally; clearing with `Use local only` stores null
-  and returns the status to `Local only`.
-- Accepted addresses are absolute `http` or `https` URLs with a host and no
-  credentials, query string or fragment. Normalization trims surrounding
-  whitespace, lowercases the scheme and host, removes trailing slashes and
-  collapses a root path to no path while preserving an optional non-root path
-  and explicit port. Invalid input shows an error under the field
-  (`settings-server-error`), writes nothing and leaves the previously stored
-  value unchanged.
-- The local-first status is keyed `settings-local-status` and shows `Local
-  only` or `Server address saved`. Saving a valid address or clearing shows a
-  quiet confirmation and trims the field to the normalized value. Typing is
-  preserved while unchanged settings stream updates arrive.
-- The settings stream shows the spinner key `settings-loading` while loading
-  and a local `settings-error` message with Retry on read failure. Layout uses
-  the existing monochrome design, sharp corners, IBM Plex Mono chrome and 48
-  pixel touch targets at 360, 800 and 1400 logical pixels without overflow.
-- **The server address is stored only.** In this stage no HTTP request,
-  connection test, ping, sync or network access uses it; the address is
-  configuration for a later sync stage. There is no network dependency for the
-  client, and invalid addresses are rejected locally without contacting
-  anything.
+- **Reading**: Night/Light/Sepia preview cards shared with the reader Style
+  panel and `S / M / L / XL` type-size shortcuts (16/19/22/25 px) wired directly
+  to `ReaderPreferencesRepository`.
+- **Storage**: live active book count and total local book-file bytes from
+  SQLite (`N books · X MB`), with no fake export or cache controls.
+- **Optional server**: local-first status `Local only` / `Server address
+  saved`, generalized copy with no Render hardcoding, URL field with
+  `https://your-server.example.com` hint and `Save address` / `Use local only`
+  actions. Accepted addresses are absolute `http`/`https` URLs with a host and
+  no credentials, query or fragment; normalization trims whitespace, lowercases
+  scheme and host, removes trailing slashes and preserves optional paths and
+  explicit ports. Invalid input shows `settings-server-error`, writes nothing
+  and keeps the previous value. `Server address saved.` and quiet clear
+  confirmations follow successful writes. The address is stored locally only:
+  no HTTP request, connection test, ping or sync uses it.
+- **About**: Wise mark, name, boulder-`o` `One more page.` tagline, version
+  `1.0.0` and a quiet slope rule.
+- Stream loading/error states keep `settings-loading`, `settings-error` and
+  Retry. Typing is preserved while unchanged stream data arrives. Touch targets
+  are at least 48 logical pixels and 360/800/1400 layouts do not overflow.
 
 ## Known limits
 
@@ -799,6 +848,11 @@ and statistics stay on the device, and the default status is `Local only`.
   required for the client.
 - Existing limits for PDF OCR, EPUB formats and engine requirements still
   apply.
+- No `01`–`04` numeric title indices are used anywhere; all descriptions stay
+  terse. Statistics heatmap, journey chart, recent sessions and time-of-day
+  panels derive from real local SQLite rows only.
+- Sync status, server ping, device lists and `Sync now` remain out of scope for
+  stage 550 and belong to stage 800; no fake sync UI is shown.
 - Manual Android checks need a physical device or a fresh emulator; the
   `wise_api36` emulator was unstable during the library work and may need a
   fresh data wipe before manual checks. Windows builds cannot be produced on
@@ -856,13 +910,14 @@ client/
       reading/domain/       Locators, documents, search, annotations and reading sessions
       reading/data/         Reader and session repositories, pdfrx/EPUB controllers, engine host and bridge
       reading/application/  Progress controller, reading session tracker and draft builders
-      reading/presentation/ Reader shell, panels, sheets, location labels and Reading section
-      stats/domain/         CalendarDay, ranges, daily, book and snapshot value types
+      reading/presentation/ Reader shell, panels, preview cards, Zen mode and Reading section
+      stats/domain/         CalendarDay, ranges, daily, book, heatmap, recent and time-of-day types
       stats/data/           On-demand local statistics aggregation repository
-      stats/presentation/   Statistics screen, bar chart and formatting helpers
+      stats/presentation/   Statistics screen, bar chart, journey chart and formatting helpers
       settings/domain/      Server address normalization and AppSettings value type
       settings/data/        Local app settings repository
-      settings/presentation/Settings screen
+      settings/presentation/Settings screen with Reading, Storage, Server and About panels
+      design/               Tokens, theme, brand marks and Sisyphus motifs
     shared/
       widgets/
         section_scaffold.dart

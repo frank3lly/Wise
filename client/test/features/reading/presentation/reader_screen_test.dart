@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise/app/app.dart';
 import 'package:wise/core/database/app_database.dart';
+import 'package:wise/core/database/database_providers.dart';
 import 'package:wise/design/theme.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
@@ -471,6 +472,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(database),
           bookRepositoryProvider.overrideWithValue(repository),
           bookStorageProvider.overrideWith((ref) => storage),
           readerRepositoryProvider.overrideWithValue(readerRepository),

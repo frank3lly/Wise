@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
 import '../../domain/reader_preferences.dart';
+import 'reader_theme_picker.dart';
 
 /// Style controls for EPUB typography, margins and reading themes.
 class ReaderStylePanel extends StatelessWidget {
@@ -184,30 +185,10 @@ class ReaderStylePanel extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.space12),
           sectionLabel('THEME'),
-          Wrap(
-            spacing: AppSpacing.space8,
-            runSpacing: AppSpacing.space4,
-            children: [
-              for (final option in ReaderTheme.values)
-                choice(
-                  key: ValueKey('style-theme-${option.wireValue}'),
-                  label: option.label,
-                  selected: preferences.theme == option,
-                  avatar: Container(
-                    key: ValueKey('style-theme-swatch-${option.wireValue}'),
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: option.palette.background,
-                      border: Border.all(
-                        color: option.palette.line,
-                        width: AppBorders.width,
-                      ),
-                    ),
-                  ),
-                  onTap: () => onChanged(preferences.copyWith(theme: option)),
-                ),
-            ],
+          ReaderThemePicker(
+            selected: preferences.theme,
+            onSelected: (option) =>
+                onChanged(preferences.copyWith(theme: option)),
           ),
         ],
       ),

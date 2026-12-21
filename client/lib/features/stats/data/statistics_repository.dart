@@ -201,6 +201,92 @@ StatisticsSnapshot aggregateStatistics({
     return a.bookId.compareTo(b.bookId);
   });
 
+  final previousTo = from.addDays(-1);
+  final previousFrom = previousTo.addDays(-(range.days - 1));
+  var previousPeriodSeconds = 0;
+  for (final session in positiveSessions) {
+    final sessionDay = CalendarDay.fromDateTime(session.startedAt);
+    if (_isInRange(sessionDay, previousFrom, previousTo)) {
+      previousPeriodSeconds += session.durationSeconds;
+    }
+  }
+
+  final streakDays = <StreakDay>[
+    for (var offset = -13; offset <= 0; offset++)
+      _streakDay(today.addDays(offset), readingDays, today),
+  ];
+
+  final allDailyDurations = <CalendarDay, int>{};
+  for (final session in positiveSessions) {
+    final sessionDay = CalendarDay.fromDateTime(session.startedAt);
+    allDailyDurations[sessionDay] =
+        (allDailyDurations[sessionDay] ?? 0) + session.durationSeconds;
+  }
+
+  var maxHeatmapDuration = 0;
+  final heatmapStart = today.addDays(-111);
+  for (var index = 0; index < 112; index++) {
+    final duration = allDailyDurations[heatmapStart.addDays(index)] ?? 0;
+    if (duration > maxHeatmapDuration) maxHeatmapDuration = duration;
+  }
+  final heatmap = <HeatmapCell>[
+    for (var index = 0; index < 112; index++)
+      _heatmapCell(
+        heatmapStart.addDays(index),
+        allDailyDurations[heatmapStart.addDays(index)] ?? 0,
+        maxHeatmapDuration,
+      ),
+  ];
+
+  final recent = <RecentReadingSession>[];
+  final sortedForRecent = [...positiveSessions]
+    ..sort((a, b) {
+      final started = b.startedAt.compareTo(a.startedAt);
+      if (started != 0) return started;
+      final ended = b.endedAt.compareTo(a.endedAt);
+      if (ended != 0) return ended;
+      return a.id.compareTo(b.id);
+    });
+  for (final session in sortedForRecent) {
+    final book = booksById[session.bookId];
+    if (book == null) continue;
+    recent.add(
+      RecentReadingSession(
+        id: session.id,
+        bookId: session.bookId,
+        title: book.title,
+        startedAt: session.startedAt.toUtc(),
+        endedAt: session.endedAt.toUtc(),
+        durationSeconds: session.durationSeconds,
+      ),
+    );
+    if (recent.length >= 10) break;
+  }
+
+  final timeOfDayDurations = <int, int>{for (var i = 0; i < 4; i++) i: 0};
+  final timeOfDayCounts = <int, int>{for (var i = 0; i < 4; i++) i: 0};
+  for (final session in rangeSessions) {
+    final localHour = session.startedAt.toLocal().hour;
+    final bucket = _timeOfDayBucket(localHour);
+    timeOfDayDurations[bucket] =
+        (timeOfDayDurations[bucket] ?? 0) + session.durationSeconds;
+    timeOfDayCounts[bucket] = (timeOfDayCounts[bucket] ?? 0) + 1;
+  }
+  final timeOfDay = <TimeOfDayStat>[
+    for (final bucket in _timeOfDayBuckets)
+      TimeOfDayStat(
+        label: bucket.label,
+        rangeLabel: bucket.rangeLabel,
+        startHour: bucket.startHour,
+        endHour: bucket.endHour,
+        durationSeconds: timeOfDayDurations[bucket.index] ?? 0,
+        sessionCount: timeOfDayCounts[bucket.index] ?? 0,
+        share: totalSeconds == 0
+            ? 0.0
+            : (timeOfDayDurations[bucket.index] ?? 0) / totalSeconds,
+      ),
+  ];
+
   return StatisticsSnapshot(
     range: range,
     from: from,
@@ -214,7 +300,66 @@ StatisticsSnapshot aggregateStatistics({
     daily: daily,
     books: bookStats,
     hasReadingHistory: hasReadingHistory,
+    previousPeriodSeconds: previousPeriodSeconds,
+    streakDays: streakDays,
+    heatmap: heatmap,
+    recentSessions: recent,
+    timeOfDay: timeOfDay,
   );
+}
+
+StreakDay _streakDay(
+  CalendarDay day,
+  Set<CalendarDay> readingDays,
+  CalendarDay today,
+) {
+  return StreakDay(
+    day: day,
+    hasReading: readingDays.contains(day),
+    isToday: day == today,
+  );
+}
+
+HeatmapCell _heatmapCell(
+  CalendarDay day,
+  int durationSeconds,
+  int maxDurationSeconds,
+) {
+  return HeatmapCell(
+    day: day,
+    durationSeconds: durationSeconds,
+    level: computeHeatmapLevel(durationSeconds, maxDurationSeconds),
+  );
+}
+
+class _TimeOfDayBucket {
+  const _TimeOfDayBucket(
+    this.index,
+    this.label,
+    this.rangeLabel,
+    this.startHour,
+    this.endHour,
+  );
+
+  final int index;
+  final String label;
+  final String rangeLabel;
+  final int startHour;
+  final int endHour;
+}
+
+const _timeOfDayBuckets = [
+  _TimeOfDayBucket(0, 'Morning', '06–12', 6, 12),
+  _TimeOfDayBucket(1, 'Afternoon', '12–18', 12, 18),
+  _TimeOfDayBucket(2, 'Evening', '18–23', 18, 23),
+  _TimeOfDayBucket(3, 'Night', '23–06', 23, 6),
+];
+
+int _timeOfDayBucket(int hour) {
+  if (hour >= 6 && hour < 12) return 0;
+  if (hour >= 12 && hour < 18) return 1;
+  if (hour >= 18 && hour < 23) return 2;
+  return 3;
 }
 
 bool _isInRange(CalendarDay day, CalendarDay from, CalendarDay to) {

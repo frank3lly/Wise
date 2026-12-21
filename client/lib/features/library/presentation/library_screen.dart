@@ -9,6 +9,7 @@ import '../data/book_import_service.dart';
 import '../data/library_providers.dart';
 import '../domain/library_book.dart';
 import '../domain/reading_status.dart';
+import 'widgets/continue_reading_card.dart';
 import 'widgets/library_book_card.dart';
 import 'widgets/library_toolbar.dart';
 
@@ -81,18 +82,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final query = ref.watch(libraryQueryProvider);
     final books = ref.watch(libraryBooksProvider);
     final counts = ref.watch(statusCountsProvider);
-    final bookCount = ref.watch(activeBookCountProvider);
     final serviceReady = ref.watch(bookImportServiceProvider).asData != null;
     final progress =
         ref.watch(importProgressProvider).asData?.value ??
         const ImportProgress.idle();
     final report = ref.watch(importReportProvider);
+    final lastOpened = ref.watch(lastOpenedBookProvider).asData?.value;
+    final showHero = lastOpened != null && query.search.trim().isEmpty;
 
     return SectionScaffold(
-      index: '01',
       title: 'Library',
-      description: _description(bookCount),
       scrollable: false,
+      aside: _LibraryHeaderAside(counts: counts.asData?.value),
       actions: [
         _ImportButton(
           busy: progress.isBusy,
@@ -127,28 +128,84 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               },
             ),
           Expanded(
-            child: _Shelf(
-              books: books,
-              counts: counts,
-              onImport: _startImport,
-              onReset: _resetQuery,
-              onRetry: _retry,
-              onOpen: (book) => context.push('/library/${book.id}'),
+            child: Column(
+              children: [
+                if (showHero)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.space16,
+                      AppSpacing.space16,
+                      AppSpacing.space16,
+                      0,
+                    ),
+                    child: ContinueReadingCard(
+                      book: lastOpened,
+                      keyPrefix: 'library',
+                      buttonLabel: 'Resume',
+                      cardKey: const ValueKey('library-continue-card'),
+                      buttonKey: const ValueKey('library-resume-book'),
+                    ),
+                  ),
+                Expanded(
+                  child: _Shelf(
+                    books: books,
+                    counts: counts,
+                    onImport: _startImport,
+                    onReset: _resetQuery,
+                    onRetry: _retry,
+                    onOpen: (book) => context.push('/library/${book.id}'),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  String _description(int? count) {
-    if (count == null) {
-      return 'Every book you import stays on this device, with its cover, '
-          'metadata and reading status.';
+class _LibraryHeaderAside extends StatelessWidget {
+  const _LibraryHeaderAside({required this.counts});
+
+  final Map<ReadingStatus, int>? counts;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final foreground = theme.colorScheme.onSurface;
+    final reading = counts?[ReadingStatus.reading] ?? 0;
+    final finished = counts?[ReadingStatus.finished] ?? 0;
+    if (reading == 0 && finished == 0) return const SizedBox.shrink();
+
+    Widget metric(String label, int value) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label.toUpperCase(),
+            style: AppTypography.meta.copyWith(color: muted),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value.toString().padLeft(2, '0'),
+            style: AppTypography.small.copyWith(color: foreground),
+          ),
+        ],
+      );
     }
-    final books = count == 1 ? '1 book' : '$count books';
-    return '$books on this device. Book files, covers, metadata and reading '
-        'status stay local.';
+
+    return Row(
+      key: const ValueKey('library-header-aside'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        metric('In progress', reading),
+        const SizedBox(width: AppSpacing.space24),
+        metric('Finished', finished),
+      ],
+    );
   }
 }
 
@@ -166,7 +223,8 @@ class _ImportButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return OutlinedButton.icon(
+    return FilledButton.icon(
+      key: const ValueKey('library-import'),
       onPressed: enabled && !busy ? onPressed : null,
       icon: busy
           ? const SizedBox(
@@ -176,20 +234,15 @@ class _ImportButton extends StatelessWidget {
             )
           : const Icon(Icons.add, size: 16),
       label: Text(busy ? 'Importing' : 'Import'),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: theme.colorScheme.onSurface,
+      style: FilledButton.styleFrom(
+        foregroundColor: AppColors.ink,
+        backgroundColor: AppColors.paper,
         disabledForegroundColor: theme.colorScheme.onSurfaceVariant,
-        side: BorderSide(
-          color: theme.colorScheme.outline,
-          width: AppBorders.width,
-        ),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
         ),
-        minimumSize: const Size(48, 40),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.space12,
-        ),
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space16),
         textStyle: AppTypography.small,
       ),
     );
@@ -397,10 +450,8 @@ class _Shelf extends StatelessWidget {
             }
 
             const spacing = AppSpacing.space16;
-            final available =
-                constraints.maxWidth - AppSpacing.space32;
-            final cellWidth =
-                (available - spacing * (columns - 1)) / columns;
+            final available = constraints.maxWidth - AppSpacing.space32;
+            final cellWidth = (available - spacing * (columns - 1)) / columns;
             return GridView.builder(
               padding: const EdgeInsets.all(AppSpacing.space16),
               itemCount: items.length,
@@ -408,7 +459,7 @@ class _Shelf extends StatelessWidget {
                 crossAxisCount: columns,
                 mainAxisSpacing: spacing,
                 crossAxisSpacing: spacing,
-                mainAxisExtent: cellWidth * 1.5 + 96,
+                mainAxisExtent: cellWidth * 1.5 + 124,
               ),
               itemBuilder: (context, index) {
                 return LibraryBookGridCard(
@@ -446,12 +497,7 @@ class _EmptyShelf extends StatelessWidget {
           const EmptyState(
             eyebrow: 'SHELF / EMPTY',
             title: 'No books yet.',
-            message:
-                'Import a PDF or EPUB to start the library. Each book keeps '
-                'its file, cover, metadata and reading status on this device.',
-            footnote:
-                'Use Import to add one or more books. '
-                'Only PDF and EPUB files are supported.',
+            message: 'Import a PDF or EPUB to begin.',
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -495,12 +541,7 @@ class _NoResultsShelf extends StatelessWidget {
           const EmptyState(
             eyebrow: 'SHELF / NO MATCHES',
             title: 'Nothing matches.',
-            message:
-                'No book matches this search and status filter. Try a '
-                'different word or show every reading status.',
-            footnote:
-                'Search matches titles, subtitles and author names. '
-                'Counts only include books still in the library.',
+            message: 'No matches. Try another search or clear filters.',
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -565,10 +606,7 @@ class _ErrorShelf extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.space16),
-            OutlinedButton(
-              onPressed: onRetry,
-              child: const Text('Retry'),
-            ),
+            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
           ],
         ),
       ),

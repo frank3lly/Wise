@@ -156,6 +156,149 @@ class BookStat {
       'durationSeconds: $durationSeconds, sessionCount: $sessionCount)';
 }
 
+/// One day in the 14-day streak square strip.
+class StreakDay {
+  const StreakDay({
+    required this.day,
+    required this.hasReading,
+    required this.isToday,
+  });
+
+  final CalendarDay day;
+  final bool hasReading;
+  final bool isToday;
+
+  @override
+  bool operator ==(Object other) {
+    return other is StreakDay &&
+        other.day == day &&
+        other.hasReading == hasReading &&
+        other.isToday == isToday;
+  }
+
+  @override
+  int get hashCode => Object.hash(day, hasReading, isToday);
+}
+
+/// One cell in the 16-week reading-days heatmap.
+class HeatmapCell {
+  const HeatmapCell({
+    required this.day,
+    required this.durationSeconds,
+    required this.level,
+  });
+
+  final CalendarDay day;
+  final int durationSeconds;
+
+  /// Intensity from 0 (no reading) through 4 (strongest day).
+  final int level;
+
+  @override
+  bool operator ==(Object other) {
+    return other is HeatmapCell &&
+        other.day == day &&
+        other.durationSeconds == durationSeconds &&
+        other.level == level;
+  }
+
+  @override
+  int get hashCode => Object.hash(day, durationSeconds, level);
+
+  @override
+  String toString() => 'HeatmapCell($day, ${durationSeconds}s, level $level)';
+}
+
+/// A recent stored reading session with its resolved stored book title.
+class RecentReadingSession {
+  const RecentReadingSession({
+    required this.id,
+    required this.bookId,
+    required this.title,
+    required this.startedAt,
+    required this.endedAt,
+    required this.durationSeconds,
+  });
+
+  final String id;
+  final String bookId;
+  final String title;
+  final DateTime startedAt;
+  final DateTime endedAt;
+  final int durationSeconds;
+
+  @override
+  bool operator ==(Object other) {
+    return other is RecentReadingSession &&
+        other.id == id &&
+        other.bookId == bookId &&
+        other.title == title &&
+        other.startedAt == startedAt &&
+        other.endedAt == endedAt &&
+        other.durationSeconds == durationSeconds;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, bookId, title, startedAt, endedAt, durationSeconds);
+}
+
+/// Time spent in one local time-of-day bucket for the selected range.
+class TimeOfDayStat {
+  const TimeOfDayStat({
+    required this.label,
+    required this.rangeLabel,
+    required this.startHour,
+    required this.endHour,
+    required this.durationSeconds,
+    required this.sessionCount,
+    required this.share,
+  });
+
+  final String label;
+  final String rangeLabel;
+  final int startHour;
+  final int endHour;
+  final int durationSeconds;
+  final int sessionCount;
+
+  /// Fraction from 0 through 1 of the selected range total.
+  final double share;
+
+  @override
+  bool operator ==(Object other) {
+    return other is TimeOfDayStat &&
+        other.label == label &&
+        other.rangeLabel == rangeLabel &&
+        other.startHour == startHour &&
+        other.endHour == endHour &&
+        other.durationSeconds == durationSeconds &&
+        other.sessionCount == sessionCount &&
+        other.share == share;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    label,
+    rangeLabel,
+    startHour,
+    endHour,
+    durationSeconds,
+    sessionCount,
+    share,
+  );
+}
+
+/// Computes the 0-4 intensity bucket for a heatmap day.
+int computeHeatmapLevel(int durationSeconds, int maxDurationSeconds) {
+  if (durationSeconds <= 0 || maxDurationSeconds <= 0) return 0;
+  final ratio = durationSeconds / maxDurationSeconds;
+  if (ratio >= 0.75) return 4;
+  if (ratio >= 0.5) return 3;
+  if (ratio >= 0.25) return 2;
+  return 1;
+}
+
 /// Computed local reading statistics for one range and all recorded history.
 class StatisticsSnapshot {
   factory StatisticsSnapshot({
@@ -171,6 +314,11 @@ class StatisticsSnapshot {
     required List<DailyStat> daily,
     required List<BookStat> books,
     required bool hasReadingHistory,
+    int previousPeriodSeconds = 0,
+    List<StreakDay> streakDays = const [],
+    List<HeatmapCell> heatmap = const [],
+    List<RecentReadingSession> recentSessions = const [],
+    List<TimeOfDayStat> timeOfDay = const [],
   }) {
     return StatisticsSnapshot._(
       range: range,
@@ -185,6 +333,11 @@ class StatisticsSnapshot {
       daily: List.unmodifiable(daily),
       books: List.unmodifiable(books),
       hasReadingHistory: hasReadingHistory,
+      previousPeriodSeconds: previousPeriodSeconds,
+      streakDays: List.unmodifiable(streakDays),
+      heatmap: List.unmodifiable(heatmap),
+      recentSessions: List.unmodifiable(recentSessions),
+      timeOfDay: List.unmodifiable(timeOfDay),
     );
   }
 
@@ -201,6 +354,11 @@ class StatisticsSnapshot {
     required this.daily,
     required this.books,
     required this.hasReadingHistory,
+    required this.previousPeriodSeconds,
+    required this.streakDays,
+    required this.heatmap,
+    required this.recentSessions,
+    required this.timeOfDay,
   });
 
   final StatisticsRange range;
@@ -215,6 +373,13 @@ class StatisticsSnapshot {
   final List<DailyStat> daily;
   final List<BookStat> books;
   final bool hasReadingHistory;
+  final int previousPeriodSeconds;
+  final List<StreakDay> streakDays;
+  final List<HeatmapCell> heatmap;
+  final List<RecentReadingSession> recentSessions;
+  final List<TimeOfDayStat> timeOfDay;
+
+  int get deltaSeconds => totalSeconds - previousPeriodSeconds;
 
   @override
   bool operator ==(Object other) {
@@ -230,7 +395,12 @@ class StatisticsSnapshot {
         other.longestStreakDays == longestStreakDays &&
         _listEquals(other.daily, daily) &&
         _listEquals(other.books, books) &&
-        other.hasReadingHistory == hasReadingHistory;
+        other.hasReadingHistory == hasReadingHistory &&
+        other.previousPeriodSeconds == previousPeriodSeconds &&
+        _listEquals(other.streakDays, streakDays) &&
+        _listEquals(other.heatmap, heatmap) &&
+        _listEquals(other.recentSessions, recentSessions) &&
+        _listEquals(other.timeOfDay, timeOfDay);
   }
 
   @override
@@ -247,6 +417,11 @@ class StatisticsSnapshot {
     Object.hashAll(daily),
     Object.hashAll(books),
     hasReadingHistory,
+    previousPeriodSeconds,
+    Object.hashAll(streakDays),
+    Object.hashAll(heatmap),
+    Object.hashAll(recentSessions),
+    Object.hashAll(timeOfDay),
   );
 
   @override

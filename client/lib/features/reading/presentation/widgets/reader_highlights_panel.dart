@@ -169,17 +169,10 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
                                     key: ValueKey(
                                       'highlight-color-mark-${highlight.id}',
                                     ),
-                                    width: 12,
-                                    height: 12,
-                                    margin: const EdgeInsets.only(
-                                      top: AppSpacing.space4,
-                                    ),
+                                    width: 3,
+                                    height: 40,
                                     decoration: BoxDecoration(
                                       color: highlightColorFor(highlight.color),
-                                      border: Border.all(
-                                        color: muted,
-                                        width: AppBorders.width,
-                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: AppSpacing.space12),

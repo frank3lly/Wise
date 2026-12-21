@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wise/app/app.dart';
 import 'package:wise/app/router.dart';
 import 'package:wise/core/database/app_database.dart';
+import 'package:wise/core/database/database_providers.dart';
 import 'package:wise/features/library/data/book_file_picker.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
@@ -15,6 +16,7 @@ import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/library/domain/reading_status.dart';
 import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
+import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 
 import '../../../helpers/test_database.dart';
@@ -94,6 +96,7 @@ void main() {
   Widget app() {
     return ProviderScope(
       overrides: [
+        appDatabaseProvider.overrideWithValue(database),
         bookRepositoryProvider.overrideWithValue(repository),
         bookStorageProvider.overrideWith((ref) => storage),
         bookFilePickerProvider.overrideWithValue(picker),
@@ -213,13 +216,51 @@ void main() {
     expect(find.text('Ada Lovelace, Grace Hopper'), findsWidgets);
     expect(find.text('EPUB'), findsOneWidget);
     expect(find.text('2.0 KB'), findsOneWidget);
-    expect(find.text('42'), findsOneWidget);
+    expect(find.text('42 PP'), findsOneWidget);
     expect(find.text('3 / 5'), findsWidgets);
     expect(find.text('A short book about wise reading.'), findsOneWidget);
-    expect(find.textContaining('stay on this device'), findsOneWidget);
+    expect(find.textContaining('stay on this device'), findsNothing);
+    expect(find.byKey(const ValueKey('details-kicker')), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-progress-strip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-highlights-empty')), findsOneWidget);
+    expect(find.text('No highlights yet.'), findsOneWidget);
     expect(find.byKey(const ValueKey('status-reading')), findsOneWidget);
     expect(find.byKey(const ValueKey('rating-3')), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows a live notes and highlights preview', (tester) async {
+    writeBookFile('books/quiet.epub');
+    await seedBook(
+      id: 'quiet',
+      title: 'The Quiet Slope',
+      format: BookFormat.epub,
+    );
+    final added = await readerRepository.addHighlights(
+      bookId: 'quiet',
+      drafts: [
+        HighlightDraft(
+          locator: EpubLocator(
+            cfi: 'epubcfi(/6/2!/4/2)',
+            cfiRange: 'epubcfi(/6/2!/4/2,/1:0,/1:5)',
+            chapterIndex: 0,
+          ),
+          color: HighlightColor.yellow,
+          text: 'A selected line',
+          note: 'A margin note',
+        ),
+      ],
+    );
+
+    await pumpApp(tester);
+    await openFirstBook(tester);
+
+    expect(find.text('NOTES & HIGHLIGHTS'), findsOneWidget);
+    expect(find.byKey(ValueKey('details-highlight-${added.single.id}')), findsOneWidget);
+    expect(find.text('A selected line'), findsOneWidget);
+    expect(find.text('A margin note'), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-highlights-empty')), findsNothing);
+    expect(find.textContaining('stay on this device'), findsNothing);
   });
 
   testWidgets('hides a missing page count and description', (tester) async {
@@ -307,6 +348,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Remove this book?'), findsOneWidget);
+    expect(
+      find.text('Deletes the local file and cover. This cannot be undone.'),
+      findsOneWidget,
+    );
     await _confirmRemoval(tester);
 
     expect(find.byType(LibraryBookRow), findsNothing);
@@ -328,6 +373,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(database),
           bookRepositoryProvider.overrideWithValue(repository),
           bookStorageProvider.overrideWith((ref) => storage),
           bookFilePickerProvider.overrideWithValue(picker),
@@ -425,10 +471,7 @@ void main() {
     await openFirstGridBook(tester);
     expect(find.byKey(const ValueKey('details-wide')), findsOneWidget);
     expect(find.byKey(const ValueKey('details-compact')), findsNothing);
-    expect(
-      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
-      0,
-    );
+    expect(find.byKey(const ValueKey('app-shell-rail')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

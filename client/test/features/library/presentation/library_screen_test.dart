@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:wise/core/database/app_database.dart';
+import 'package:wise/core/database/database_providers.dart';
 import 'package:wise/design/theme.dart';
 import 'package:wise/features/library/data/book_file_picker.dart';
 import 'package:wise/features/library/data/book_import_service.dart';
@@ -17,7 +18,10 @@ import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/library/domain/library_book.dart';
 import 'package:wise/features/library/domain/reading_status.dart';
 import 'package:wise/features/library/presentation/library_screen.dart';
+import 'package:wise/design/sisyphus_motifs.dart';
 import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
+import 'package:wise/features/reading/data/reader_repository.dart';
+import 'package:wise/features/reading/domain/reading_locator.dart';
 
 import '../../../helpers/test_database.dart';
 
@@ -29,6 +33,7 @@ void main() {
   late BookRepository repository;
   late FakeBookFilePicker picker;
   late FakeUiBookImportService importService;
+  late ReaderRepository readerRepository;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('wise_library_');
@@ -42,6 +47,7 @@ void main() {
       storage: storage,
       repository: repository,
     );
+    readerRepository = ReaderRepository(database, clock: clock.call);
   });
 
   tearDown(() async {
@@ -89,10 +95,12 @@ void main() {
   Widget app() {
     return ProviderScope(
       overrides: [
+        appDatabaseProvider.overrideWithValue(database),
         bookRepositoryProvider.overrideWithValue(repository),
         bookStorageProvider.overrideWith((ref) => storage),
         bookImportServiceProvider.overrideWith((ref) async => importService),
         bookFilePickerProvider.overrideWithValue(picker),
+        readerRepositoryProvider.overrideWithValue(readerRepository),
       ],
       child: MaterialApp(
         theme: AppTheme.dark,
@@ -122,6 +130,7 @@ void main() {
     await pumpScreen(tester);
 
     expect(find.text('No books yet.'), findsOneWidget);
+    expect(find.text('Import a PDF or EPUB to begin.'), findsOneWidget);
     expect(find.text('Import'), findsOneWidget);
     expect(find.text('Import a book'), findsOneWidget);
     expect(find.byType(LibraryBookRow), findsNothing);
@@ -164,11 +173,7 @@ void main() {
       subtitle: 'Book One',
       authors: ['Frank Herbert'],
     );
-    await addBook(
-      id: 'omens',
-      title: 'Good Omens',
-      authors: ['Neil Gaiman'],
-    );
+    await addBook(id: 'omens', title: 'Good Omens', authors: ['Neil Gaiman']);
     await pumpScreen(tester);
 
     await tester.enterText(find.byType(TextField), 'dune');
@@ -209,51 +214,43 @@ void main() {
 
     expect(titles(), ['Zebra', 'Mango', 'apple']);
 
+    await tester.tap(find.byKey(const ValueKey('library-sort-menu')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Title'));
     await tester.pumpAndSettle();
     expect(titles(), ['apple', 'Mango', 'Zebra']);
 
+    await tester.tap(find.byKey(const ValueKey('library-sort-menu')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Author'));
     await tester.pumpAndSettle();
     expect(titles(), ['Mango', 'apple', 'Zebra']);
   });
 
   testWidgets('filters by reading status and shows counts', (tester) async {
-    await addBook(
-      id: 'read',
-      title: 'Read',
-      status: ReadingStatus.reading,
-    );
-    await addBook(
-      id: 'done',
-      title: 'Done',
-      status: ReadingStatus.finished,
-    );
-    await addBook(
-      id: 'later',
-      title: 'Later',
-      status: ReadingStatus.toRead,
-    );
+    await addBook(id: 'read', title: 'Read', status: ReadingStatus.reading);
+    await addBook(id: 'done', title: 'Done', status: ReadingStatus.finished);
+    await addBook(id: 'later', title: 'Later', status: ReadingStatus.toRead);
 
     await pumpScreen(tester);
 
-    expect(find.text('All (3)'), findsOneWidget);
-    expect(find.text('To read (1)'), findsOneWidget);
-    expect(find.text('Reading (1)'), findsOneWidget);
-    expect(find.text('Finished (1)'), findsOneWidget);
-    expect(find.text('Paused (0)'), findsOneWidget);
+    expect(find.text('ALL 03'), findsOneWidget);
+    expect(find.text('TO READ 01'), findsOneWidget);
+    expect(find.text('READING 01'), findsOneWidget);
+    expect(find.text('FINISHED 01'), findsOneWidget);
+    expect(find.text('PAUSED 00'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Reading (1)'));
+    await tester.ensureVisible(find.text('READING 01'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Reading (1)'));
+    await tester.tap(find.text('READING 01'));
     await tester.pumpAndSettle();
     expect(find.text('Read'), findsWidgets);
     expect(find.text('Done'), findsNothing);
     expect(find.text('Later'), findsNothing);
 
-    await tester.ensureVisible(find.text('All (3)'));
+    await tester.ensureVisible(find.text('ALL 03'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('All (3)'));
+    await tester.tap(find.text('ALL 03'));
     await tester.pumpAndSettle();
     expect(find.byType(LibraryBookRow), findsWidgets);
   });
@@ -265,6 +262,10 @@ void main() {
     await tester.enterText(find.byType(TextField), 'zzz');
     await tester.pumpAndSettle();
     expect(find.text('Nothing matches.'), findsOneWidget);
+    expect(
+      find.text('No matches. Try another search or clear filters.'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Reset search and filters'));
     await tester.pumpAndSettle();
@@ -326,7 +327,10 @@ void main() {
 
     expect(find.byType(LibraryBookRow), findsOneWidget);
     expect(find.textContaining('1 duplicate'), findsOneWidget);
-    expect(find.textContaining('Already in the library: Repeated'), findsOneWidget);
+    expect(
+      find.textContaining('Already in the library: Repeated'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a failed import keeps the shelf usable', (tester) async {
@@ -350,6 +354,37 @@ void main() {
     expect(find.byType(LibraryBookRow), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('shows the Continue Reading hero card and card progress', (
+    tester,
+  ) async {
+    await addBook(id: 'one', title: 'One', authors: ['Ada Lovelace']);
+    await repository.markOpened('one');
+    await readerRepository.saveProgress(
+      bookId: 'one',
+      locator: PdfLocator(page: 3, offsetX: 0, offsetY: 0, zoom: 1),
+      percent: 0.34,
+    );
+
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('library-continue-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-progress-bar')), findsOneWidget);
+    expect(find.byType(SlopeProgressBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-resume-book')), findsOneWidget);
+    expect(find.byKey(const ValueKey('book-progress-bar-one')), findsOneWidget);
+    expect(find.text('34%'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('library-continue-card')), findsNothing);
+  });
 }
 
 class FakeBookFilePicker implements BookFilePicker {
@@ -368,14 +403,14 @@ PickedBookFile _pickedFile(File file) {
 }
 
 File _sourceFile(Directory root, String name, List<int> bytes) {
-  final directory = Directory(p.join(root.path, 'source'))..createSync(recursive: true);
+  final directory = Directory(p.join(root.path, 'source'))
+    ..createSync(recursive: true);
   final file = File(p.join(directory.path, name));
   file.writeAsBytesSync(bytes);
   return file;
 }
 
 Future<void> _settleImport(WidgetTester tester) => tester.pumpAndSettle();
-
 
 /// Exercises the screen's import flow without touching the file system.
 class FakeUiBookImportService extends BookImportService {

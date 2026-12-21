@@ -10,6 +10,7 @@ import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/stats/data/statistics_repository.dart';
 import 'package:wise/features/stats/domain/statistics.dart';
 import 'package:wise/features/stats/presentation/stats_screen.dart';
+import 'package:wise/features/stats/presentation/widgets/journey_slope_chart.dart';
 
 import '../../../helpers/test_database.dart';
 
@@ -109,10 +110,8 @@ void main() {
     await pumpStats(tester);
 
     expect(find.text('No reading time yet.'), findsOneWidget);
-    expect(
-      find.textContaining('Reading sessions are recorded while a book is open'),
-      findsOneWidget,
-    );
+    expect(find.text('Open a book to start counting.'), findsOneWidget);
+    expect(find.textContaining('stay on this device'), findsNothing);
     expect(find.byType(StatsBarChart), findsNothing);
     expect(find.text('Total reading time'), findsNothing);
     expect(find.byKey(const ValueKey('stats-range-30')), findsNothing);
@@ -163,16 +162,24 @@ void main() {
 
     expect(cardText('stats-current-streak', 'Current streak'), findsOneWidget);
     expect(cardText('stats-current-streak', '2 days'), findsOneWidget);
-    expect(
-      cardText('stats-current-streak', 'Across all reading history'),
-      findsOneWidget,
-    );
+    expect(find.text('Across all reading history'), findsNothing);
     expect(cardText('stats-longest-streak', 'Longest streak'), findsOneWidget);
     expect(cardText('stats-longest-streak', '2 days'), findsOneWidget);
+    expect(find.byKey(const ValueKey('streak-days')), findsOneWidget);
+    expect(find.byKey(const ValueKey('stats-streak-days')), findsOneWidget);
+    expect(find.byKey(const ValueKey('stats-delta')), findsOneWidget);
+    expect(find.textContaining('vs previous 30d'), findsOneWidget);
+    expect(find.byType(JourneySlopeChart), findsOneWidget);
+    expect(find.byKey(const ValueKey('stats-journey-section')), findsOneWidget);
+    expect(find.byKey(const ValueKey('stats-heatmap-section')), findsOneWidget);
     expect(
-      cardText('stats-longest-streak', 'Across all reading history'),
+      find.byKey(const ValueKey('heatmap-cell-2026-12-04')),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('stats-recent-sessions')), findsOneWidget);
+    expect(find.text('The Quiet Slope'), findsWidgets);
+    expect(find.byKey(const ValueKey('stats-time-of-day')), findsOneWidget);
+    expect(find.textContaining('Morning 06–12'), findsOneWidget);
 
     expect(find.byKey(const ValueKey('stats-daily-section')), findsOneWidget);
     expect(cardText('stats-daily-section', 'Daily reading'), findsOneWidget);
@@ -189,7 +196,7 @@ void main() {
     expect(find.bySemanticsLabel('Fri, 4 Dec: 1h 31m'), findsOneWidget);
     expect(find.bySemanticsLabel('Thu, 5 Nov: no reading'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('no reading')), findsNWidgets(28));
-    expect(find.text('5 Nov'), findsOneWidget);
+    expect(find.text('5 Nov'), findsWidgets);
     expect(find.text('4 Dec'), findsWidgets);
 
     expect(
@@ -305,6 +312,8 @@ void main() {
     expect(cardText('stats-total-time', '1h 30m'), findsOneWidget);
     expect(cardText('stats-session-count', '2 sessions'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('stats-range-7')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('stats-range-7')));
     await tester.pumpAndSettle();
     expect(find.text('Last 7 days'), findsWidgets);
@@ -333,6 +342,8 @@ void main() {
     expect(cardText('stats-total-time', '1h'), findsOneWidget);
     expect(cardText('stats-session-count', '1 session'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('stats-range-90')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('stats-range-90')));
     await tester.pumpAndSettle();
     expect(find.text('Last 90 days'), findsWidgets);
@@ -444,7 +455,7 @@ void main() {
 
     await pumpStats(tester, size: const Size(360, 900));
 
-    expect(find.textContaining('A very long book title'), findsOneWidget);
+    expect(find.textContaining('A very long book title'), findsWidgets);
     for (final days in [7, 30, 90]) {
       final size = tester.getSize(find.byKey(ValueKey('stats-range-$days')));
       expect(size.height, greaterThanOrEqualTo(48));
@@ -474,6 +485,8 @@ void main() {
     tester.view.physicalSize = const Size(800, 1000);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.byKey(const ValueKey('stats-range-7')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('stats-range-7')));
     await tester.pumpAndSettle();
     expect(find.text('Last 7 days'), findsWidgets);
@@ -482,6 +495,8 @@ void main() {
     tester.view.physicalSize = const Size(1400, 1000);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.byKey(const ValueKey('stats-range-90')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('stats-range-90')));
     await tester.pumpAndSettle();
     expect(

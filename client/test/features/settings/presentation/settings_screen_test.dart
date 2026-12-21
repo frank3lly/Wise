@@ -4,9 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise/core/database/app_database.dart';
+import 'package:wise/core/database/database_providers.dart';
 import 'package:wise/design/theme.dart';
 import 'package:wise/features/settings/data/app_settings_repository.dart';
 import 'package:wise/features/settings/domain/app_settings.dart';
+import 'package:wise/features/library/data/book_repository.dart';
+import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/reading/data/reader_preferences_repository.dart';
+import 'package:wise/features/reading/domain/reader_preferences.dart';
 import 'package:wise/features/settings/presentation/settings_screen.dart';
 
 import '../../../helpers/test_database.dart';
@@ -27,6 +32,7 @@ void main() {
   Widget app({AppSettingsRepository? settingsRepository}) {
     return ProviderScope(
       overrides: [
+        appDatabaseProvider.overrideWithValue(database),
         appSettingsRepositoryProvider.overrideWithValue(
           settingsRepository ?? repository,
         ),
@@ -84,9 +90,13 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('nothing is sent to the address yet'),
+      find.textContaining('Any server matching the Wise API works'),
       findsOneWidget,
     );
+    expect(find.textContaining('nothing is sent yet'), findsOneWidget);
+    expect(find.textContaining('Render'), findsNothing);
+    expect(find.textContaining('onrender'), findsNothing);
+    expect(find.text('https://your-server.example.com'), findsOneWidget);
     expect(
       tester
           .widget<OutlinedButton>(
@@ -107,49 +117,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('saving a Render URL normalizes it and persists after rebuild', (
-    tester,
-  ) async {
-    await pumpSettings(tester);
+  testWidgets(
+    'saving an optional server URL normalizes it and persists after rebuild',
+    (tester) async {
+      await pumpSettings(tester);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('settings-server-field')),
-      '  HTTPS://Wise.OnRender.COM/  ',
-    );
-    await tester.tap(find.byKey(const ValueKey('settings-save-server')));
-    await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('settings-server-field')),
+        '  HTTPS://Wise.OnRender.COM/  ',
+      );
+      await tester.tap(find.byKey(const ValueKey('settings-save-server')));
+      await tester.pumpAndSettle();
 
-    expect(statusText(tester), 'Server address saved');
-    expect(fieldText(tester), 'https://wise.onrender.com');
-    expect(
-      await repository.get(),
-      const AppSettings(serverUrl: 'https://wise.onrender.com'),
-    );
-    expect(find.byKey(const ValueKey('settings-save-message')), findsOneWidget);
-    expect(
-      tester
-          .widget<OutlinedButton>(
-            find.byKey(const ValueKey('settings-clear-server')),
-          )
-          .onPressed,
-      isNotNull,
-    );
+      expect(statusText(tester), 'Server address saved');
+      expect(fieldText(tester), 'https://wise.onrender.com');
+      expect(
+        await repository.get(),
+        const AppSettings(serverUrl: 'https://wise.onrender.com'),
+      );
+      expect(
+        find.byKey(const ValueKey('settings-save-message')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.byKey(const ValueKey('settings-clear-server')),
+            )
+            .onPressed,
+        isNotNull,
+      );
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-    await tester.pumpWidget(
-      app(
-        settingsRepository: AppSettingsRepository(
-          database,
-          clock: () => fixedNow.toUtc(),
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pumpWidget(
+        app(
+          settingsRepository: AppSettingsRepository(
+            database,
+            clock: () => fixedNow.toUtc(),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(statusText(tester), 'Server address saved');
-    expect(fieldText(tester), 'https://wise.onrender.com');
-  });
+      expect(statusText(tester), 'Server address saved');
+      expect(fieldText(tester), 'https://wise.onrender.com');
+    },
+  );
 
   testWidgets(
     'invalid input shows an error without overwriting the saved URL',
@@ -299,6 +313,55 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Local only'), findsNothing);
     expect(statusText(tester), 'Server address saved');
+  });
+  testWidgets('shows Reading, Storage and About panels with live local data', (
+    tester,
+  ) async {
+    final books = BookRepository(database, clock: () => fixedNow.toUtc());
+    await books.insertImportedBook(
+      id: 'book',
+      title: 'The Quiet Slope',
+      format: BookFormat.pdf,
+      fileHash: 'a' * 64,
+      fileSize: 2048,
+      filePath: 'books/book.pdf',
+    );
+    await pumpSettings(tester, size: const Size(800, 1000));
+
+    expect(
+      find.byKey(const ValueKey('settings-reading-panel')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('settings-storage-panel')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('settings-about-panel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-theme-picker')), findsOneWidget);
+    expect(find.text('1 book · 2.0 KB'), findsOneWidget);
+    expect(find.text('Version 1.0.0'), findsOneWidget);
+    expect(find.bySemanticsLabel('One more page.'), findsOneWidget);
+    expect(find.textContaining('Render'), findsNothing);
+
+    final readingRect = tester.getRect(
+      find.byKey(const ValueKey('settings-reading-panel')),
+    );
+    final serverRect = tester.getRect(
+      find.byKey(const ValueKey('settings-server-panel')),
+    );
+    expect(readingRect.left, lessThan(serverRect.left));
+
+    await tester.tap(find.byKey(const ValueKey('settings-theme-sepia')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-font-size-22')));
+    await tester.pumpAndSettle();
+    final saved = await ReaderPreferencesRepository(
+      database,
+      clock: () => fixedNow.toUtc(),
+    ).getOrDefault();
+    expect(saved.theme, ReaderTheme.sepia);
+    expect(saved.fontSize, 22);
+    expect(tester.takeException(), isNull);
   });
 }
 
