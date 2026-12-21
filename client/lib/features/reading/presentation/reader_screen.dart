@@ -416,6 +416,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         _openPanelTabId = null;
       }
     });
+    if (widget.book.format == BookFormat.epub) {
+      unawaited(_applyPreferences());
+    }
   }
 
   void _recordActivity() {
@@ -471,7 +474,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         : null;
     if (controls == null) return;
     try {
-      await controls.applyStyle(EpubReaderStyle.fromPreferences(_preferences));
+      await controls.applyStyle(
+        EpubReaderStyle.fromPreferences(_preferences, zen: _zenMode),
+      );
     } catch (_) {
       // A style failure must never interrupt reading.
     }

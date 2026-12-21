@@ -224,8 +224,14 @@ void main() {
         expect(command['lineHeight'], 1.7);
         expect(command['margin'], 'narrow');
         expect(command['fontFamily'], 'Literata');
+        expect(command['zen'], isFalse);
         expect(command['theme'], entry.value);
       }
+      final zen = EpubReaderStyle.fromPreferences(
+        ReaderPreferences.defaults,
+        zen: true,
+      );
+      expect(zen.toCommand()['zen'], isTrue);
     });
 
     test('decodes search events and rejects malformed search payloads', () {

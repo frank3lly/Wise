@@ -227,32 +227,58 @@ void main() {
     expect(titles(), ['Mango', 'apple', 'Zebra']);
   });
 
-  testWidgets('filters by reading status and shows counts', (tester) async {
+  testWidgets('filters by reading status without counts on the buttons', (
+    tester,
+  ) async {
     await addBook(id: 'read', title: 'Read', status: ReadingStatus.reading);
     await addBook(id: 'done', title: 'Done', status: ReadingStatus.finished);
     await addBook(id: 'later', title: 'Later', status: ReadingStatus.toRead);
 
     await pumpScreen(tester);
 
-    expect(find.text('ALL 03'), findsOneWidget);
-    expect(find.text('TO READ 01'), findsOneWidget);
-    expect(find.text('READING 01'), findsOneWidget);
-    expect(find.text('FINISHED 01'), findsOneWidget);
-    expect(find.text('PAUSED 00'), findsOneWidget);
+    const labels = {
+      'all': 'ALL',
+      'toRead': 'TO READ',
+      'reading': 'READING',
+      'finished': 'FINISHED',
+      'paused': 'PAUSED',
+      'abandoned': 'ABANDONED',
+    };
+    for (final entry in labels.entries) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('library-filter-${entry.key}')),
+          matching: find.text(entry.value),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(find.textContaining('00'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('library-toolbar')),
+        matching: find.byType(SingleChildScrollView),
+      ),
+      findsNothing,
+    );
+    for (final filter in labels.keys) {
+      final rect = tester.getRect(
+        find.byKey(ValueKey('library-filter-$filter')),
+      );
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(360));
+    }
 
-    await tester.ensureVisible(find.text('READING 01'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('READING 01'));
+    await tester.tap(find.byKey(const ValueKey('library-filter-reading')));
     await tester.pumpAndSettle();
     expect(find.text('Read'), findsWidgets);
     expect(find.text('Done'), findsNothing);
     expect(find.text('Later'), findsNothing);
 
-    await tester.ensureVisible(find.text('ALL 03'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('ALL 03'));
+    await tester.tap(find.byKey(const ValueKey('library-filter-all')));
     await tester.pumpAndSettle();
     expect(find.byType(LibraryBookRow), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('shows no results and resets the query', (tester) async {
@@ -476,6 +502,31 @@ void main() {
       find.byKey(const ValueKey('library-continue-compact')),
       findsNothing,
     );
+  });
+
+  testWidgets('compacts the hero on short viewports without overflow', (
+    tester,
+  ) async {
+    await addBook(id: 'only', title: 'Only Book', authors: ['Ada']);
+    await repository.markOpened('only');
+    await readerRepository.saveProgress(
+      bookId: 'only',
+      locator: PdfLocator(page: 3, offsetX: 0, offsetY: 0, zoom: 1),
+      percent: 0.3,
+    );
+    await pumpScreen(tester, size: const Size(360, 800));
+    expect(find.byKey(const ValueKey('library-continue-card')), findsOneWidget);
+
+    await changeSize(tester, const Size(360, 480));
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('library-continue-compact')),
+      findsOneWidget,
+    );
+
+    await changeSize(tester, const Size(360, 300));
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('library-continue-card')), findsNothing);
   });
 }
 

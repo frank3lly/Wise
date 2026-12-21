@@ -311,9 +311,13 @@ class EpubReaderStyle {
     required this.muted,
     required this.line,
     required this.link,
+    this.zen = false,
   });
 
-  factory EpubReaderStyle.fromPreferences(ReaderPreferences preferences) {
+  factory EpubReaderStyle.fromPreferences(
+    ReaderPreferences preferences, {
+    bool zen = false,
+  }) {
     final palette = preferences.theme.palette;
     return EpubReaderStyle(
       fontSize: preferences.fontSize,
@@ -326,6 +330,7 @@ class EpubReaderStyle {
       muted: palette.mutedHex,
       line: palette.lineHex,
       link: palette.linkHex,
+      zen: zen,
     );
   }
 
@@ -340,12 +345,16 @@ class EpubReaderStyle {
   final String line;
   final String link;
 
+  /// Whether the reader is in Zen mode and should use minimal margins.
+  final bool zen;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'fontSize': fontSize,
       'lineHeight': lineHeight,
       'margin': margin.wireValue,
       'fontFamily': fontFamily,
+      'zen': zen,
       'theme': <String, Object?>{
         'name': themeName,
         'background': background,
@@ -373,7 +382,8 @@ class EpubReaderStyle {
         other.text == text &&
         other.muted == muted &&
         other.line == line &&
-        other.link == link;
+        other.link == link &&
+        other.zen == zen;
   }
 
   @override
@@ -388,6 +398,7 @@ class EpubReaderStyle {
     muted,
     line,
     link,
+    zen,
   );
 }
 

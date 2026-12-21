@@ -462,6 +462,23 @@ void main() {
     expect(find.text('This book has no table of contents.'), findsOneWidget);
   });
 
+  testWidgets('Zen mode reapplies the EPUB style with minimal margins', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(360, 800));
+    expect(fakeEpub.applyStyleCalls.last.zen, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('reader-action-zen')));
+    await tester.pumpAndSettle();
+    expect(fakeEpub.applyStyleCalls.last.zen, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('reader-zen-exit')));
+    await tester.pumpAndSettle();
+    expect(fakeEpub.applyStyleCalls.last.zen, isFalse);
+  });
+
   testWidgets('Style panel is EPUB-only, applies changes and persists them', (
     tester,
   ) async {

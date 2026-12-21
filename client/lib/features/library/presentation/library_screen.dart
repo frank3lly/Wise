@@ -157,7 +157,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         const ImportProgress.idle();
     final report = ref.watch(importReportProvider);
     final lastOpened = ref.watch(lastOpenedBookProvider).asData?.value;
-    final showHero = lastOpened != null && query.search.trim().isEmpty;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final heroBook = !keyboardOpen && query.search.trim().isEmpty
+        ? lastOpened
+        : null;
 
     return SectionScaffold(
       title: 'Library',
@@ -175,7 +178,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           LibraryToolbar(
             searchController: _searchController,
             query: query,
-            statusCounts: counts.asData?.value,
             onSearchChanged: (value) {
               ref.read(libraryQueryProvider.notifier).setSearch(value);
               if (value.trim().isNotEmpty && _heroCollapsed) {
@@ -200,57 +202,70 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               },
             ),
           Expanded(
-            child: Column(
-              children: [
-                if (showHero)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.space16,
-                      AppSpacing.space16,
-                      AppSpacing.space16,
-                      0,
-                    ),
-                    child: AnimatedSize(
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : AppMotion.normal,
-                      curve: AppMotion.curve,
-                      alignment: Alignment.topCenter,
-                      child: _heroCollapsed
-                          ? CompactContinueReadingCard(book: lastOpened)
-                          : ContinueReadingCard(
-                              book: lastOpened,
-                              keyPrefix: 'library',
-                              buttonLabel: 'Resume',
-                              cardKey: const ValueKey('library-continue-card'),
-                              buttonKey: const ValueKey('library-resume-book'),
-                            ),
-                    ),
-                  ),
-                Expanded(
-                  child: Listener(
-                    behavior: HitTestBehavior.translucent,
-                    onPointerDown: _handleShelfPointerDown,
-                    onPointerMove: _handleShelfPointerMove,
-                    onPointerUp: _handleShelfPointerUp,
-                    onPointerCancel: _handleShelfPointerCancel,
-                    child: NotificationListener<ScrollNotification>(
-                      onNotification: (notification) {
-                        _handleScroll(notification);
-                        return false;
-                      },
-                      child: _Shelf(
-                        books: books,
-                        counts: counts,
-                        onImport: _startImport,
-                        onReset: _resetQuery,
-                        onRetry: _retry,
-                        onOpen: (book) => context.push('/library/${book.id}'),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final tightHeight = constraints.maxHeight < 360;
+                final showHero =
+                    heroBook != null && constraints.maxHeight >= 96;
+                final collapsed = _heroCollapsed || tightHeight;
+                return Column(
+                  children: [
+                    if (showHero)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.space16,
+                          AppSpacing.space16,
+                          AppSpacing.space16,
+                          0,
+                        ),
+                        child: AnimatedSize(
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : AppMotion.normal,
+                          curve: AppMotion.curve,
+                          alignment: Alignment.topCenter,
+                          child: collapsed
+                              ? CompactContinueReadingCard(book: heroBook)
+                              : ContinueReadingCard(
+                                  book: heroBook,
+                                  keyPrefix: 'library',
+                                  buttonLabel: 'Resume',
+                                  cardKey: const ValueKey(
+                                    'library-continue-card',
+                                  ),
+                                  buttonKey: const ValueKey(
+                                    'library-resume-book',
+                                  ),
+                                ),
+                        ),
+                      ),
+                    Expanded(
+                      child: Listener(
+                        behavior: HitTestBehavior.translucent,
+                        onPointerDown: _handleShelfPointerDown,
+                        onPointerMove: _handleShelfPointerMove,
+                        onPointerUp: _handleShelfPointerUp,
+                        onPointerCancel: _handleShelfPointerCancel,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (notification) {
+                            _handleScroll(notification);
+                            return false;
+                          },
+                          child: _Shelf(
+                            books: books,
+                            counts: counts,
+                            onImport: _startImport,
+                            onReset: _resetQuery,
+                            onRetry: _retry,
+                            onOpen: (book) =>
+                                context.push('/library/${book.id}'),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ],
