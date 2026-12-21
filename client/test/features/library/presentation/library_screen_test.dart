@@ -451,6 +451,32 @@ void main() {
     );
     expect(find.byKey(const ValueKey('library-resume-book')), findsOneWidget);
   });
+
+  testWidgets('Continue Reading compacts on a swipe even when the shelf fits', (
+    tester,
+  ) async {
+    await addBook(id: 'only', title: 'Only Book', authors: ['Ada']);
+    await repository.markOpened('only');
+    await pumpScreen(tester, size: const Size(360, 700));
+    expect(
+      find.byKey(const ValueKey('library-continue-compact')),
+      findsNothing,
+    );
+
+    await tester.drag(find.byType(ListView), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('library-continue-compact')),
+      findsOneWidget,
+    );
+
+    await tester.drag(find.byType(ListView), const Offset(0, 100));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('library-continue-compact')),
+      findsNothing,
+    );
+  });
 }
 
 class FakeBookFilePicker implements BookFilePicker {

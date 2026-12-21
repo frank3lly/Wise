@@ -24,6 +24,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   late final TextEditingController _searchController;
   bool _importRunning = false;
   bool _heroCollapsed = false;
+  double _shelfOffset = 0;
+  int? _shelfPointer;
+  double? _shelfPointerY;
+  double _shelfGestureDy = 0;
+  bool _lastShelfGestureUpward = false;
 
   @override
   void initState() {
@@ -78,7 +83,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     ref.invalidate(statusCountsProvider);
   }
 
+  void _setHeroCollapsed(bool collapsed) {
+    if (!mounted || collapsed == _heroCollapsed) return;
+    setState(() => _heroCollapsed = collapsed);
+  }
+
   void _handleScroll(ScrollNotification notification) {
+    _shelfOffset = notification.metrics.pixels;
     bool? next;
     if (notification is ScrollUpdateNotification) {
       final delta = notification.scrollDelta ?? 0;
@@ -88,12 +99,51 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         next = false;
       }
     } else if (notification is ScrollEndNotification &&
-        notification.metrics.pixels <= 0) {
+        notification.metrics.pixels <= 0 &&
+        !_lastShelfGestureUpward) {
       next = false;
     }
-    if (next != null && next != _heroCollapsed && mounted) {
-      setState(() => _heroCollapsed = next!);
+    if (next != null) _setHeroCollapsed(next);
+  }
+
+  void _handleShelfPointerDown(PointerDownEvent event) {
+    if (_shelfPointer != null) return;
+    _shelfPointer = event.pointer;
+    _shelfPointerY = event.position.dy;
+    _shelfGestureDy = 0;
+  }
+
+  void _handleShelfPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _shelfPointer || _shelfPointerY == null) return;
+    final delta = event.position.dy - _shelfPointerY!;
+    _shelfPointerY = event.position.dy;
+    _shelfGestureDy += delta;
+    if (_shelfGestureDy < -10) {
+      _setHeroCollapsed(true);
+    } else if (_shelfGestureDy > 10 && _heroCollapsed && _shelfOffset <= 1) {
+      _setHeroCollapsed(false);
     }
+  }
+
+  void _handleShelfPointerUp(PointerUpEvent event) {
+    if (event.pointer != _shelfPointer) return;
+    if (_shelfGestureDy.abs() > 10) {
+      _lastShelfGestureUpward = _shelfGestureDy < 0;
+    }
+    if (_shelfGestureDy > 10 && _heroCollapsed && _shelfOffset <= 1) {
+      _setHeroCollapsed(false);
+    }
+    _resetShelfPointer();
+  }
+
+  void _handleShelfPointerCancel(PointerCancelEvent event) {
+    if (event.pointer == _shelfPointer) _resetShelfPointer();
+  }
+
+  void _resetShelfPointer() {
+    _shelfPointer = null;
+    _shelfPointerY = null;
+    _shelfGestureDy = 0;
   }
 
   @override
@@ -178,18 +228,25 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     ),
                   ),
                 Expanded(
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      _handleScroll(notification);
-                      return false;
-                    },
-                    child: _Shelf(
-                      books: books,
-                      counts: counts,
-                      onImport: _startImport,
-                      onReset: _resetQuery,
-                      onRetry: _retry,
-                      onOpen: (book) => context.push('/library/${book.id}'),
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: _handleShelfPointerDown,
+                    onPointerMove: _handleShelfPointerMove,
+                    onPointerUp: _handleShelfPointerUp,
+                    onPointerCancel: _handleShelfPointerCancel,
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        _handleScroll(notification);
+                        return false;
+                      },
+                      child: _Shelf(
+                        books: books,
+                        counts: counts,
+                        onImport: _startImport,
+                        onReset: _resetQuery,
+                        onRetry: _retry,
+                        onOpen: (book) => context.push('/library/${book.id}'),
+                      ),
                     ),
                   ),
                 ),
