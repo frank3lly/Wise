@@ -473,8 +473,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('reader-action-zen')));
     await tester.pumpAndSettle();
     expect(fakeEpub.applyStyleCalls.last.zen, isTrue);
+    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('reader-zen-exit')));
+    final center = tester
+        .getRect(find.byKey(const ValueKey('fake-epub-surface')))
+        .center;
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(center);
     await tester.pumpAndSettle();
     expect(fakeEpub.applyStyleCalls.last.zen, isFalse);
   });
