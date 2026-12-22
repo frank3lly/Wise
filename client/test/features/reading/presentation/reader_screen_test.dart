@@ -783,6 +783,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.goToPageCalls, [2, 1]);
   });
+
+  testWidgets('selection hint overlays without reflow in normal and Zen', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester, platform: TargetPlatform.android);
+    final surface = find.byKey(const ValueKey('fake-reader-surface'));
+    final normalBefore = tester.getRect(surface);
+    final selection = ReaderSelection([
+      ReaderSelectionRange(
+        locator: PdfLocator(page: 1, offsetX: 0, offsetY: 0, zoom: 1),
+        text: 'Quote',
+      ),
+    ]);
+
+    fake.emitSelection(selection);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reader-highlight-selection')),
+      findsOneWidget,
+    );
+    expect(tester.getRect(surface), normalBefore);
+
+    await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
+    await tester.pumpAndSettle();
+    final center = tester.getRect(surface).center;
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+
+    final zenBefore = tester.getRect(surface);
+    fake.emitSelection(selection);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reader-highlight-selection')),
+      findsOneWidget,
+    );
+    expect(tester.getRect(surface), zenBefore);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class DelayedReaderRepository extends ReaderRepository {

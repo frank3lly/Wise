@@ -163,6 +163,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   bool _panelOpen = false;
   String? _openPanelTabId;
   ReaderPreferences _preferences = ReaderPreferences.defaults;
+  final ValueNotifier<ReaderPreferences> _preferencesNotifier = ValueNotifier(
+    ReaderPreferences.defaults,
+  );
   bool _zenMode = false;
   int? _pageTapPointer;
   Offset? _pageTapStart;
@@ -270,6 +273,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
     unawaited(_progress.dispose());
     unawaited(_sessionTracker.dispose());
+    _preferencesNotifier.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -504,9 +508,11 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           .getOrDefault();
       if (!mounted) return;
       setState(() => _preferences = preferences);
+      _preferencesNotifier.value = preferences;
     } catch (_) {
       if (!mounted) return;
       setState(() => _preferences = ReaderPreferences.defaults);
+      _preferencesNotifier.value = ReaderPreferences.defaults;
     }
     if (!mounted) return;
     await _applyPreferences();
@@ -529,6 +535,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   void _changePreferences(ReaderPreferences preferences) {
     if (widget.book.format != BookFormat.epub) return;
     setState(() => _preferences = preferences);
+    _preferencesNotifier.value = preferences;
     unawaited(_applyPreferences());
     unawaited(_savePreferences(preferences));
   }
@@ -586,18 +593,24 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           top: false,
           child: SizedBox(
             height: height,
-            child: ReaderPanel(
-              key: const ValueKey('reader-panel-sheet'),
-              showHandle: true,
-              tabs: tabs,
-              initialTabId: tabId,
-              onTabChanged: (id) => _openPanelTabId = id,
-              onClose: () => Navigator.of(sheetContext).pop(),
-              builder: (context, activeTabId) => _buildPanelContent(
-                activeTabId,
-                compact: true,
-                onClosePanel: () => Navigator.of(sheetContext).pop(),
-              ),
+            child: ValueListenableBuilder<ReaderPreferences>(
+              valueListenable: _preferencesNotifier,
+              builder: (context, preferences, child) {
+                return ReaderPanel(
+                  key: const ValueKey('reader-panel-sheet'),
+                  showHandle: true,
+                  tabs: tabs,
+                  initialTabId: tabId,
+                  onTabChanged: (id) => _openPanelTabId = id,
+                  onClose: () => Navigator.of(sheetContext).pop(),
+                  builder: (context, activeTabId) => _buildPanelContent(
+                    activeTabId,
+                    compact: true,
+                    preferences: preferences,
+                    onClosePanel: () => Navigator.of(sheetContext).pop(),
+                  ),
+                );
+              },
             ),
           ),
         );
@@ -609,6 +622,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     String tabId, {
     required bool compact,
     VoidCallback? onClosePanel,
+    ReaderPreferences? preferences,
   }) {
     return switch (tabId) {
       'contents' => ReaderContentsPanel(controller: _controller),
@@ -624,7 +638,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         controller: _controller,
       ),
       'style' => ReaderStylePanel(
-        preferences: _preferences,
+        preferences: preferences ?? _preferences,
         onChanged: _changePreferences,
       ),
       _ => const SizedBox.shrink(),
@@ -889,12 +903,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             ],
           ),
         ),
-        if (_selection != null && _selection!.isNotEmpty)
-          _SelectionHint(
-            selection: _selection!,
-            onHighlight: () => unawaited(_createHighlightFromSelection()),
-            onClear: () => unawaited(_controller.clearSelection()),
-          ),
       ],
     );
 
@@ -906,6 +914,17 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       child: Stack(
         children: [
           Positioned.fill(child: content),
+          if (_selection != null && _selection!.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _SelectionHint(
+                selection: _selection!,
+                onHighlight: () => unawaited(_createHighlightFromSelection()),
+                onClear: () => unawaited(_controller.clearSelection()),
+              ),
+            ),
           if (_zenMode && Theme.of(context).platform != TargetPlatform.android)
             Positioned(
               top: AppSpacing.space8,
@@ -1613,6 +1632,7 @@ class _SelectionHint extends StatelessWidget {
         vertical: AppSpacing.space4,
       ),
       decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
         border: Border(
           top: BorderSide(
             color: theme.colorScheme.outline,

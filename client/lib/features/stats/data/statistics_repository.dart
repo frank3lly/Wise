@@ -255,6 +255,7 @@ StatisticsSnapshot aggregateStatistics({
         id: session.id,
         bookId: session.bookId,
         title: book.title,
+        coverPath: book.coverPath,
         startedAt: session.startedAt.toUtc(),
         endedAt: session.endedAt.toUtc(),
         durationSeconds: session.durationSeconds,

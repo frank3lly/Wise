@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/tokens.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_scaffold.dart';
+import '../../library/presentation/widgets/book_cover.dart';
 import '../data/statistics_repository.dart';
 import '../domain/statistics.dart';
 import 'statistics_format.dart';
@@ -487,26 +488,39 @@ class _MetricStat extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: AppTypography.meta.copyWith(color: muted)),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.meta.copyWith(color: muted),
+          ),
           const SizedBox(height: AppSpacing.space4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: AppTypography.h3.copyWith(color: foreground),
+          SizedBox(
+            height: 24,
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: AppTypography.h3.copyWith(color: foreground),
+              ),
             ),
           ),
-          if (detail != null) ...[
-            const SizedBox(height: 2),
-            Text(
-              detail!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.small.copyWith(color: muted),
-            ),
-          ],
+          const SizedBox(height: 2),
+          SizedBox(
+            height: 18,
+            width: double.infinity,
+            child: detail == null
+                ? null
+                : Text(
+                    detail!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.small.copyWith(color: muted),
+                  ),
+          ),
         ],
       ),
     );
@@ -771,6 +785,8 @@ class _HeatmapCard extends StatelessWidget {
 class _RecentSessionsCard extends StatelessWidget {
   const _RecentSessionsCard({required this.snapshot});
 
+  static const int _visibleSessions = 4;
+
   final StatisticsSnapshot snapshot;
 
   @override
@@ -779,7 +795,9 @@ class _RecentSessionsCard extends StatelessWidget {
     final foreground = theme.colorScheme.onSurface;
     final muted = theme.colorScheme.onSurfaceVariant;
     final outline = theme.colorScheme.outline;
-    final sessions = snapshot.recentSessions;
+    final sessions = snapshot.recentSessions
+        .take(_visibleSessions)
+        .toList(growable: false);
 
     return Container(
       key: const ValueKey('stats-recent-sessions'),
@@ -810,39 +828,70 @@ class _RecentSessionsCard extends StatelessWidget {
             )
           else
             for (var index = 0; index < sessions.length; index++) ...[
-              if (index > 0) const SizedBox(height: AppSpacing.space8),
-              Row(
-                key: ValueKey('stats-recent-session-${sessions[index].id}'),
-                children: [
-                  SizedBox(
-                    width: 54,
-                    child: Text(
-                      formatShortDate(sessions[index].startedAt.toLocal()),
-                      style: AppTypography.meta.copyWith(color: muted),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.space8),
-                  Expanded(
-                    child: Text(
-                      sessions[index].title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.bookTitle.copyWith(
-                        fontSize: 14,
-                        color: foreground,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.space8),
-                  Text(
-                    formatReadingDuration(sessions[index].durationSeconds),
-                    style: AppTypography.small.copyWith(color: foreground),
-                  ),
-                ],
-              ),
+              if (index > 0) const SizedBox(height: AppSpacing.space12),
+              _RecentSessionRow(session: sessions[index]),
             ],
         ],
       ),
+    );
+  }
+}
+
+class _RecentSessionRow extends StatelessWidget {
+  const _RecentSessionRow({required this.session});
+
+  final RecentReadingSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+
+    return Row(
+      key: ValueKey('stats-recent-session-${session.id}'),
+      children: [
+        SizedBox(
+          width: 28,
+          height: 42,
+          child: BookCover(
+            title: session.title,
+            author: null,
+            coverPath: session.coverPath,
+            seed: session.bookId,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.space12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                session.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.bookTitle.copyWith(
+                  fontSize: 14,
+                  color: foreground,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                formatShortDate(session.startedAt.toLocal()),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.meta.copyWith(color: muted),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpacing.space8),
+        Text(
+          formatReadingDuration(session.durationSeconds),
+          style: AppTypography.small.copyWith(color: foreground),
+        ),
+      ],
     );
   }
 }

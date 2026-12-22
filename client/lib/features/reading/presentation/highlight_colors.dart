@@ -10,5 +10,6 @@ Color highlightColorFor(HighlightColor color) {
     HighlightColor.green => AppColors.highlightGreen,
     HighlightColor.blue => AppColors.highlightBlue,
     HighlightColor.pink => AppColors.highlightPink,
+    HighlightColor.red => AppColors.highlightRed,
   };
 }

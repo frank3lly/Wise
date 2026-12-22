@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import '../../../design/tokens.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_scaffold.dart';
 import '../data/book_import_service.dart';
+import '../data/book_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/library_book.dart';
 import '../domain/reading_status.dart';
@@ -20,7 +23,8 @@ class LibraryScreen extends ConsumerStatefulWidget {
   ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+class _LibraryScreenState extends ConsumerState<LibraryScreen>
+    with WidgetsBindingObserver {
   late final TextEditingController _searchController;
   bool _importRunning = false;
   bool _heroCollapsed = false;
@@ -29,19 +33,39 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   double? _shelfPointerY;
   double _shelfGestureDy = 0;
   bool _lastShelfGestureUpward = false;
+  Timer? _importReportTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _searchController = TextEditingController(
       text: ref.read(libraryQueryProvider).search,
     );
+    unawaited(_syncAutomaticStatuses());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _importReportTimer?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_syncAutomaticStatuses());
+    }
+  }
+
+  Future<void> _syncAutomaticStatuses() async {
+    try {
+      await ref.read(bookRepositoryProvider).syncAutomaticStatuses();
+    } catch (_) {
+      // Status maintenance must never block the library shelf.
+    }
   }
 
   Future<void> _startImport() async {
@@ -162,6 +186,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         ? lastOpened
         : null;
 
+    ref.listen<ImportReport?>(importReportProvider, (previous, next) {
+      _importReportTimer?.cancel();
+      if (next == null) return;
+      _importReportTimer = Timer(const Duration(seconds: 4), () {
+        if (!mounted) return;
+        ref.read(importReportProvider.notifier).clear();
+      });
+    });
+
     return SectionScaffold(
       title: 'Library',
       scrollable: false,
@@ -173,101 +206,106 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           onPressed: _startImport,
         ),
       ],
-      child: Column(
+      child: Stack(
         children: [
-          LibraryToolbar(
-            searchController: _searchController,
-            query: query,
-            onSearchChanged: (value) {
-              ref.read(libraryQueryProvider.notifier).setSearch(value);
-              if (value.trim().isNotEmpty && _heroCollapsed) {
-                setState(() => _heroCollapsed = false);
-              }
-            },
-            onClearSearch: _clearSearch,
-            onSortChanged: (sort) {
-              ref.read(libraryQueryProvider.notifier).setSort(sort);
-            },
-            onFilterChanged: (filter) {
-              ref.read(libraryQueryProvider.notifier).setFilter(filter);
-            },
-          ),
-          Divider(height: 1, color: Theme.of(context).colorScheme.outline),
-          if (progress.isBusy || report != null)
-            _ImportStatusPanel(
-              progress: progress.isBusy ? progress : null,
-              report: report,
-              onDismiss: () {
-                ref.read(importReportProvider.notifier).clear();
-              },
-            ),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final tightHeight = constraints.maxHeight < 360;
-                final showHero =
-                    heroBook != null && constraints.maxHeight >= 96;
-                final collapsed = _heroCollapsed || tightHeight;
-                return Column(
-                  children: [
-                    if (showHero)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.space16,
-                          AppSpacing.space16,
-                          AppSpacing.space16,
-                          0,
-                        ),
-                        child: AnimatedSize(
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : AppMotion.normal,
-                          curve: AppMotion.curve,
-                          alignment: Alignment.topCenter,
-                          child: collapsed
-                              ? CompactContinueReadingCard(book: heroBook)
-                              : ContinueReadingCard(
-                                  book: heroBook,
-                                  keyPrefix: 'library',
-                                  buttonLabel: 'Resume',
-                                  cardKey: const ValueKey(
-                                    'library-continue-card',
-                                  ),
-                                  buttonKey: const ValueKey(
-                                    'library-resume-book',
-                                  ),
-                                ),
-                        ),
-                      ),
-                    Expanded(
-                      child: Listener(
-                        behavior: HitTestBehavior.translucent,
-                        onPointerDown: _handleShelfPointerDown,
-                        onPointerMove: _handleShelfPointerMove,
-                        onPointerUp: _handleShelfPointerUp,
-                        onPointerCancel: _handleShelfPointerCancel,
-                        child: NotificationListener<ScrollNotification>(
-                          onNotification: (notification) {
-                            _handleScroll(notification);
-                            return false;
-                          },
-                          child: _Shelf(
-                            books: books,
-                            counts: counts,
-                            onImport: _startImport,
-                            onReset: _resetQuery,
-                            onRetry: _retry,
-                            onOpen: (book) =>
-                                context.push('/library/${book.id}'),
+          Column(
+            children: [
+              LibraryToolbar(
+                searchController: _searchController,
+                query: query,
+                collapsed: _heroCollapsed,
+                onSearchChanged: (value) {
+                  ref.read(libraryQueryProvider.notifier).setSearch(value);
+                  if (value.trim().isNotEmpty && _heroCollapsed) {
+                    setState(() => _heroCollapsed = false);
+                  }
+                },
+                onClearSearch: _clearSearch,
+                onSortChanged: (sort) {
+                  ref.read(libraryQueryProvider.notifier).setSort(sort);
+                },
+                onFilterChanged: (filter) {
+                  ref.read(libraryQueryProvider.notifier).setFilter(filter);
+                },
+              ),
+              Divider(height: 1, color: Theme.of(context).colorScheme.outline),
+              if (progress.isBusy) _ImportProgressPanel(progress: progress),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final tightHeight = constraints.maxHeight < 360;
+                    final showHero =
+                        heroBook != null && constraints.maxHeight >= 96;
+                    final collapsed = _heroCollapsed || tightHeight;
+                    return Column(
+                      children: [
+                        if (showHero)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.space16,
+                              AppSpacing.space16,
+                              AppSpacing.space16,
+                              0,
+                            ),
+                            child: AnimatedSize(
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : AppMotion.normal,
+                              curve: AppMotion.curve,
+                              alignment: Alignment.topCenter,
+                              child: collapsed
+                                  ? CompactContinueReadingCard(book: heroBook)
+                                  : ContinueReadingCard(
+                                      book: heroBook,
+                                      keyPrefix: 'library',
+                                      buttonLabel: 'Resume',
+                                      cardKey: const ValueKey(
+                                        'library-continue-card',
+                                      ),
+                                      buttonKey: const ValueKey(
+                                        'library-resume-book',
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        Expanded(
+                          child: Listener(
+                            behavior: HitTestBehavior.translucent,
+                            onPointerDown: _handleShelfPointerDown,
+                            onPointerMove: _handleShelfPointerMove,
+                            onPointerUp: _handleShelfPointerUp,
+                            onPointerCancel: _handleShelfPointerCancel,
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: (notification) {
+                                _handleScroll(notification);
+                                return false;
+                              },
+                              child: _Shelf(
+                                books: books,
+                                counts: counts,
+                                onImport: _startImport,
+                                onReset: _resetQuery,
+                                onRetry: _retry,
+                                onOpen: (book) =>
+                                    context.push('/library/${book.id}'),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
+          if (report != null)
+            Positioned(
+              left: AppSpacing.space16,
+              right: AppSpacing.space16,
+              bottom: AppSpacing.space16,
+              child: _ImportResultToast(report: report),
+            ),
         ],
       ),
     );
@@ -358,23 +396,16 @@ class _ImportButton extends StatelessWidget {
   }
 }
 
-class _ImportStatusPanel extends StatelessWidget {
-  const _ImportStatusPanel({
-    required this.progress,
-    required this.report,
-    required this.onDismiss,
-  });
+class _ImportProgressPanel extends StatelessWidget {
+  const _ImportProgressPanel({required this.progress});
 
-  final ImportProgress? progress;
-  final ImportReport? report;
-  final VoidCallback onDismiss;
+  final ImportProgress progress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final foreground = theme.colorScheme.onSurface;
     final muted = theme.colorScheme.onSurfaceVariant;
-    final current = progress;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -395,42 +426,24 @@ class _ImportStatusPanel extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      current == null
-                          ? 'IMPORT / RESULT'
-                          : 'IMPORT / ${_stageLabel(current.stage)}',
-                      style: AppTypography.meta.copyWith(color: muted),
-                    ),
-                  ),
-                  if (report != null)
-                    IconButton(
-                      tooltip: 'Dismiss import summary',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.close, size: 16, color: foreground),
-                      onPressed: onDismiss,
-                    ),
-                ],
+              Text(
+                'IMPORT / ${_stageLabel(progress.stage)}',
+                style: AppTypography.meta.copyWith(color: muted),
               ),
-              if (current != null) ...[
-                const SizedBox(height: AppSpacing.space4),
-                Text(
-                  current.currentFile ?? 'Waiting for the file picker.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.body.copyWith(color: foreground),
-                ),
-                const SizedBox(height: AppSpacing.space4),
-                Text(
-                  current.remaining == 1
-                      ? '1 file remaining'
-                      : '${current.remaining} files remaining',
-                  style: AppTypography.small.copyWith(color: muted),
-                ),
-              ],
-              if (report != null) _ReportDetails(report: report!),
+              const SizedBox(height: AppSpacing.space4),
+              Text(
+                progress.currentFile ?? 'Waiting for the file picker.',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.body.copyWith(color: foreground),
+              ),
+              const SizedBox(height: AppSpacing.space4),
+              Text(
+                progress.remaining == 1
+                    ? '1 file remaining'
+                    : '${progress.remaining} files remaining',
+                style: AppTypography.small.copyWith(color: muted),
+              ),
             ],
           ),
         ),
@@ -445,6 +458,50 @@ class _ImportStatusPanel extends StatelessWidget {
       ImportStage.saving => 'SAVING',
       ImportStage.idle => 'IDLE',
     };
+  }
+}
+
+class _ImportResultToast extends StatelessWidget {
+  const _ImportResultToast({required this.report});
+
+  final ImportReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+
+    return DecoratedBox(
+      key: const ValueKey('import-result-toast'),
+      decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
+        border: Border.all(
+          color: theme.colorScheme.outline,
+          width: AppBorders.width,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.space12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'IMPORT / RESULT',
+              style: AppTypography.meta.copyWith(color: muted),
+            ),
+            _ReportDetails(report: report),
+          ],
+        ),
+      ),
+    );
   }
 }
 

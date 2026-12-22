@@ -8,6 +8,7 @@ const HIGHLIGHT_COLORS = {
     green: '#6FCF97',
     blue: '#56CCF2',
     pink: '#F28DB2',
+    red: '#EB5757',
 }
 const HIGHLIGHT_OPACITY = {
     night: '0.32',
@@ -351,16 +352,19 @@ body {
   margin-left: 0 !important;
   margin-right: 0 !important;
 }
+body, body * {
+  color: ${theme.text} !important;
+}
 p, li, blockquote, dd, dt, div, span {
   line-height: ${style.lineHeight} !important;
 }
-a:link, a:visited {
+a:link, a:visited, a:link *, a:visited * {
   color: ${theme.link} !important;
 }
 hr, table, td, th {
   border-color: ${theme.line} !important;
 }
-blockquote, figcaption {
+blockquote, blockquote *, figcaption, figcaption * {
   color: ${theme.muted} !important;
 }
 ::selection {

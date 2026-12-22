@@ -218,11 +218,13 @@ class RecentReadingSession {
     required this.startedAt,
     required this.endedAt,
     required this.durationSeconds,
+    this.coverPath,
   });
 
   final String id;
   final String bookId;
   final String title;
+  final String? coverPath;
   final DateTime startedAt;
   final DateTime endedAt;
   final int durationSeconds;
@@ -233,14 +235,22 @@ class RecentReadingSession {
         other.id == id &&
         other.bookId == bookId &&
         other.title == title &&
+        other.coverPath == coverPath &&
         other.startedAt == startedAt &&
         other.endedAt == endedAt &&
         other.durationSeconds == durationSeconds;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, bookId, title, startedAt, endedAt, durationSeconds);
+  int get hashCode => Object.hash(
+    id,
+    bookId,
+    title,
+    coverPath,
+    startedAt,
+    endedAt,
+    durationSeconds,
+  );
 }
 
 /// Time spent in one local time-of-day bucket for the selected range.

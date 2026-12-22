@@ -227,7 +227,7 @@ void main() {
     expect(titles(), ['Mango', 'apple', 'Zebra']);
   });
 
-  testWidgets('filters by reading status without counts on the buttons', (
+  testWidgets('filters by reading status with compact circular controls', (
     tester,
   ) async {
     await addBook(id: 'read', title: 'Read', status: ReadingStatus.reading);
@@ -246,12 +246,10 @@ void main() {
     };
     for (final entry in labels.entries) {
       expect(
-        find.descendant(
-          of: find.byKey(ValueKey('library-filter-${entry.key}')),
-          matching: find.text(entry.value),
-        ),
+        find.byKey(ValueKey('library-filter-${entry.key}')),
         findsOneWidget,
       );
+      expect(find.byTooltip(entry.value), findsOneWidget);
     }
     expect(find.textContaining('00'), findsNothing);
     expect(
@@ -265,6 +263,8 @@ void main() {
       final rect = tester.getRect(
         find.byKey(ValueKey('library-filter-$filter')),
       );
+      expect(rect.width, lessThanOrEqualTo(40));
+      expect(rect.height, lessThanOrEqualTo(40));
       expect(rect.left, greaterThanOrEqualTo(0));
       expect(rect.right, lessThanOrEqualTo(360));
     }
@@ -279,6 +279,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LibraryBookRow), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact filters minify while scrolling down and return at top', (
+    tester,
+  ) async {
+    for (var index = 0; index < 8; index++) {
+      await addBook(
+        id: 'book-$index',
+        title: 'Book $index',
+        authors: ['Author $index'],
+      );
+    }
+    await pumpScreen(tester, size: const Size(360, 700));
+    final toolbar = find.byKey(const ValueKey('library-toolbar'));
+    final expandedHeight = tester.getSize(toolbar).height;
+    expect(find.byKey(const ValueKey('library-filter-all')), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('library-filter-all')), findsNothing);
+    expect(tester.getSize(toolbar).height, lessThan(expandedHeight));
+
+    await tester.drag(find.byType(ListView), const Offset(0, 420));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('library-filter-all')), findsOneWidget);
+    expect(tester.getSize(toolbar).height, expandedHeight);
+  });
+
+  testWidgets('import result toast dismisses automatically', (tester) async {
+    await pumpScreen(tester);
+    final source = _sourceFile(root, 'Auto_Dismiss.pdf', [9, 9, 9]);
+    picker.files = [_pickedFile(source)];
+
+    await tester.tap(find.byKey(const ValueKey('library-import')));
+    await _settleImport(tester);
+
+    expect(find.byKey(const ValueKey('import-result-toast')), findsOneWidget);
+    expect(find.textContaining('1 imported'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('import-result-toast')), findsNothing);
+    expect(find.byType(LibraryBookRow), findsOneWidget);
   });
 
   testWidgets('shows no results and resets the query', (tester) async {
@@ -524,7 +566,7 @@ void main() {
       findsOneWidget,
     );
 
-    await changeSize(tester, const Size(360, 300));
+    await changeSize(tester, const Size(360, 240));
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('library-continue-card')), findsNothing);
   });

@@ -575,6 +575,74 @@ void main() {
     expect(find.text('1.90'), findsOneWidget);
   });
 
+  testWidgets('compact Style sheet updates values, margin and theme live', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(360, 800));
+    await tester.tap(find.byKey(const ValueKey('reader-action-style')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('19 px'), findsOneWidget);
+    expect(find.text('1.85'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('style-font-increase')));
+    await tester.pumpAndSettle();
+    expect(find.text('20 px'), findsOneWidget);
+    expect(fakeEpub.applyStyleCalls.last.fontSize, 20);
+
+    await tester.tap(find.byKey(const ValueKey('style-line-increase')));
+    await tester.pumpAndSettle();
+    expect(find.text('1.90'), findsOneWidget);
+    expect(fakeEpub.applyStyleCalls.last.lineHeight, closeTo(1.90, 1e-9));
+
+    await tester.ensureVisible(find.byKey(const ValueKey('style-margin-wide')));
+    await tester.tap(find.byKey(const ValueKey('style-margin-wide')));
+    await tester.pumpAndSettle();
+    expect(fakeEpub.applyStyleCalls.last.margin, ReaderMargin.wide);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('style-margin-wide')))
+          .selected,
+      isTrue,
+    );
+
+    await tester.ensureVisible(find.byKey(const ValueKey('style-theme-sepia')));
+    await tester.tap(find.byKey(const ValueKey('style-theme-sepia')));
+    await tester.pumpAndSettle();
+    expect(fakeEpub.applyStyleCalls.last.themeName, 'sepia');
+    expect(
+      tester
+          .widget<Semantics>(
+            find
+                .ancestor(
+                  of: find.byKey(const ValueKey('style-theme-sepia')),
+                  matching: find.byType(Semantics),
+                )
+                .first,
+          )
+          .properties
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<Semantics>(
+            find
+                .ancestor(
+                  of: find.byKey(const ValueKey('style-theme-night')),
+                  matching: find.byType(Semantics),
+                )
+                .first,
+          )
+          .properties
+          .selected,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Style panel works at 360, 800 and 1400 pixels without overflow',
     (tester) async {

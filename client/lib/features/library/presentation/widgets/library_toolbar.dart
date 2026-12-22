@@ -4,6 +4,7 @@ import '../../../../design/tokens.dart';
 import '../../domain/library_query.dart';
 import '../../domain/library_sort.dart';
 import '../../domain/reading_status_filter.dart';
+import 'reading_status_button.dart';
 
 /// Search, sort and status controls above the shelf.
 class LibraryToolbar extends StatelessWidget {
@@ -15,6 +16,7 @@ class LibraryToolbar extends StatelessWidget {
     required this.onClearSearch,
     required this.onSortChanged,
     required this.onFilterChanged,
+    this.collapsed = false,
   });
 
   final TextEditingController searchController;
@@ -24,9 +26,14 @@ class LibraryToolbar extends StatelessWidget {
   final ValueChanged<LibrarySort> onSortChanged;
   final ValueChanged<ReadingStatusFilter> onFilterChanged;
 
+  /// Whether compact layouts should hide the filter row while scrolling down.
+  final bool collapsed;
+
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < AppBreakpoints.medium;
+    final hideFilters = compact && collapsed;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     final search = _SearchField(
       controller: searchController,
@@ -40,6 +47,34 @@ class LibraryToolbar extends StatelessWidget {
       compact: compact,
       onChanged: onSortChanged,
     );
+
+    Widget filterButton(ReadingStatusFilter filter) {
+      return _FilterButton(
+        filter: filter,
+        selected: query.filter == filter,
+        compact: compact,
+        onTap: () => onFilterChanged(filter),
+      );
+    }
+
+    final filters = compact
+        ? Row(
+            key: const ValueKey('library-filter-row'),
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final filter in ReadingStatusFilter.values)
+                filterButton(filter),
+            ],
+          )
+        : Wrap(
+            key: const ValueKey('library-filter-wrap'),
+            spacing: AppSpacing.space12,
+            runSpacing: AppSpacing.space8,
+            children: [
+              for (final filter in ReadingStatusFilter.values)
+                filterButton(filter),
+            ],
+          );
 
     return Padding(
       key: const ValueKey('library-toolbar'),
@@ -68,60 +103,19 @@ class LibraryToolbar extends StatelessWidget {
                 sort,
               ],
             ),
-          SizedBox(height: compact ? AppSpacing.space8 : AppSpacing.space12),
-          if (compact)
-            Column(
-              key: const ValueKey('library-filter-grid'),
-              children: [
-                for (
-                  var start = 0;
-                  start < ReadingStatusFilter.values.length;
-                  start += 3
-                ) ...[
-                  if (start > 0) const SizedBox(height: AppSpacing.space4),
-                  Row(
-                    children: [
-                      for (var offset = 0; offset < 3; offset++) ...[
-                        if (offset > 0)
-                          const SizedBox(width: AppSpacing.space4),
-                        Expanded(
-                          child:
-                              start + offset < ReadingStatusFilter.values.length
-                              ? _FilterButton(
-                                  filter: ReadingStatusFilter
-                                      .values[start + offset],
-                                  selected:
-                                      query.filter ==
-                                      ReadingStatusFilter.values[start +
-                                          offset],
-                                  compact: compact,
-                                  onTap: () => onFilterChanged(
-                                    ReadingStatusFilter.values[start + offset],
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ],
+          AnimatedSize(
+            duration: reduceMotion ? Duration.zero : AppMotion.normal,
+            curve: AppMotion.curve,
+            alignment: Alignment.topCenter,
+            child: hideFilters
+                ? const SizedBox(width: double.infinity, height: 0)
+                : Padding(
+                    padding: EdgeInsets.only(
+                      top: compact ? AppSpacing.space8 : AppSpacing.space12,
+                    ),
+                    child: filters,
                   ),
-                ],
-              ],
-            )
-          else
-            Wrap(
-              key: const ValueKey('library-filter-wrap'),
-              spacing: AppSpacing.space8,
-              runSpacing: AppSpacing.space8,
-              children: [
-                for (final filter in ReadingStatusFilter.values)
-                  _FilterButton(
-                    filter: filter,
-                    selected: query.filter == filter,
-                    compact: compact,
-                    onTap: () => onFilterChanged(filter),
-                  ),
-              ],
-            ),
+          ),
         ],
       ),
     );
@@ -143,46 +137,13 @@ class _FilterButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final foreground = theme.colorScheme.onSurface;
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final outline = theme.colorScheme.outline;
-    final label = filter.label.toUpperCase();
-
-    return Semantics(
-      button: true,
+    return ReadingStatusCircleButton(
+      buttonKey: ValueKey('library-filter-${filter.name}'),
+      icon: readingStatusFilterIcon(filter),
+      label: filter.label.toUpperCase(),
       selected: selected,
-      label: label,
-      excludeSemantics: true,
-      child: Material(
-        color: selected ? foreground : Colors.transparent,
-        child: InkWell(
-          key: ValueKey('library-filter-${filter.name}'),
-          onTap: onTap,
-          child: Container(
-            constraints: BoxConstraints(minHeight: compact ? 34 : 48),
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? AppSpacing.space8 : AppSpacing.space12,
-            ),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: selected ? foreground : outline,
-                width: AppBorders.width,
-              ),
-            ),
-            child: Text(
-              label,
-              style: AppTypography.meta.copyWith(
-                color: selected ? theme.scaffoldBackgroundColor : muted,
-                fontSize: compact ? 9 : 10,
-                letterSpacing: compact ? 0.6 : 1.0,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-        ),
-      ),
+      size: compact ? 36 : 40,
+      onTap: onTap,
     );
   }
 }

@@ -14,6 +14,7 @@ abstract final class AppColors {
   static const Color highlightGreen = Color(0xFF6FCF97);
   static const Color highlightBlue = Color(0xFF56CCF2);
   static const Color highlightPink = Color(0xFFF28DB2);
+  static const Color highlightRed = Color(0xFFEB5757);
 }
 
 abstract final class AppSpacing {

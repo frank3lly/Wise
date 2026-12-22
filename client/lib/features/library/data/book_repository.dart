@@ -82,20 +82,16 @@ class BookRepository {
 
   /// Watches how many active books carry each reading status.
   Stream<Map<ReadingStatus, int>> watchStatusCounts() {
-    final count = _db.books.id.count();
-    final query = _db.selectOnly(_db.books)
-      ..addColumns([_db.books.status, count])
-      ..where(_db.books.deletedAt.isNull())
-      ..groupBy([_db.books.status]);
-
+    final query = _db.select(_db.books)
+      ..where((book) => book.deletedAt.isNull());
     return query.watch().map((rows) {
       final counts = <ReadingStatus, int>{
         for (final status in ReadingStatus.values) status: 0,
       };
+      final now = _clock();
       for (final row in rows) {
-        final status = row.readWithConverter(_db.books.status);
-        if (status == null) continue;
-        counts[status] = row.read(count) ?? 0;
+        final status = _effectiveStatus(row, now);
+        counts[status] = (counts[status] ?? 0) + 1;
       }
       return counts;
     });
@@ -138,7 +134,7 @@ class BookRepository {
       description: book.description,
       authors: authors,
       format: book.format,
-      status: book.status,
+      status: _effectiveStatus(book, _clock()),
       rating: book.rating,
       pageCount: book.pageCount,
       wordCount: book.wordCount,
@@ -309,8 +305,9 @@ class BookRepository {
 
   /// Records that the reader opened the book.
   ///
-  /// A `to_read` or `paused` book moves to `reading` with a start date. Other
-  /// statuses only update `lastOpenedAt` and do not churn `updatedAt`.
+  /// A `to_read`, `paused` or `abandoned` book moves to `reading` with a start
+  /// date. `finished` books only update `lastOpenedAt` without churning
+  /// `updatedAt`.
   Future<void> markOpened(String id) async {
     final now = _clock();
     await _db.transaction(() async {
@@ -322,7 +319,8 @@ class BookRepository {
 
       final movesToReading =
           current.status == ReadingStatus.toRead ||
-          current.status == ReadingStatus.paused;
+          current.status == ReadingStatus.paused ||
+          current.status == ReadingStatus.abandoned;
       if (movesToReading) {
         await (_db.update(
           _db.books,
@@ -426,6 +424,41 @@ class BookRepository {
     });
   }
 
+  /// Persists inactivity transitions for reading and paused books.
+  Future<void> syncAutomaticStatuses() async {
+    final now = _clock();
+    final rows = await (_db.select(
+      _db.books,
+    )..where((book) => book.deletedAt.isNull())).get();
+    final updates = <String, ReadingStatus>{};
+    for (final row in rows) {
+      final next = _effectiveStatus(row, now);
+      if (next != row.status) updates[row.id] = next;
+    }
+    if (updates.isEmpty) return;
+
+    await _db.transaction(() async {
+      for (final entry in updates.entries) {
+        await (_db.update(_db.books)..where(
+              (book) => book.id.equals(entry.key) & book.deletedAt.isNull(),
+            ))
+            .write(
+              BooksCompanion(status: Value(entry.value), updatedAt: Value(now)),
+            );
+      }
+    });
+  }
+
+  ReadingStatus _effectiveStatus(BookRow book, DateTime now) {
+    return ReadingStatusAutomation.resolve(
+      current: book.status,
+      now: now,
+      lastOpenedAt: book.lastOpenedAt,
+      startedAt: book.startedAt,
+      updatedAt: book.updatedAt,
+    );
+  }
+
   Future<LibraryBook?> _libraryBookFor(BookRow book) async {
     final authorRows =
         await (_db.select(_db.bookAuthors).join([
@@ -449,7 +482,7 @@ class BookRepository {
       subtitle: book.subtitle,
       authors: authors,
       format: book.format,
-      status: book.status,
+      status: _effectiveStatus(book, _clock()),
       rating: book.rating,
       pageCount: book.pageCount,
       coverPath: book.coverPath,
@@ -462,6 +495,7 @@ class BookRepository {
     final order = <String>[];
     final books = <String, BookRow>{};
     final authors = <String, List<String>>{};
+    final now = _clock();
 
     for (final row in rows) {
       final book = row.readTable(_db.books);
@@ -484,7 +518,7 @@ class BookRepository {
             subtitle: book.subtitle,
             authors: authors[id] ?? const [],
             format: book.format,
-            status: book.status,
+            status: _effectiveStatus(book, now),
             rating: book.rating,
             pageCount: book.pageCount,
             coverPath: book.coverPath,

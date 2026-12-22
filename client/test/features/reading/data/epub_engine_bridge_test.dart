@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wise/features/reading/data/epub_engine_bridge.dart';
@@ -7,6 +8,12 @@ import 'package:wise/features/reading/domain/reader_preferences.dart';
 
 void main() {
   group('EpubBridgeProtocol', () {
+    test('bridge CSS forces theme text color and supports red highlights', () {
+      final source = File('assets/epub_reader/bridge.js').readAsStringSync();
+      expect(source, contains('body, body * {'));
+      expect(source, contains("red: '#EB5757'"));
+    });
+
     test('encodes command scripts with a JSON string payload', () {
       final script = EpubBridgeProtocol.commandScript({
         'type': 'goTo',

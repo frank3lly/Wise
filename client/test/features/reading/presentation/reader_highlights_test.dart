@@ -179,6 +179,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  test('maps the red highlight color and reads its wire value', () {
+    expect(HighlightColor.fromWire('red'), HighlightColor.red);
+    expect(highlightColorFor(HighlightColor.red), const Color(0xFFEB5757));
+  });
+
   testWidgets('creates multi-page highlights with color and note', (
     tester,
   ) async {

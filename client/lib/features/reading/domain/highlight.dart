@@ -1,11 +1,12 @@
 import 'reading_locator.dart';
 
-/// The four annotation colours reserved for the reading surface.
+/// The annotation colours reserved for the reading surface.
 enum HighlightColor {
   yellow('yellow', 'Yellow'),
   green('green', 'Green'),
   blue('blue', 'Blue'),
-  pink('pink', 'Pink');
+  pink('pink', 'Pink'),
+  red('red', 'Red');
 
   const HighlightColor(this.wireValue, this.label);
 

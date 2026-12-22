@@ -15,6 +15,7 @@ import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/library/domain/reading_status.dart';
 import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
+import 'package:wise/features/library/presentation/widgets/reading_status_button.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
@@ -221,8 +222,14 @@ void main() {
     expect(find.text('A short book about wise reading.'), findsOneWidget);
     expect(find.textContaining('stay on this device'), findsNothing);
     expect(find.byKey(const ValueKey('details-kicker')), findsOneWidget);
-    expect(find.byKey(const ValueKey('details-progress-strip')), findsOneWidget);
-    expect(find.byKey(const ValueKey('details-highlights-empty')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('details-progress-strip')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('details-highlights-empty')),
+      findsOneWidget,
+    );
     expect(find.text('No highlights yet.'), findsOneWidget);
     expect(find.byKey(const ValueKey('status-reading')), findsOneWidget);
     expect(find.byKey(const ValueKey('rating-3')), findsOneWidget);
@@ -256,10 +263,16 @@ void main() {
     await openFirstBook(tester);
 
     expect(find.text('NOTES & HIGHLIGHTS'), findsOneWidget);
-    expect(find.byKey(ValueKey('details-highlight-${added.single.id}')), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('details-highlight-${added.single.id}')),
+      findsOneWidget,
+    );
     expect(find.text('A selected line'), findsOneWidget);
     expect(find.text('A margin note'), findsOneWidget);
-    expect(find.byKey(const ValueKey('details-highlights-empty')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('details-highlights-empty')),
+      findsNothing,
+    );
     expect(find.textContaining('stay on this device'), findsNothing);
   });
 
@@ -281,6 +294,14 @@ void main() {
     await seedBook(id: 'book', title: 'Status Book');
     await pumpApp(tester);
     await openFirstBook(tester);
+
+    final statusButtons = find.byType(ReadingStatusCircleButton);
+    expect(statusButtons, findsNWidgets(ReadingStatus.values.length));
+    for (var index = 0; index < ReadingStatus.values.length; index++) {
+      final size = tester.getSize(statusButtons.at(index));
+      expect(size.width, lessThanOrEqualTo(40));
+      expect(size.height, lessThanOrEqualTo(40));
+    }
 
     var before = await repository.getBook('book');
     clock.advance();

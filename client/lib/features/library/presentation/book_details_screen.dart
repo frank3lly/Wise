@@ -14,6 +14,7 @@ import '../data/library_providers.dart';
 import '../domain/book_details.dart';
 import '../domain/reading_status.dart';
 import 'widgets/book_cover.dart';
+import 'widgets/reading_status_button.dart';
 
 class BookDetailsScreen extends ConsumerWidget {
   const BookDetailsScreen({super.key, required this.bookId});
@@ -535,60 +536,6 @@ class _ProgressStrip extends StatelessWidget {
   }
 }
 
-class _InvertedChip extends StatelessWidget {
-  const _InvertedChip({
-    required this.chipKey,
-    required this.label,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final Key chipKey;
-  final String label;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final foreground = theme.colorScheme.onSurface;
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final outline = theme.colorScheme.outline;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: selected ? foreground : Colors.transparent,
-        child: InkWell(
-          key: chipKey,
-          onTap: enabled ? onTap : null,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space12),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: selected ? foreground : outline,
-                width: AppBorders.width,
-              ),
-            ),
-            child: Text(
-              label,
-              style: AppTypography.small.copyWith(
-                color: selected ? theme.scaffoldBackgroundColor : muted,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _StatusControl extends StatelessWidget {
   const _StatusControl({
     required this.status,
@@ -612,17 +559,19 @@ class _StatusControl extends StatelessWidget {
           style: AppTypography.meta.copyWith(color: muted, letterSpacing: 2),
         ),
         const SizedBox(height: AppSpacing.space8),
-        Wrap(
-          spacing: AppSpacing.space8,
-          runSpacing: AppSpacing.space8,
+        Row(
+          key: const ValueKey('status-control-row'),
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             for (final value in ReadingStatus.values)
-              _InvertedChip(
-                chipKey: ValueKey('status-${value.wireValue}'),
+              ReadingStatusCircleButton(
+                buttonKey: ValueKey('status-${value.wireValue}'),
+                icon: readingStatusIcon(value),
                 label: value.label,
                 selected: value == status,
                 enabled: enabled,
                 onTap: () => onChanged(value),
+                size: 38,
               ),
           ],
         ),

@@ -7,6 +7,7 @@ import 'package:wise/core/database/app_database.dart';
 import 'package:wise/design/theme.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/library/presentation/widgets/book_cover.dart';
 import 'package:wise/features/stats/data/statistics_repository.dart';
 import 'package:wise/features/stats/domain/statistics.dart';
 import 'package:wise/features/stats/presentation/stats_screen.dart';
@@ -256,6 +257,53 @@ void main() {
       ),
     );
     semantics.dispose();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('metric cards match size and recent sessions stay compact', (
+    tester,
+  ) async {
+    await seedBook(id: 'book', title: 'Covered Book');
+    for (var index = 0; index < 6; index++) {
+      await seedSession(
+        id: 'session-$index',
+        bookId: 'book',
+        startedAtLocal: DateTime(2026, 12, 4, 9, index),
+        durationSeconds: 60 * (index + 1),
+      );
+    }
+
+    await pumpStats(tester, size: const Size(360, 900));
+
+    final sessionSize = tester.getSize(
+      find.byKey(const ValueKey('stats-session-count')),
+    );
+    for (final key in [
+      'stats-average-session',
+      'stats-best-day',
+      'stats-longest-streak',
+    ]) {
+      final size = tester.getSize(find.byKey(ValueKey(key)));
+      expect(size.width, sessionSize.width, reason: '$key width');
+      expect(size.height, sessionSize.height, reason: '$key height');
+    }
+
+    final recent = find.byKey(const ValueKey('stats-recent-sessions'));
+    expect(
+      find.descendant(of: recent, matching: find.byType(BookCover)),
+      findsNWidgets(4),
+    );
+    for (final id in ['session-5', 'session-4', 'session-3', 'session-2']) {
+      expect(find.byKey(ValueKey('stats-recent-session-$id')), findsOneWidget);
+    }
+    expect(
+      find.byKey(const ValueKey('stats-recent-session-session-1')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('stats-recent-session-session-0')),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 
