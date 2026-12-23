@@ -254,6 +254,17 @@ class WebViewEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   }
 
   @override
+  Future<void> adjustSelection(String handle, double x, double y) {
+    if (!x.isFinite || !y.isFinite) return Future.value();
+    return _sendCommand({
+      'type': 'adjustSelection',
+      'handle': handle,
+      'x': x,
+      'y': y,
+    });
+  }
+
+  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;

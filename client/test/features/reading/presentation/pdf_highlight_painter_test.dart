@@ -59,7 +59,7 @@ void main() {
     expect(ops.first.rect.width, closeTo(100, 1e-9));
     expect(ops.first.rect.height, closeTo(20, 1e-9));
     expect(ops.first.color.r, closeTo(AppColors.highlightYellow.r, 1e-9));
-    expect(ops.first.color.a, closeTo(0.38, 1e-2));
+    expect(ops.first.color.a, closeTo(1.0, 1e-9));
 
     expect(painter.operationsForPage(3, pageRect).single.highlightId, 'h2');
     expect(painter.operationsForPage(9, pageRect), isEmpty);

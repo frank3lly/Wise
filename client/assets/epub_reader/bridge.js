@@ -4,16 +4,21 @@ import { Overlayer } from '/assets/epub_reader/vendor/foliate/overlayer.js'
 const CHANNEL = 'wiseEpubBridge'
 const SEARCH_COLOR = '#F2C94C'
 const HIGHLIGHT_COLORS = {
-    yellow: '#F2C94C',
-    green: '#6FCF97',
-    blue: '#56CCF2',
-    pink: '#F28DB2',
-    red: '#EB5757',
+    yellow: '#FFD400',
+    green: '#00C853',
+    blue: '#1E90FF',
+    pink: '#FF2D8A',
+    red: '#FF1744',
 }
 const HIGHLIGHT_OPACITY = {
-    night: '0.32',
-    light: '0.28',
-    sepia: '0.3',
+    night: '1',
+    light: '1',
+    sepia: '1',
+}
+const HIGHLIGHT_BLEND_MODE = {
+    night: 'screen',
+    light: 'multiply',
+    sepia: 'multiply',
 }
 const SECTION_CSP = [
     "default-src 'none'",
@@ -127,6 +132,8 @@ let searchGeneration = 0
 let activeSearchQuery = null
 let searchResults = []
 let lastSelection = { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+const CUSTOM_SELECTION_ENABLED = /Android/i.test(navigator.userAgent || '')
+let customSelection = null
 
 function emit(type, payload = {}) {
     const message = { type, ...payload }
@@ -340,6 +347,7 @@ html {
   background: ${theme.background} !important;
   color: ${theme.text} !important;
   --overlayer-highlight-opacity: ${HIGHLIGHT_OPACITY[style.themeName] ?? HIGHLIGHT_OPACITY.night} !important;
+  --overlayer-highlight-blend-mode: ${HIGHLIGHT_BLEND_MODE[style.themeName] ?? HIGHLIGHT_BLEND_MODE.night} !important;
 }
 body {
   background: ${theme.background} !important;
@@ -428,6 +436,10 @@ function applyStyleToRenderer(style) {
         '--overlayer-highlight-opacity',
         HIGHLIGHT_OPACITY[style.themeName] ?? HIGHLIGHT_OPACITY.night,
     )
+    document.documentElement.style.setProperty(
+        '--overlayer-highlight-blend-mode',
+        HIGHLIGHT_BLEND_MODE[style.themeName] ?? HIGHLIGHT_BLEND_MODE.night,
+    )
     const renderer = view?.renderer
     if (renderer) {
         renderer.setAttribute('gap', `${layout.gap}%`)
@@ -466,23 +478,10 @@ function clearSelectionState(emitEvent = true) {
     if (emitEvent && hadSelection) emit('selection', lastSelection)
 }
 
-function selectionForDocument(doc, sectionIndex) {
+function selectionForRange(doc, sectionIndex, range) {
     if (!Number.isInteger(sectionIndex) || sectionIndex < 0) {
         return { ...EMPTY_SELECTION }
     }
-    const selection = doc?.getSelection()
-    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        return { ...EMPTY_SELECTION }
-    }
-    // A selection that cannot be represented as one range inside one rendered
-    // section would otherwise create a partial highlight.
-    if (selection.rangeCount > 1) {
-        return {
-            ...EMPTY_SELECTION,
-            rejected: SELECTION_REJECTED_MESSAGE,
-        }
-    }
-    const range = selection.getRangeAt(0)
     if (!range || range.collapsed) return { ...EMPTY_SELECTION }
     const body = doc?.body
     if (!body || !body.contains(range.commonAncestorContainer)) {
@@ -510,7 +509,205 @@ function selectionForDocument(doc, sectionIndex) {
     }
 }
 
+function selectionForDocument(doc, sectionIndex) {
+    if (!Number.isInteger(sectionIndex) || sectionIndex < 0) {
+        return { ...EMPTY_SELECTION }
+    }
+    const selection = doc?.getSelection()
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        return { ...EMPTY_SELECTION }
+    }
+    // A selection that cannot be represented as one range inside one rendered
+    // section would otherwise create a partial highlight.
+    if (selection.rangeCount > 1) {
+        return {
+            ...EMPTY_SELECTION,
+            rejected: SELECTION_REJECTED_MESSAGE,
+        }
+    }
+    return selectionForRange(doc, sectionIndex, selection.getRangeAt(0))
+}
+
+function selectionLayout(doc, range) {
+    const frameElement = doc?.defaultView?.frameElement
+    let offsetX = 0
+    let offsetY = 0
+    if (frameElement) {
+        try {
+            const frameRect = frameElement.getBoundingClientRect()
+            offsetX = frameRect.left
+            offsetY = frameRect.top
+        } catch {
+            // Fall back to iframe-local coordinates.
+        }
+    }
+    const rawRects = Array.from(range.getClientRects())
+        .filter(rect => rect.width > 1 && rect.height > 1)
+        .map(rect => ({
+            left: rect.left + offsetX,
+            top: rect.top + offsetY,
+            width: rect.width,
+            height: rect.height,
+        }))
+    if (rawRects.length === 0) return null
+    const width = window.innerWidth
+    const height = window.innerHeight
+    const visible = rawRects.filter(rect =>
+        rect.left < width && rect.left + rect.width > 0
+        && rect.top < height && rect.top + rect.height > 0)
+    const boxes = visible.length ? visible : rawRects
+    const first = rawRects[0]
+    const last = rawRects[rawRects.length - 1]
+    const clamp = point => ({
+        x: Math.max(0, Math.min(width, point.x)),
+        y: Math.max(0, Math.min(height, point.y)),
+    })
+    return {
+        boxes: boxes.map(rect => ({
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+        })),
+        start: clamp({ x: first.left, y: first.top + first.height }),
+        end: clamp({ x: last.left + last.width, y: last.top + last.height }),
+        viewport: { width, height },
+    }
+}
+
+function emitCustomSelection(force = false) {
+    if (!customSelection) return
+    const { doc, sectionIndex, range } = customSelection
+    const next = selectionForRange(doc, sectionIndex, range)
+    if (next.rejected) {
+        clearCustomSelection(false)
+        clearSelectionState(true)
+        emit('selectionRejected', { message: next.rejected })
+        return
+    }
+    if (!next.text || !next.cfi || !next.cfiRange) {
+        clearCustomSelection(true)
+        return
+    }
+    if (!force && sameSelection(next, lastSelection)) return
+    lastSelection = next
+    const layout = selectionLayout(doc, range)
+    emit('selection', layout ? { ...next, layout } : next)
+}
+
+function setCustomSelection(doc, sectionIndex, range) {
+    customSelection = { doc, sectionIndex, range }
+    emitCustomSelection(true)
+}
+
+function clearCustomSelection(emitEvent = true) {
+    customSelection = null
+    if (emitEvent) clearSelectionState(true)
+}
+
+function comparePoints(doc, nodeA, offsetA, nodeB, offsetB) {
+    const a = doc.createRange()
+    a.setStart(nodeA, offsetA)
+    a.collapse(true)
+    const b = doc.createRange()
+    b.setStart(nodeB, offsetB)
+    b.collapse(true)
+    return a.compareBoundaryPoints(Range.START_TO_START, b)
+}
+
+function careRangeAtPoint(doc, x, y) {
+    if (typeof doc.caretRangeFromPoint === 'function') {
+        return doc.caretRangeFromPoint(x, y)
+    }
+    if (typeof doc.caretPositionFromPoint === 'function') {
+        const position = doc.caretPositionFromPoint(x, y)
+        if (!position) return null
+        const range = doc.createRange()
+        range.setStart(position.offsetNode, position.offset)
+        range.collapse(true)
+        return range
+    }
+    return null
+}
+
+function adjustCustomSelection(handle, x, y) {
+    if (!customSelection) return
+    if (handle !== 'start' && handle !== 'end') return
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    const { doc } = customSelection
+    const frameElement = doc?.defaultView?.frameElement
+    if (!frameElement) return
+    let frameRect
+    try {
+        frameRect = frameElement.getBoundingClientRect()
+    } catch {
+        return
+    }
+    const caret = careRangeAtPoint(
+        doc,
+        x - frameRect.left,
+        y - frameRect.top,
+    )
+    if (!caret) return
+    const old = customSelection.range
+    const next = doc.createRange()
+    if (handle === 'start') {
+        if (comparePoints(
+            doc,
+            caret.startContainer,
+            caret.startOffset,
+            old.endContainer,
+            old.endOffset,
+        ) > 0) return
+        next.setStart(caret.startContainer, caret.startOffset)
+        next.setEnd(old.endContainer, old.endOffset)
+    } else {
+        if (comparePoints(
+            doc,
+            caret.startContainer,
+            caret.startOffset,
+            old.startContainer,
+            old.startOffset,
+        ) < 0) return
+        next.setStart(old.startContainer, old.startOffset)
+        next.setEnd(caret.startContainer, caret.startOffset)
+    }
+    if (next.collapsed) return
+    customSelection.range = next
+    emitCustomSelection(true)
+}
+
 function handleSelectionChange(doc, sectionIndex) {
+    if (CUSTOM_SELECTION_ENABLED) {
+        if (customSelection) return
+        const selection = doc?.getSelection()
+        if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+            return
+        }
+        if (selection.rangeCount > 1) {
+            selection.removeAllRanges()
+            clearSelectionState(true)
+            emit('selectionRejected', { message: SELECTION_REJECTED_MESSAGE })
+            return
+        }
+        const range = selection.getRangeAt(0)
+        const next = selectionForRange(doc, sectionIndex, range)
+        if (next.rejected) {
+            selection.removeAllRanges()
+            clearSelectionState(true)
+            emit('selectionRejected', { message: next.rejected })
+            return
+        }
+        if (!next.text || !next.cfi || !next.cfiRange) {
+            selection.removeAllRanges()
+            return
+        }
+        const cloned = range.cloneRange()
+        customSelection = { doc, sectionIndex, range: cloned }
+        selection.removeAllRanges()
+        emitCustomSelection(true)
+        return
+    }
     const next = selectionForDocument(doc, sectionIndex)
     if (next.rejected) {
         clearSelectionState(true)
@@ -567,6 +764,14 @@ function attachViewListeners(targetView) {
         const index = event.detail?.index
         if (!doc || typeof index !== 'number') return
         doc.addEventListener('selectionchange', () => handleSelectionChange(doc, index))
+        if (CUSTOM_SELECTION_ENABLED) {
+            doc.addEventListener('contextmenu', contextEvent => {
+                contextEvent.preventDefault()
+            })
+            doc.addEventListener('pointerdown', () => {
+                if (customSelection?.doc === doc) clearCustomSelection(true)
+            })
+        }
     })
 
     targetView.addEventListener('create-overlay', () => {
@@ -638,6 +843,7 @@ function tearDownView() {
     activeSearchQuery = null
     annotations = new Map()
     annotationsByRange = new Map()
+    customSelection = null
     clearSelectionState(false)
 }
 
@@ -679,6 +885,7 @@ async function goTo(target) {
     if (typeof target !== 'string' || !target) {
         throw new Error('goTo requires a CFI or href target.')
     }
+    if (customSelection) clearCustomSelection(true)
     const resolved = view.resolveNavigation(target)
     if (!resolved) throw new Error('The EPUB target could not be resolved.')
     await view.goTo(target)
@@ -688,6 +895,7 @@ async function applyStyle(command) {
     const style = normalizeStyle(command?.style ?? command)
     currentStyle = style
     if (!view) return
+    if (customSelection) clearCustomSelection(true)
     const previousCfi = view.lastLocation?.cfi
     applyStyleToRenderer(style)
     if (previousCfi) {
@@ -896,10 +1104,12 @@ async function handleCommand(rawCommand) {
             return
         case 'next':
             if (!view) throw new Error('The EPUB book is not open.')
+            if (customSelection) clearCustomSelection(true)
             await view.next()
             return
         case 'previous':
             if (!view) throw new Error('The EPUB book is not open.')
+            if (customSelection) clearCustomSelection(true)
             await view.prev()
             return
         case 'goToFraction': {
@@ -908,10 +1118,19 @@ async function handleCommand(rawCommand) {
             if (!Number.isFinite(fraction)) {
                 throw new Error('goToFraction requires a finite fraction.')
             }
+            if (customSelection) clearCustomSelection(true)
             await view.goToFraction(Math.max(0, Math.min(1, fraction)))
             return
         }
+        case 'adjustSelection':
+            adjustCustomSelection(
+                command.handle,
+                Number(command.x),
+                Number(command.y),
+            )
+            return
         case 'deselect':
+            if (customSelection) clearCustomSelection(false)
             if (view) view.deselect()
             clearSelectionState(true)
             return
@@ -967,6 +1186,10 @@ function receive(payload) {
 }
 
 window.wiseEpubBridge = { receive }
+
+window.addEventListener('resize', () => {
+    if (customSelection) clearCustomSelection(true)
+})
 
 window.addEventListener('beforeunload', () => {
     tearDownView()

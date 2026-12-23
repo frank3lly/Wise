@@ -42,6 +42,9 @@ abstract interface class EpubReaderControls {
 
   /// Emits a user-facing message when a selection cannot be highlighted.
   Stream<String> get selectionRejectedStream;
+
+  /// Moves one end of the custom EPUB selection to viewport CSS coordinates.
+  Future<void> adjustSelection(String handle, double x, double y);
 }
 
 /// [ReaderDocumentController] backed by the loopback EPUB WebView bridge.
@@ -230,7 +233,9 @@ class EpubDocumentController extends ChangeNotifier
         scrollOffset: 0,
       );
       _setSelection(
-        ReaderSelection([ReaderSelectionRange(locator: locator, text: text)]),
+        ReaderSelection([
+          ReaderSelectionRange(locator: locator, text: text),
+        ], layout: event.layout),
       );
     } catch (_) {
       // Malformed CFIs are ignored without crashing the reader.
@@ -436,6 +441,16 @@ class EpubDocumentController extends ChangeNotifier
       await _bridge.deselect();
     } catch (_) {
       // A missing engine selection is harmless.
+    }
+  }
+
+  @override
+  Future<void> adjustSelection(String handle, double x, double y) async {
+    if (_disposed) return;
+    try {
+      await _bridge.adjustSelection(handle, x, y);
+    } catch (_) {
+      // Selection adjustment failures leave the current range in place.
     }
   }
 

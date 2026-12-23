@@ -23,6 +23,7 @@ import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
 import '../domain/reader_preferences.dart';
 import '../domain/reader_selection.dart';
+import 'highlight_colors.dart';
 import 'reader_location_label.dart';
 import 'reader_providers.dart';
 import 'widgets/highlight_sheet.dart';
@@ -167,6 +168,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     ReaderPreferences.defaults,
   );
   bool _zenMode = false;
+  bool _savingHighlight = false;
   int? _pageTapPointer;
   Offset? _pageTapStart;
   Duration? _pageTapStartedAt;
@@ -291,9 +293,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _sessionTracker.recordActivity();
     final direction = call.arguments;
     if (direction == 'up') {
-      unawaited(_turnPage(next: true));
-    } else if (direction == 'down') {
       unawaited(_turnPage(next: false));
+    } else if (direction == 'down') {
+      unawaited(_turnPage(next: true));
     }
   }
 
@@ -321,14 +323,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     return key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.pageDown ||
-        key == LogicalKeyboardKey.audioVolumeUp;
+        key == LogicalKeyboardKey.audioVolumeDown;
   }
 
   bool _isPreviousPageKey(LogicalKeyboardKey key) {
     return key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.pageUp ||
-        key == LogicalKeyboardKey.audioVolumeDown;
+        key == LogicalKeyboardKey.audioVolumeUp;
   }
 
   Future<void> _turnPage({required bool next}) async {
@@ -675,19 +677,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _createHighlightFromSelection() async {
+  Future<void> _createHighlightFromSelection(HighlightColor color) async {
+    if (_savingHighlight) return;
     final selection = _selection;
     final controls = _controller is PdfReaderControls
         ? _controller as PdfReaderControls
         : null;
-    final baseDrafts = selection == null
+    final drafts = selection == null
         ? const <HighlightDraft>[]
         : highlightDraftsFromSelection(
             selection: selection,
-            color: HighlightColor.yellow,
+            color: color,
             zoom: controls?.currentZoom,
           );
-    if (baseDrafts.isEmpty) {
+    if (drafts.isEmpty) {
       _showMessage(
         widget.book.format == BookFormat.epub
             ? 'Select text within one chapter to highlight it.'
@@ -696,24 +699,26 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       );
       return;
     }
-    final preview = baseDrafts.map((draft) => draft.text ?? '').join(' ');
-    final repository = ref.read(readerRepositoryProvider);
-    await showHighlightSheet(
-      context,
-      previewText: preview,
-      initialColor: HighlightColor.yellow,
-      onSave: (color, note) async {
-        final drafts = highlightDraftsFromSelection(
-          selection: selection!,
-          color: color,
-          note: note,
-          zoom: controls?.currentZoom,
-        );
-        await repository.addHighlights(bookId: widget.book.id, drafts: drafts);
-      },
-    );
+    setState(() => _savingHighlight = true);
+    try {
+      await ref
+          .read(readerRepositoryProvider)
+          .addHighlights(bookId: widget.book.id, drafts: drafts);
+      if (!mounted) return;
+      await _controller.clearSelection();
+    } catch (_) {
+      if (mounted) _showMessage('The highlight could not be saved.');
+    } finally {
+      if (mounted) setState(() => _savingHighlight = false);
+    }
+  }
+
+  Future<void> _copySelection() async {
+    final text = _selection?.text ?? '';
+    if (text.trim().isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    unawaited(_controller.clearSelection());
+    _showMessage('Copied');
   }
 
   Future<void> _editHighlight(Highlight highlight) async {
@@ -807,12 +812,35 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       initialPageNumber: _initialPage,
       highlights: highlights,
       onHighlightTap: (highlight) => unawaited(_editHighlight(highlight)),
-      onCreateHighlight: () => unawaited(_createHighlightFromSelection()),
+      onCreateHighlight: () =>
+          unawaited(_createHighlightFromSelection(HighlightColor.yellow)),
       onBack: () => unawaited(_goBack()),
     );
+    final selectionLayout = _selection?.layout;
     final readerColumn = Column(
       children: [
-        Expanded(child: _withAndroidPageTaps(context, surface)),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _withAndroidPageTaps(context, surface),
+              if (selectionLayout != null && epubControls != null)
+                Positioned.fill(
+                  child: _EpubSelectionOverlay(
+                    key: const ValueKey('epub-selection-overlay'),
+                    layout: selectionLayout,
+                    onAdjust: (handle, point) => unawaited(
+                      epubControls.adjustSelection(
+                        handle.name,
+                        point.dx,
+                        point.dy,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
         if (!_zenMode && epubControls != null)
           _EpubControlsBar(
             controls: epubControls,
@@ -916,12 +944,15 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           Positioned.fill(child: content),
           if (_selection != null && _selection!.isNotEmpty)
             Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _SelectionHint(
+              left: AppSpacing.space12,
+              right: AppSpacing.space12,
+              bottom: AppSpacing.space12,
+              child: _SelectionPopup(
                 selection: _selection!,
-                onHighlight: () => unawaited(_createHighlightFromSelection()),
+                busy: _savingHighlight,
+                onColor: (color) =>
+                    unawaited(_createHighlightFromSelection(color)),
+                onCopy: () => unawaited(_copySelection()),
                 onClear: () => unawaited(_controller.clearSelection()),
               ),
             ),
@@ -1611,67 +1642,271 @@ class _JumpPageDialogState extends State<_JumpPageDialog> {
   }
 }
 
-class _SelectionHint extends StatelessWidget {
-  const _SelectionHint({
+class _EpubSelectionOverlay extends StatefulWidget {
+  const _EpubSelectionOverlay({
+    super.key,
+    required this.layout,
+    required this.onAdjust,
+  });
+
+  final ReaderSelectionLayout layout;
+  final void Function(ReaderSelectionHandle handle, Offset cssPoint) onAdjust;
+
+  @override
+  State<_EpubSelectionOverlay> createState() => _EpubSelectionOverlayState();
+}
+
+class _EpubSelectionOverlayState extends State<_EpubSelectionOverlay> {
+  final GlobalKey _rootKey = GlobalKey();
+  static const double _handleXOffset = 10;
+  static const double _handleYOffset = 12;
+
+  void _adjust(ReaderSelectionHandle handle, Offset globalPosition) {
+    final renderObject = _rootKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+    final layout = widget.layout;
+    if (layout.viewportWidth <= 0 || layout.viewportHeight <= 0) return;
+    final local = renderObject.globalToLocal(globalPosition);
+    final scaleX = renderObject.size.width / layout.viewportWidth;
+    final scaleY = renderObject.size.height / layout.viewportHeight;
+    if (scaleX <= 0 || scaleY <= 0) return;
+    final offset = handle == ReaderSelectionHandle.start
+        ? const Offset(-_handleXOffset, _handleYOffset)
+        : const Offset(_handleXOffset, _handleYOffset);
+    final anchor = local - offset;
+    widget.onAdjust(handle, Offset(anchor.dx / scaleX, anchor.dy / scaleY));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final layout = widget.layout;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaleX = layout.viewportWidth > 0
+            ? constraints.maxWidth / layout.viewportWidth
+            : 1.0;
+        final scaleY = layout.viewportHeight > 0
+            ? constraints.maxHeight / layout.viewportHeight
+            : 1.0;
+        Offset toLocal(ReaderSelectionPoint point) =>
+            Offset(point.x * scaleX, point.y * scaleY);
+        final startCenter =
+            toLocal(layout.start) +
+            const Offset(-_handleXOffset, _handleYOffset);
+        final endCenter =
+            toLocal(layout.end) + const Offset(_handleXOffset, _handleYOffset);
+
+        Widget handle(ReaderSelectionHandle which, Offset center) {
+          return Positioned(
+            left: center.dx - 24,
+            top: center.dy - 24,
+            width: 48,
+            height: 48,
+            child: Semantics(
+              button: true,
+              label: which == ReaderSelectionHandle.start
+                  ? 'Drag selection start'
+                  : 'Drag selection end',
+              child: Listener(
+                key: ValueKey('epub-selection-handle-${which.name}'),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (event) => _adjust(which, event.position),
+                onPointerMove: (event) => _adjust(which, event.position),
+                onPointerUp: (event) => _adjust(which, event.position),
+                child: Center(
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.onSurface,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: theme.scaffoldBackgroundColor,
+                        width: 2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                        BoxShadow(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.9,
+                          ),
+                          blurRadius: 0,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return SizedBox.expand(
+          key: _rootKey,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              for (final box in layout.boxes)
+                Positioned(
+                  left: box.left * scaleX,
+                  top: box.top * scaleY,
+                  width: box.width * scaleX,
+                  height: box.height * scaleY,
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: AppColors.highlightYellow.withValues(alpha: 0.42),
+                    ),
+                  ),
+                ),
+              handle(ReaderSelectionHandle.start, startCenter),
+              handle(ReaderSelectionHandle.end, endCenter),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SelectionPopup extends StatelessWidget {
+  const _SelectionPopup({
     required this.selection,
-    required this.onHighlight,
+    required this.busy,
+    required this.onColor,
+    required this.onCopy,
     required this.onClear,
   });
 
   final ReaderSelection selection;
-  final VoidCallback onHighlight;
+  final bool busy;
+  final ValueChanged<HighlightColor> onColor;
+  final VoidCallback onCopy;
   final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.space12,
-        vertical: AppSpacing.space4,
-      ),
-      decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
-        border: Border(
-          top: BorderSide(
-            color: theme.colorScheme.outline,
-            width: AppBorders.width,
+    final foreground = theme.colorScheme.onSurface;
+    final outline = theme.colorScheme.outline;
+    final count = selection.text.trim().length;
+
+    return Semantics(
+      container: true,
+      label: '$count characters selected',
+      child: DecoratedBox(
+        key: const ValueKey('reader-selection-popup'),
+        decoration: BoxDecoration(
+          color: theme.scaffoldBackgroundColor,
+          border: Border.all(color: outline, width: AppBorders.width),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x66000000),
+              blurRadius: 18,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.space4,
+            vertical: AppSpacing.space4,
+          ),
+          child: Row(
+            children: [
+              TextButton.icon(
+                key: const ValueKey('reader-copy-selection'),
+                onPressed: busy ? null : onCopy,
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('Copy'),
+                style: TextButton.styleFrom(
+                  foregroundColor: foreground,
+                  minimumSize: const Size(48, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.space8,
+                  ),
+                  textStyle: AppTypography.small,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.space4),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (final color in HighlightColor.values)
+                      _SelectionColorButton(
+                        color: color,
+                        busy: busy,
+                        onTap: () => onColor(color),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('reader-clear-selection'),
+                tooltip: 'Clear selection',
+                onPressed: busy ? null : onClear,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.close, size: 18, color: foreground),
+              ),
+            ],
           ),
         ),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '${selection.text.trim().length} characters selected',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.small.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+    );
+  }
+}
+
+class _SelectionColorButton extends StatelessWidget {
+  const _SelectionColorButton({
+    required this.color,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final HighlightColor color;
+  final bool busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = '${color.label} highlight';
+    return Semantics(
+      button: true,
+      enabled: !busy,
+      label: label,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        child: InkResponse(
+          key: ValueKey('reader-highlight-${color.wireValue}'),
+          onTap: busy ? null : onTap,
+          radius: 22,
+          child: SizedBox(
+            width: 36,
+            height: 44,
+            child: Center(
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: highlightColorFor(color),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: theme.colorScheme.onSurface,
+                    width: AppBorders.width,
+                  ),
+                ),
               ),
             ),
           ),
-          const SizedBox(width: AppSpacing.space8),
-          TextButton(
-            key: const ValueKey('reader-clear-selection'),
-            onPressed: onClear,
-            child: const Text('Clear'),
-          ),
-          const SizedBox(width: AppSpacing.space4),
-          FilledButton(
-            key: const ValueKey('reader-highlight-selection'),
-            onPressed: onHighlight,
-            style: FilledButton.styleFrom(
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
-              ),
-              minimumSize: const Size(48, 44),
-              textStyle: AppTypography.small,
-            ),
-            child: const Text('Highlight'),
-          ),
-        ],
+        ),
       ),
     );
   }

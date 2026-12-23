@@ -130,7 +130,7 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
                     padding: const EdgeInsets.all(AppSpacing.space24),
                     child: Text(
                       'No highlights yet. Select text in the book and choose '
-                      'Highlight to save one.',
+                      'a color to save one.',
                       key: const ValueKey('highlights-empty'),
                       textAlign: TextAlign.center,
                       style: AppTypography.small.copyWith(color: muted),

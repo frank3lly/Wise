@@ -337,6 +337,16 @@ void main() {
     },
   );
 
+  test('forwards custom selection handle adjustments to the bridge', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    bridge.emitReady();
+    await pumpEventQueue();
+
+    await controller.adjustSelection('end', 120.5, 240.25);
+    expect(bridge.adjustSelectionCalls, [('end', 120.5, 240.25)]);
+  });
+
   test('clears the selection through deselect and emits null', () async {
     controller = makeController();
     await pumpEventQueue();

@@ -612,7 +612,10 @@ void main() {
     await tester.pump();
     expect(scheduler.timers, hasLength(5));
     expect(scheduler.activeCount, 1);
-    expect(find.text('13 characters selected'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-selection-popup')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('reader-back')));
     await tester.pumpAndSettle();
@@ -749,16 +752,26 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
     await tester.pumpAndSettle();
-    expect(fake.goToPageCalls, [2, 1, 2]);
+    expect(fake.goToPageCalls, [2, 1]);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    await tester.pumpAndSettle();
+    expect(fake.goToPageCalls, [2, 1, 2]);
+
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'wise/reader_keys',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('onVolumeKey', 'up'),
+      ),
+      (_) {},
+    );
     await tester.pumpAndSettle();
     expect(fake.goToPageCalls, [2, 1, 2, 1]);
 
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       'wise/reader_keys',
       const StandardMethodCodec().encodeMethodCall(
-        const MethodCall('onVolumeKey', 'up'),
+        const MethodCall('onVolumeKey', 'down'),
       ),
       (_) {},
     );
@@ -801,7 +814,7 @@ void main() {
     fake.emitSelection(selection);
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('reader-highlight-selection')),
+      find.byKey(const ValueKey('reader-selection-popup')),
       findsOneWidget,
     );
     expect(tester.getRect(surface), normalBefore);
@@ -819,7 +832,7 @@ void main() {
     fake.emitSelection(selection);
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('reader-highlight-selection')),
+      find.byKey(const ValueKey('reader-selection-popup')),
       findsOneWidget,
     );
     expect(tester.getRect(surface), zenBefore);

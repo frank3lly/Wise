@@ -59,6 +59,7 @@ class FakeEpubDocumentController extends ChangeNotifier
   int nextPageCalls = 0;
   int previousPageCalls = 0;
   int clearSelectionCalls = 0;
+  final List<(String, double, double)> adjustSelectionCalls = [];
   int commitCount = 0;
   ReaderSearchSession? searchSession;
   Completer<void>? restoreGate;
@@ -208,6 +209,11 @@ class FakeEpubDocumentController extends ChangeNotifier
   Future<void> clearSelection() async {
     clearSelectionCalls++;
     emitSelection(null);
+  }
+
+  @override
+  Future<void> adjustSelection(String handle, double x, double y) async {
+    adjustSelectionCalls.add((handle, x, y));
   }
 
   void emitPosition({

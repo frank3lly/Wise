@@ -8,10 +8,19 @@ import 'package:wise/features/reading/domain/reader_preferences.dart';
 
 void main() {
   group('EpubBridgeProtocol', () {
-    test('bridge CSS forces theme text color and supports red highlights', () {
+    test('bridge CSS forces theme text color and vivid highlights', () {
       final source = File('assets/epub_reader/bridge.js').readAsStringSync();
       expect(source, contains('body, body * {'));
-      expect(source, contains("red: '#EB5757'"));
+      expect(source, contains("yellow: '#FFD400'"));
+      expect(source, contains("green: '#00C853'"));
+      expect(source, contains("blue: '#1E90FF'"));
+      expect(source, contains("pink: '#FF2D8A'"));
+      expect(source, contains("red: '#FF1744'"));
+      expect(source, contains('--overlayer-highlight-opacity:'));
+      expect(source, contains('--overlayer-highlight-blend-mode:'));
+      expect(source, contains("night: '1'"));
+      expect(source, contains("light: '1'"));
+      expect(source, contains("sepia: '1'"));
     });
 
     test('encodes command scripts with a JSON string payload', () {
@@ -130,6 +139,47 @@ void main() {
         expect(selection.cfi, 'epubcfi(/6/8!/4/2/1:0)');
         expect(selection.cfiRange, 'epubcfi(/6/8!/4/2,/1:0,/1:11)');
         expect(selection.sectionIndex, 3);
+        expect(selection.layout, isNull);
+
+        final withLayout = EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'selection',
+          'text': 'Hello world',
+          'cfi': 'epubcfi(/6/8!/4/2/1:0)',
+          'cfiRange': 'epubcfi(/6/8!/4/2,/1:0,/1:11)',
+          'sectionIndex': 3,
+          'layout': {
+            'boxes': [
+              {'left': 10.0, 'top': 20.0, 'width': 100.0, 'height': 30.0},
+            ],
+            'start': {'x': 10.0, 'y': 50.0},
+            'end': {'x': 110.0, 'y': 50.0},
+            'viewport': {'width': 400.0, 'height': 800.0},
+          },
+        }) as EpubEngineSelection;
+        final layout = withLayout.layout!;
+        expect(layout.boxes.single.left, 10.0);
+        expect(layout.boxes.single.width, 100.0);
+        expect(layout.start.x, 10.0);
+        expect(layout.end.y, 50.0);
+        expect(layout.viewportWidth, 400.0);
+        expect(layout.viewportHeight, 800.0);
+
+        final badLayout = EpubBridgeProtocol.tryDecodeEvent({
+          'type': 'selection',
+          'text': 'Hello world',
+          'cfi': 'epubcfi(/6/8!/4/2/1:0)',
+          'cfiRange': 'epubcfi(/6/8!/4/2,/1:0,/1:11)',
+          'sectionIndex': 3,
+          'layout': {
+            'boxes': [
+              {'left': 10.0, 'top': 20.0, 'width': 0.0, 'height': 30.0},
+            ],
+            'start': {'x': 10.0, 'y': 50.0},
+            'end': {'x': 110.0, 'y': 50.0},
+            'viewport': {'width': 400.0, 'height': 800.0},
+          },
+        }) as EpubEngineSelection;
+        expect(badLayout.layout, isNull);
 
         final empty = EpubBridgeProtocol.tryDecodeEvent({
           'type': 'selection',

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../domain/highlight.dart';
+import '../domain/reader_selection.dart';
 import '../domain/reader_preferences.dart';
 
 /// Metadata reported by the EPUB engine when a book becomes ready.
@@ -213,12 +214,14 @@ class EpubEngineSelection extends EpubEngineEvent {
     this.cfi,
     this.cfiRange,
     this.sectionIndex,
+    this.layout,
   });
 
   final String text;
   final String? cfi;
   final String? cfiRange;
   final int? sectionIndex;
+  final ReaderSelectionLayout? layout;
 }
 
 /// The engine reported a tap on a persistent highlight annotation.
@@ -294,6 +297,8 @@ abstract interface class EpubEngineBridge {
   Future<void> setAnnotations(List<EpubHighlightAnnotation> annotations);
 
   Future<void> deselect();
+
+  Future<void> adjustSelection(String handle, double x, double y);
 
   void dispose();
 }
@@ -608,6 +613,68 @@ abstract final class EpubBridgeProtocol {
       sectionIndex: sectionIndex is num && sectionIndex >= 0
           ? sectionIndex.toInt()
           : null,
+      layout: _decodeSelectionLayout(map['layout']),
+    );
+  }
+
+  static ReaderSelectionLayout? _decodeSelectionLayout(Object? raw) {
+    if (raw is! Map) return null;
+    final rawBoxes = raw['boxes'];
+    final rawStart = raw['start'];
+    final rawEnd = raw['end'];
+    final rawViewport = raw['viewport'];
+    if (rawBoxes is! List ||
+        rawStart is! Map ||
+        rawEnd is! Map ||
+        rawViewport is! Map) {
+      return null;
+    }
+    double? number(Object? value) {
+      if (value is! num || !value.isFinite) return null;
+      return value.toDouble();
+    }
+
+    final viewportWidth = number(rawViewport['width']);
+    final viewportHeight = number(rawViewport['height']);
+    if (viewportWidth == null ||
+        viewportHeight == null ||
+        viewportWidth <= 0 ||
+        viewportHeight <= 0) {
+      return null;
+    }
+    final startX = number(rawStart['x']);
+    final startY = number(rawStart['y']);
+    final endX = number(rawEnd['x']);
+    final endY = number(rawEnd['y']);
+    if (startX == null || startY == null || endX == null || endY == null) {
+      return null;
+    }
+    final boxes = <ReaderSelectionRect>[];
+    for (final rawBox in rawBoxes) {
+      if (rawBox is! Map) return null;
+      final left = number(rawBox['left']);
+      final top = number(rawBox['top']);
+      final width = number(rawBox['width']);
+      final height = number(rawBox['height']);
+      if (left == null ||
+          top == null ||
+          width == null ||
+          height == null ||
+          width <= 0 ||
+          height <= 0) {
+        return null;
+      }
+      boxes.add(
+        ReaderSelectionRect(left: left, top: top, width: width, height: height),
+      );
+    }
+    if (boxes.isEmpty) return null;
+    return ReaderSelectionLayout(
+      boxes: List.unmodifiable(boxes),
+      start: ReaderSelectionPoint(x: startX, y: startY),
+      end: ReaderSelectionPoint(x: endX, y: endY),
+      viewportWidth: viewportWidth,
+      viewportHeight: viewportHeight,
     );
   }
 

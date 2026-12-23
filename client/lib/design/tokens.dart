@@ -10,11 +10,11 @@ abstract final class AppColors {
   static const Color stone = Color(0xFF4B4B4B);
   static const Color sepia = Color(0xFFF3E9D6);
 
-  static const Color highlightYellow = Color(0xFFF2C94C);
-  static const Color highlightGreen = Color(0xFF6FCF97);
-  static const Color highlightBlue = Color(0xFF56CCF2);
-  static const Color highlightPink = Color(0xFFF28DB2);
-  static const Color highlightRed = Color(0xFFEB5757);
+  static const Color highlightYellow = Color(0xFFFFD400);
+  static const Color highlightGreen = Color(0xFF00C853);
+  static const Color highlightBlue = Color(0xFF1E90FF);
+  static const Color highlightPink = Color(0xFFFF2D8A);
+  static const Color highlightRed = Color(0xFFFF1744);
 }
 
 abstract final class AppSpacing {

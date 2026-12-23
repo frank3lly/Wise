@@ -20,6 +20,7 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   int nextPageCalls = 0;
   int previousPageCalls = 0;
   int requestTocCalls = 0;
+  final List<(String, double, double)> adjustSelectionCalls = [];
   int deselectCalls = 0;
   int disposeCalls = 0;
   bool disposed = false;
@@ -95,6 +96,11 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   @override
   Future<void> deselect() async {
     deselectCalls++;
+  }
+
+  @override
+  Future<void> adjustSelection(String handle, double x, double y) async {
+    adjustSelectionCalls.add((handle, x, y));
   }
 
   void emitReady({

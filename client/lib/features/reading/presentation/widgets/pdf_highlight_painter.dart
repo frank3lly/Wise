@@ -38,7 +38,7 @@ class PdfHighlightPainter {
     for (final highlight in _highlights) {
       final locator = highlight.locator;
       if (locator is! PdfLocator || locator.page != pageNumber) continue;
-      final color = highlightColorFor(highlight.color).withValues(alpha: 0.38);
+      final color = highlightColorFor(highlight.color);
       for (final normalized in locator.rects) {
         final rect = Rect.fromLTWH(
           pageRect.left + normalized.x * pageRect.width,
@@ -61,7 +61,12 @@ class PdfHighlightPainter {
 
   void paint(ui.Canvas canvas, Rect pageRect, PdfPage page) {
     for (final operation in operationsForPage(page.pageNumber, pageRect)) {
-      canvas.drawRect(operation.rect, Paint()..color = operation.color);
+      canvas.drawRect(
+        operation.rect,
+        Paint()
+          ..color = operation.color
+          ..blendMode = BlendMode.multiply,
+      );
     }
   }
 }

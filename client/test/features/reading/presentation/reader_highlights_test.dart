@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -181,10 +182,10 @@ void main() {
 
   test('maps the red highlight color and reads its wire value', () {
     expect(HighlightColor.fromWire('red'), HighlightColor.red);
-    expect(highlightColorFor(HighlightColor.red), const Color(0xFFEB5757));
+    expect(highlightColorFor(HighlightColor.red), const Color(0xFFFF1744));
   });
 
-  testWidgets('creates multi-page highlights with color and note', (
+  testWidgets('creates multi-page highlights immediately from the popup', (
     tester,
   ) async {
     await seedBook();
@@ -197,41 +198,25 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('reader-highlight-selection')),
+      find.byKey(const ValueKey('reader-selection-popup')),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('reader-copy-selection')), findsOneWidget);
+    expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
-    expect(find.textContaining('First line'), findsWidgets);
-    expect(find.textContaining('Second line'), findsWidgets);
-    final yellow = tester.widget<ChoiceChip>(
-      find.byKey(const ValueKey('highlight-color-yellow')),
-    );
-    expect(yellow.selected, isTrue);
-
-    await tester.tap(find.byKey(const ValueKey('highlight-color-green')));
-    await tester.enterText(
-      find.byKey(const ValueKey('highlight-note-field')),
-      '  Key idea  ',
-    );
-    await tester.tap(find.byKey(const ValueKey('highlight-sheet-save')));
+    await tester.tap(find.byKey(const ValueKey('reader-highlight-green')));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
     expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
     expect(fake.clearSelectionCalls, greaterThanOrEqualTo(1));
-    expect(
-      find.byKey(const ValueKey('reader-highlight-selection')),
-      findsNothing,
-    );
     expect(find.text('Highlights 2'), findsOneWidget);
     expect(renderedHighlights, hasLength(2));
 
     final rows = await database.select(database.highlightEntries).get();
     expect(rows, hasLength(2));
     expect(rows.map((row) => row.color), everyElement(HighlightColor.green));
-    expect(rows.map((row) => row.note), everyElement('Key idea'));
+    expect(rows.map((row) => row.note), everyElement(isNull));
     expect(rows.map((row) => row.textContent), ['First line', 'Second line']);
     final firstLocator =
         ReadingLocator.decode(rows.first.locator) as PdfLocator;
@@ -244,7 +229,44 @@ void main() {
     expect(secondLocator.page, 5);
   });
 
-  testWidgets('cancelling the highlight sheet clears the selection', (
+  testWidgets('copying writes the selection text to the clipboard', (
+    tester,
+  ) async {
+    await seedBook();
+    await pumpReader(tester);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    fake.emitSelection(
+      ReaderSelection([selectionRange(page: 2, text: 'Copy this line')]),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reader-copy-selection')));
+    await tester.pumpAndSettle();
+
+    expect(copied, 'Copy this line');
+    expect(find.text('Copied'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-selection-popup')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('clearing the selection closes the selection popup', (
     tester,
   ) async {
     await seedBook();
@@ -253,17 +275,15 @@ void main() {
       ReaderSelection([selectionRange(page: 2, text: 'First line')]),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('highlight-sheet-cancel')));
+    await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
-    expect(fake.clearSelectionCalls, greaterThanOrEqualTo(1));
+    expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
+    expect(fake.clearSelectionCalls, 1);
     expect(await database.select(database.highlightEntries).get(), isEmpty);
   });
 
-  testWidgets('an invalid selection shows a message and no sheet', (
+  testWidgets('an invalid selection shows a message and no highlight', (
     tester,
   ) async {
     await seedBook();
@@ -274,17 +294,18 @@ void main() {
       ]),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
+    await tester.tap(find.byKey(const ValueKey('reader-highlight-yellow')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
     expect(find.textContaining('Select text to highlight'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-selection-popup')),
+      findsOneWidget,
+    );
     expect(await database.select(database.highlightEntries).get(), isEmpty);
   });
 
-  testWidgets('a failed highlight write keeps the sheet and selection', (
-    tester,
-  ) async {
+  testWidgets('a failed highlight write keeps the selection', (tester) async {
     await seedBook();
     readerRepository = FailingHighlightRepository(database, clock: clock.call);
     await pumpReader(tester);
@@ -292,20 +313,23 @@ void main() {
       ReaderSelection([selectionRange(page: 2, text: 'First line')]),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('reader-highlight-selection')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('highlight-sheet-save')));
+    await tester.tap(find.byKey(const ValueKey('reader-highlight-yellow')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('highlight-sheet')), findsOneWidget);
-    expect(find.byKey(const ValueKey('highlight-sheet-error')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-selection-popup')),
+      findsOneWidget,
+    );
     expect(find.text('The highlight could not be saved.'), findsOneWidget);
     expect(fake.clearSelectionCalls, 0);
     expect(await database.select(database.highlightEntries).get(), isEmpty);
 
-    await tester.tap(find.byKey(const ValueKey('highlight-sheet-cancel')));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
     await tester.pumpAndSettle();
     expect(fake.clearSelectionCalls, greaterThanOrEqualTo(1));
+    expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
   });
 
   testWidgets('highlights panel lists, edits and deletes highlights', (
@@ -317,7 +341,7 @@ void main() {
     expect(find.byKey(const ValueKey('highlights-empty')), findsOneWidget);
     expect(
       find.text(
-        'No highlights yet. Select text in the book and choose Highlight to save one.',
+        'No highlights yet. Select text in the book and choose a color to save one.',
       ),
       findsOneWidget,
     );

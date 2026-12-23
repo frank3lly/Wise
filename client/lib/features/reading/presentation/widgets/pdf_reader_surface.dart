@@ -102,8 +102,8 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
       pageDropShadow: null,
       limitRenderingCache: true,
       maxImageBytesCachedOnMemory: 100 * 1024 * 1024,
-      matchTextColor: AppColors.highlightYellow.withValues(alpha: 0.42),
-      activeMatchTextColor: AppColors.highlightYellow.withValues(alpha: 0.8),
+      matchTextColor: AppColors.highlightYellow,
+      activeMatchTextColor: AppColors.highlightYellow,
       pagePaintCallbacks: paintCallbacks.isEmpty ? null : paintCallbacks,
       textSelectionParams: PdfTextSelectionParams(
         enabled: true,
@@ -123,15 +123,7 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
     PdfViewerContextMenuBuilderParams params,
     List<ContextMenuButtonItem> items,
   ) {
-    items.add(
-      ContextMenuButtonItem(
-        label: 'Highlight',
-        onPressed: () {
-          params.dismissContextMenu();
-          widget.onCreateHighlight();
-        },
-      ),
-    );
+    items.clear();
   }
 
   bool _handleGeneralTap(
