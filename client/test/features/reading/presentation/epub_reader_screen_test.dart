@@ -1082,6 +1082,7 @@ void main() {
           end: ReaderSelectionPoint(x: 110, y: 50),
           viewportWidth: 400,
           viewportHeight: 800,
+          customSelection: true,
         ),
       ),
     );
@@ -1107,6 +1108,62 @@ void main() {
     expect(last.$1, 'end');
     expect(last.$2, closeTo(110 + 40 / scaleX, 1));
     expect(last.$3, closeTo(50, 1));
+  });
+
+  testWidgets('selection popup is compact and anchored near the selection', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester, size: const Size(1000, 900));
+    fakeEpub.emitSelection(
+      ReaderSelection(
+        [ReaderSelectionRange(locator: epubLocator(), text: 'Anchored quote')],
+        layout: const ReaderSelectionLayout(
+          boxes: [
+            ReaderSelectionRect(left: 100, top: 80, width: 120, height: 24),
+          ],
+          start: ReaderSelectionPoint(x: 100, y: 104),
+          end: ReaderSelectionPoint(x: 220, y: 104),
+          viewportWidth: 800,
+          viewportHeight: 600,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final surfaceRect = tester.getRect(
+      find.byKey(const ValueKey('fake-epub-surface')),
+    );
+    final popupRect = tester.getRect(
+      find.byKey(const ValueKey('reader-selection-popup')),
+    );
+    final scaleX = surfaceRect.width / 800;
+    final scaleY = surfaceRect.height / 600;
+    final selectionRect = Rect.fromLTWH(
+      surfaceRect.left + 100 * scaleX,
+      surfaceRect.top + 80 * scaleY,
+      120 * scaleX,
+      24 * scaleY,
+    );
+    expect(popupRect.width, lessThanOrEqualTo(340));
+    expect(popupRect.width, lessThan(surfaceRect.width / 2));
+    expect(popupRect.center.dx, closeTo(surfaceRect.left + 220 * scaleX, 90));
+    final horizontallyNear =
+        popupRect.left < selectionRect.right + 40 &&
+        popupRect.right > selectionRect.left - 40;
+    expect(horizontallyNear, isTrue);
+    final above = selectionRect.top - popupRect.bottom;
+    final below = popupRect.top - selectionRect.bottom;
+    expect(
+      (above >= -1 && above <= 80) || (below >= -1 && below <= 90),
+      isTrue,
+      reason: 'popup should sit just above or below the selection',
+    );
+    expect(
+      find.byKey(const ValueKey('reader-selection-note-field')),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

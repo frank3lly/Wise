@@ -785,7 +785,8 @@ export class Paginator extends HTMLElement {
         element[scrollProp] = Math.max(min, Math.min(max,
             element[scrollProp] + delta))
     }
-    snap(vx, vy) {
+    async snap(vx, vy) {
+        if (this.#locked) return
         const velocity = this.#vertical ? vy : vx
         const [offset, a, b] = this.#scrollBounds
         const { start, end, pages, size } = this
@@ -795,14 +796,22 @@ export class Paginator extends HTMLElement {
         const page = Math.floor(
             Math.max(min, Math.min(max, (start + end) / 2
                 + (isNaN(d) ? 0 : d))) / size)
-
-        this.#scrollToPage(page, 'snap').then(() => {
+        this.#locked = true
+        try {
+            await this.#scrollToPage(page, 'snap')
             const dir = page <= 0 ? -1 : page >= pages - 1 ? 1 : null
-            if (dir) return this.#goTo({
-                index: this.#adjacentIndex(dir),
+            if (!dir) return
+            const index = this.#adjacentIndex(dir)
+            if (!this.#canGoToIndex(index)) return
+            await this.#goTo({
+                index,
                 anchor: dir < 0 ? () => 1 : () => 0,
             })
-        })
+        } catch (error) {
+            console.warn('Page snap failed', error)
+        } finally {
+            this.#locked = false
+        }
     }
     #onTouchStart(e) {
         const touch = e.changedTouches[0]
@@ -958,7 +967,8 @@ export class Paginator extends HTMLElement {
     }
     async #display(promise) {
         const { index, src, anchor, onLoad, select } = await promise
-        this.#index = index
+        if (!src && !this.#view) return
+        if (this.#canGoToIndex(index)) this.#index = index
         const hasFocus = this.#view?.document?.hasFocus()
         if (src) {
             const view = this.#createView()
@@ -982,35 +992,55 @@ export class Paginator extends HTMLElement {
             }))
             this.#view = view
         }
+        if (!this.#view) return
         await this.scrollToAnchor((typeof anchor === 'function'
             ? anchor(this.#view.document) : anchor) ?? 0, select)
         if (hasFocus) this.focusView()
     }
     #canGoToIndex(index) {
-        return index >= 0 && index <= this.sections.length - 1
+        return Number.isInteger(index)
+            && index >= 0 && index <= this.sections.length - 1
     }
     async #goTo({ index, anchor, select}) {
-        if (index === this.#index) await this.#display({ index, anchor, select })
-        else {
-            const oldIndex = this.#index
-            const onLoad = detail => {
-                this.sections[oldIndex]?.unload?.()
-                this.setStyles(this.#styles)
-                this.dispatchEvent(new CustomEvent('load', { detail }))
-            }
-            await this.#display(Promise.resolve(this.sections[index].load())
-                .then(src => ({ index, src, anchor, onLoad, select }))
-                .catch(e => {
-                    console.warn(e)
-                    console.warn(new Error(`Failed to load section ${index}`))
-                    return {}
-                }))
+        if (!this.#canGoToIndex(index)) return
+        if (index === this.#index) {
+            await this.#display({ index, anchor, select })
+            return
         }
+        const oldIndex = this.#index
+        const onLoad = detail => {
+            this.sections[oldIndex]?.unload?.()
+            this.setStyles(this.#styles)
+            this.dispatchEvent(new CustomEvent('load', { detail }))
+        }
+        let loaded
+        try {
+            const src = await this.sections[index].load()
+            if (typeof src !== 'string' || !src) {
+                throw new Error(`Section ${index} has no source.`)
+            }
+            loaded = { index, src, anchor, onLoad, select }
+        } catch (error) {
+            console.warn(error)
+            console.warn(new Error(`Failed to load section ${index}`))
+            return
+        }
+        await this.#display(loaded)
+    }
+    resetNavigation() {
+        this.#locked = false
     }
     async goTo(target) {
         if (this.#locked) return
-        const resolved = await target
-        if (this.#canGoToIndex(resolved.index)) return this.#goTo(resolved)
+        this.#locked = true
+        try {
+            const resolved = await target
+            if (this.#canGoToIndex(resolved?.index)) {
+                return await this.#goTo(resolved)
+            }
+        } finally {
+            this.#locked = false
+        }
     }
     #scrollPrev(distance) {
         if (!this.#view) return true
@@ -1048,14 +1078,24 @@ export class Paginator extends HTMLElement {
     async #turnPage(dir, distance) {
         if (this.#locked) return
         this.#locked = true
-        const prev = dir === -1
-        const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
-        if (shouldGo) await this.#goTo({
-            index: this.#adjacentIndex(dir),
-            anchor: prev ? () => 1 : () => 0,
-        })
-        if (shouldGo || !this.hasAttribute('animated')) await wait(100)
-        this.#locked = false
+        try {
+            const prev = dir === -1
+            const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
+            if (shouldGo) {
+                const index = this.#adjacentIndex(dir)
+                if (this.#canGoToIndex(index)) {
+                    await this.#goTo({
+                        index,
+                        anchor: prev ? () => 1 : () => 0,
+                    })
+                }
+            }
+            if (shouldGo || !this.hasAttribute('animated')) await wait(100)
+        } catch (error) {
+            console.warn('Page turn failed', error)
+        } finally {
+            this.#locked = false
+        }
     }
     prev(distance) {
         return this.#turnPage(-1, distance)

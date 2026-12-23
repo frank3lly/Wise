@@ -51,7 +51,7 @@ class ReaderSelectionPoint {
   final double y;
 }
 
-/// Geometry reported by the EPUB engine for custom Android selection handles.
+/// Geometry reported by the EPUB engine for the current selection.
 class ReaderSelectionLayout {
   const ReaderSelectionLayout({
     required this.boxes,
@@ -59,6 +59,7 @@ class ReaderSelectionLayout {
     required this.end,
     required this.viewportWidth,
     required this.viewportHeight,
+    this.customSelection = false,
   });
 
   final List<ReaderSelectionRect> boxes;
@@ -66,4 +67,7 @@ class ReaderSelectionLayout {
   final ReaderSelectionPoint end;
   final double viewportWidth;
   final double viewportHeight;
+
+  /// True when the engine uses Flutter-drawn selection boxes and handles.
+  final bool customSelection;
 }

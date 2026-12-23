@@ -525,10 +525,14 @@ function selectionForDocument(doc, sectionIndex) {
             rejected: SELECTION_REJECTED_MESSAGE,
         }
     }
-    return selectionForRange(doc, sectionIndex, selection.getRangeAt(0))
+    const range = selection.getRangeAt(0)
+    const next = selectionForRange(doc, sectionIndex, range)
+    if (!next.text || next.rejected) return next
+    const layout = selectionLayout(doc, range, false)
+    return layout ? { ...next, layout } : next
 }
 
-function selectionLayout(doc, range) {
+function selectionLayout(doc, range, customSelection = false) {
     const frameElement = doc?.defaultView?.frameElement
     let offsetX = 0
     let offsetY = 0
@@ -572,6 +576,7 @@ function selectionLayout(doc, range) {
         start: clamp({ x: first.left, y: first.top + first.height }),
         end: clamp({ x: last.left + last.width, y: last.top + last.height }),
         viewport: { width, height },
+        customSelection,
     }
 }
 
@@ -591,7 +596,7 @@ function emitCustomSelection(force = false) {
     }
     if (!force && sameSelection(next, lastSelection)) return
     lastSelection = next
-    const layout = selectionLayout(doc, range)
+    const layout = selectionLayout(doc, range, true)
     emit('selection', layout ? { ...next, layout } : next)
 }
 
@@ -717,6 +722,23 @@ function handleSelectionChange(doc, sectionIndex) {
     if (sameSelection(next, lastSelection)) return
     lastSelection = next
     emit('selection', next)
+}
+
+function clearActiveSelection() {
+    if (customSelection) {
+        clearCustomSelection(true)
+        return
+    }
+    if (lastSelection.text || lastSelection.cfi || lastSelection.cfiRange) {
+        if (view) {
+            try {
+                view.deselect()
+            } catch {
+                // A disappearing view can already be gone during chapter loads.
+            }
+        }
+        clearSelectionState(true)
+    }
 }
 
 function handleRelocate(event) {
@@ -885,7 +907,7 @@ async function goTo(target) {
     if (typeof target !== 'string' || !target) {
         throw new Error('goTo requires a CFI or href target.')
     }
-    if (customSelection) clearCustomSelection(true)
+    clearActiveSelection()
     const resolved = view.resolveNavigation(target)
     if (!resolved) throw new Error('The EPUB target could not be resolved.')
     await view.goTo(target)
@@ -895,7 +917,7 @@ async function applyStyle(command) {
     const style = normalizeStyle(command?.style ?? command)
     currentStyle = style
     if (!view) return
-    if (customSelection) clearCustomSelection(true)
+    clearActiveSelection()
     const previousCfi = view.lastLocation?.cfi
     applyStyleToRenderer(style)
     if (previousCfi) {
@@ -1080,6 +1102,37 @@ function removeDebugHighlight(command) {
     }
 }
 
+const NAVIGATION_TIMEOUT_MS = 8000
+
+function withTimeout(promise, label, timeoutMs = NAVIGATION_TIMEOUT_MS) {
+    let timer = null
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            const error = new Error(`${label} timed out.`)
+            error.code = 'WISE_TIMEOUT'
+            reject(error)
+        }, timeoutMs)
+    })
+    return Promise.race([Promise.resolve(promise), timeout]).finally(() => {
+        if (timer != null) clearTimeout(timer)
+    })
+}
+
+async function runNavigation(label, action) {
+    try {
+        await withTimeout(action(), label)
+    } catch (error) {
+        if (error?.code === 'WISE_TIMEOUT') {
+            try {
+                view?.resetNavigation?.()
+            } catch {
+                // The view may already be torn down.
+            }
+        }
+        throw error
+    }
+}
+
 async function handleCommand(rawCommand) {
     const command = rawCommand && typeof rawCommand === 'object'
         ? rawCommand
@@ -1097,20 +1150,22 @@ async function handleCommand(rawCommand) {
             emit('toc', { toc: serializeToc(book?.toc) })
             return
         case 'goTo':
-            await goTo(command.target ?? command.cfi ?? command.href)
+            await runNavigation('goTo', () =>
+                goTo(command.target ?? command.cfi ?? command.href))
             return
         case 'goToSearchResult':
-            await goTo(command.cfi ?? command.target)
+            await runNavigation('goToSearchResult', () =>
+                goTo(command.cfi ?? command.target))
             return
         case 'next':
             if (!view) throw new Error('The EPUB book is not open.')
-            if (customSelection) clearCustomSelection(true)
-            await view.next()
+            clearActiveSelection()
+            await runNavigation('next', () => view.next())
             return
         case 'previous':
             if (!view) throw new Error('The EPUB book is not open.')
-            if (customSelection) clearCustomSelection(true)
-            await view.prev()
+            clearActiveSelection()
+            await runNavigation('previous', () => view.prev())
             return
         case 'goToFraction': {
             if (!view) throw new Error('The EPUB book is not open.')
@@ -1118,8 +1173,9 @@ async function handleCommand(rawCommand) {
             if (!Number.isFinite(fraction)) {
                 throw new Error('goToFraction requires a finite fraction.')
             }
-            if (customSelection) clearCustomSelection(true)
-            await view.goToFraction(Math.max(0, Math.min(1, fraction)))
+            clearActiveSelection()
+            await runNavigation('goToFraction', () =>
+                view.goToFraction(Math.max(0, Math.min(1, fraction))))
             return
         }
         case 'adjustSelection':
@@ -1187,8 +1243,14 @@ function receive(payload) {
 
 window.wiseEpubBridge = { receive }
 
+let selectionResizeTimer = null
 window.addEventListener('resize', () => {
-    if (customSelection) clearCustomSelection(true)
+    if (!customSelection) return
+    if (selectionResizeTimer != null) clearTimeout(selectionResizeTimer)
+    selectionResizeTimer = setTimeout(() => {
+        selectionResizeTimer = null
+        if (customSelection) emitCustomSelection(true)
+    }, 60)
 })
 
 window.addEventListener('beforeunload', () => {

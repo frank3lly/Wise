@@ -203,7 +203,15 @@ void main() {
     );
     expect(find.byKey(const ValueKey('reader-copy-selection')), findsOneWidget);
     expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('reader-selection-note-field')),
+      findsOneWidget,
+    );
 
+    await tester.enterText(
+      find.byKey(const ValueKey('reader-selection-note-field')),
+      '  Key idea  ',
+    );
     await tester.tap(find.byKey(const ValueKey('reader-highlight-green')));
     await tester.pumpAndSettle();
 
@@ -216,7 +224,7 @@ void main() {
     final rows = await database.select(database.highlightEntries).get();
     expect(rows, hasLength(2));
     expect(rows.map((row) => row.color), everyElement(HighlightColor.green));
-    expect(rows.map((row) => row.note), everyElement(isNull));
+    expect(rows.map((row) => row.note), everyElement('Key idea'));
     expect(rows.map((row) => row.textContent), ['First line', 'Second line']);
     final firstLocator =
         ReadingLocator.decode(rows.first.locator) as PdfLocator;
@@ -313,6 +321,10 @@ void main() {
       ReaderSelection([selectionRange(page: 2, text: 'First line')]),
     );
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('reader-selection-note-field')),
+      'Keep this note',
+    );
     await tester.tap(find.byKey(const ValueKey('reader-highlight-yellow')));
     await tester.pumpAndSettle();
 
@@ -321,6 +333,15 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('The highlight could not be saved.'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('reader-selection-note-field')),
+          )
+          .controller!
+          .text,
+      'Keep this note',
+    );
     expect(fake.clearSelectionCalls, 0);
     expect(await database.select(database.highlightEntries).get(), isEmpty);
 

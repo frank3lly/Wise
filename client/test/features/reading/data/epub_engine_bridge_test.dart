@@ -154,6 +154,7 @@ void main() {
             'start': {'x': 10.0, 'y': 50.0},
             'end': {'x': 110.0, 'y': 50.0},
             'viewport': {'width': 400.0, 'height': 800.0},
+            'customSelection': true,
           },
         }) as EpubEngineSelection;
         final layout = withLayout.layout!;
@@ -163,6 +164,7 @@ void main() {
         expect(layout.end.y, 50.0);
         expect(layout.viewportWidth, 400.0);
         expect(layout.viewportHeight, 800.0);
+        expect(layout.customSelection, isTrue);
 
         final badLayout = EpubBridgeProtocol.tryDecodeEvent({
           'type': 'selection',

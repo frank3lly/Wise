@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,54 +70,60 @@ class ReaderScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final details = ref.watch(bookDetailsProvider(bookId));
     final storage = ref.watch(bookStorageProvider);
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
-        child: details.when(
-          skipLoadingOnReload: true,
-          loading: () => _ReaderLoading(onBack: () => _goBack(context)),
-          error: (error, stackTrace) => _ReaderMessage(
-            eyebrow: 'READER / ERROR',
-            title: 'The book could not be loaded.',
-            message: 'The local library could not be read. Try again from the library.',
-            onBack: () => _goBack(context),
-          ),
-          data: (book) {
-            if (book == null) {
-              return _ReaderMessage(
-                eyebrow: 'READER / NOT FOUND',
-                title: 'This book is not in the library.',
-                message: 'It may have been removed from this device.',
-                onBack: () => _goBack(context),
-              );
-            }
-            return storage.when(
-              loading: () => _ReaderLoading(onBack: () => _goBack(context)),
-              error: (error, stackTrace) => _ReaderMessage(
-                eyebrow: 'READER / ERROR',
-                title: 'The book could not be loaded.',
-                message: 'The local storage could not be read.',
-                onBack: () => _goBack(context),
-              ),
-              data: (bookStorage) {
-                final file = bookStorage.resolve(book.filePath);
-                if (!file.existsSync()) {
-                  return _ReaderMessage(
-                    eyebrow: 'READER / FILE MISSING',
-                    title: 'The book file is missing.',
-                    message: 'It may have been removed from this device.',
-                    onBack: () => _goBack(context),
-                  );
-                }
-                return _ReaderView(
-                  key: ValueKey('${book.id}:${book.filePath}'),
-                  book: book,
-                  filePath: file.path,
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: bottomInset),
+          child: details.when(
+            skipLoadingOnReload: true,
+            loading: () => _ReaderLoading(onBack: () => _goBack(context)),
+            error: (error, stackTrace) => _ReaderMessage(
+              eyebrow: 'READER / ERROR',
+              title: 'The book could not be loaded.',
+              message: 'The local library could not be read. Try again from the library.',
+              onBack: () => _goBack(context),
+            ),
+            data: (book) {
+              if (book == null) {
+                return _ReaderMessage(
+                  eyebrow: 'READER / NOT FOUND',
+                  title: 'This book is not in the library.',
+                  message: 'It may have been removed from this device.',
+                  onBack: () => _goBack(context),
                 );
-              },
-            );
-          },
+              }
+              return storage.when(
+                loading: () => _ReaderLoading(onBack: () => _goBack(context)),
+                error: (error, stackTrace) => _ReaderMessage(
+                  eyebrow: 'READER / ERROR',
+                  title: 'The book could not be loaded.',
+                  message: 'The local storage could not be read.',
+                  onBack: () => _goBack(context),
+                ),
+                data: (bookStorage) {
+                  final file = bookStorage.resolve(book.filePath);
+                  if (!file.existsSync()) {
+                    return _ReaderMessage(
+                      eyebrow: 'READER / FILE MISSING',
+                      title: 'The book file is missing.',
+                      message: 'It may have been removed from this device.',
+                      onBack: () => _goBack(context),
+                    );
+                  }
+                  return _ReaderView(
+                    key: ValueKey('${book.id}:${book.filePath}'),
+                    book: book,
+                    filePath: file.path,
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -174,6 +181,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   Duration? _pageTapStartedAt;
   Duration? _lastCenterTapAt;
   Offset? _lastCenterTapPosition;
+  final GlobalKey _rootKey = GlobalKey();
+  final GlobalKey _surfaceAreaKey = GlobalKey();
+  Offset? _lastPointerPosition;
+  Offset? _selectionAnchor;
 
   @override
   void initState() {
@@ -485,7 +496,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   void _onSelection(ReaderSelection? selection) {
     if (!mounted) return;
     _recordActivity();
-    setState(() => _selection = selection);
+    setState(() {
+      _selection = selection;
+      if (selection == null || selection.isEmpty) {
+        _selectionAnchor = null;
+      } else if (selection.layout == null) {
+        _selectionAnchor = _lastPointerPosition;
+      } else {
+        _selectionAnchor = null;
+      }
+    });
   }
 
   void _onControllerChanged() {
@@ -677,17 +697,24 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _createHighlightFromSelection(HighlightColor color) async {
+  Future<void> _createHighlightFromSelection(
+    HighlightColor color, {
+    String? note,
+  }) async {
     if (_savingHighlight) return;
     final selection = _selection;
     final controls = _controller is PdfReaderControls
         ? _controller as PdfReaderControls
         : null;
+    final normalizedNote = note?.trim();
     final drafts = selection == null
         ? const <HighlightDraft>[]
         : highlightDraftsFromSelection(
             selection: selection,
             color: color,
+            note: normalizedNote == null || normalizedNote.isEmpty
+                ? null
+                : normalizedNote,
             zoom: controls?.currentZoom,
           );
     if (drafts.isEmpty) {
@@ -817,14 +844,19 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       onBack: () => unawaited(_goBack()),
     );
     final selectionLayout = _selection?.layout;
+    final showCustomHandles =
+        selectionLayout != null &&
+        selectionLayout.customSelection &&
+        epubControls != null;
     final readerColumn = Column(
       children: [
         Expanded(
           child: Stack(
+            key: _surfaceAreaKey,
             fit: StackFit.expand,
             children: [
               _withAndroidPageTaps(context, surface),
-              if (selectionLayout != null && epubControls != null)
+              if (showCustomHandles)
                 Positioned.fill(
                   child: _EpubSelectionOverlay(
                     key: const ValueKey('epub-selection-overlay'),
@@ -934,28 +966,100 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       ],
     );
 
+    final selection = _selection;
+    Offset? popupAnchor;
+    Rect? popupSelectionBounds;
+    Rect? popupBounds;
+    var popupWidth = 300.0;
+    final rootObject = _rootKey.currentContext?.findRenderObject();
+    final surfaceObject = _surfaceAreaKey.currentContext?.findRenderObject();
+    final rootBox = rootObject is RenderBox && rootObject.hasSize
+        ? rootObject
+        : null;
+    final surfaceBox = surfaceObject is RenderBox && surfaceObject.hasSize
+        ? surfaceObject
+        : null;
+    Rect? surfaceRect;
+    if (rootBox != null && surfaceBox != null) {
+      final topLeft = rootBox.globalToLocal(
+        surfaceBox.localToGlobal(Offset.zero),
+      );
+      surfaceRect = topLeft & surfaceBox.size;
+    }
+    if (selection != null && selection.isNotEmpty) {
+      final layout = selection.layout;
+      if (surfaceRect != null &&
+          layout != null &&
+          layout.viewportWidth > 0 &&
+          layout.viewportHeight > 0) {
+        final scaleX = surfaceRect.width / layout.viewportWidth;
+        final scaleY = surfaceRect.height / layout.viewportHeight;
+        Rect? union;
+        for (final box in layout.boxes) {
+          final rect = Rect.fromLTWH(
+            surfaceRect.left + box.left * scaleX,
+            surfaceRect.top + box.top * scaleY,
+            box.width * scaleX,
+            box.height * scaleY,
+          );
+          union = union == null ? rect : union.expandToInclude(rect);
+        }
+        if (union != null) {
+          popupSelectionBounds = union;
+          final anchorX = surfaceRect.left + layout.end.x * scaleX;
+          popupAnchor = Offset(
+            anchorX.clamp(union.left, union.right),
+            union.bottom,
+          );
+        }
+      }
+      popupAnchor ??= _selectionAnchor;
+      final mediaQuery = MediaQuery.of(context);
+      final rootWidth = rootBox?.size.width ?? mediaQuery.size.width;
+      final rootHeight = rootBox?.size.height ?? mediaQuery.size.height;
+      final rootTopGlobal =
+          rootBox?.localToGlobal(Offset.zero).dy ?? mediaQuery.padding.top;
+      final keyboardTop = mediaQuery.size.height - mediaQuery.viewInsets.bottom;
+      final visibleBottom = math.max(
+        0.0,
+        math.min(rootHeight, keyboardTop - rootTopGlobal),
+      );
+      final area = surfaceRect ?? Rect.fromLTWH(0, 0, rootWidth, rootHeight);
+      final left = area.left + AppSpacing.space12;
+      final right = area.right - AppSpacing.space12;
+      final top = area.top + AppSpacing.space12;
+      final bottom = math.max(
+        top,
+        math.min(area.bottom, visibleBottom) - AppSpacing.space12,
+      );
+      popupBounds = Rect.fromLTRB(left, top, math.max(left, right), bottom);
+      popupAnchor ??= Offset(
+        (popupBounds.left + popupBounds.right) / 2,
+        popupBounds.bottom - 40,
+      );
+      final availableWidth =
+          (surfaceRect?.width ?? rootWidth) - AppSpacing.space24;
+      popupWidth = availableWidth.clamp(220.0, 340.0).toDouble();
+    }
+
     return Listener(
+      key: _rootKey,
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _recordActivity(),
-      onPointerMove: (_) => _recordActivity(),
+      onPointerDown: (event) {
+        _recordActivity();
+        _lastPointerPosition = event.localPosition;
+      },
+      onPointerMove: (event) {
+        _recordActivity();
+        _lastPointerPosition = event.localPosition;
+      },
+      onPointerUp: (event) {
+        _lastPointerPosition = event.localPosition;
+      },
       onPointerSignal: (_) => _recordActivity(),
       child: Stack(
         children: [
           Positioned.fill(child: content),
-          if (_selection != null && _selection!.isNotEmpty)
-            Positioned(
-              left: AppSpacing.space12,
-              right: AppSpacing.space12,
-              bottom: AppSpacing.space12,
-              child: _SelectionPopup(
-                selection: _selection!,
-                busy: _savingHighlight,
-                onColor: (color) =>
-                    unawaited(_createHighlightFromSelection(color)),
-                onCopy: () => unawaited(_copySelection()),
-                onClear: () => unawaited(_controller.clearSelection()),
-              ),
-            ),
           if (_zenMode && Theme.of(context).platform != TargetPlatform.android)
             Positioned(
               top: AppSpacing.space8,
@@ -981,6 +1085,31 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                     ),
                   ),
                   icon: const Icon(Icons.fullscreen_exit, size: 18),
+                ),
+              ),
+            ),
+          if (selection != null &&
+              selection.isNotEmpty &&
+              popupAnchor != null &&
+              popupBounds != null)
+            Positioned.fill(
+              child: CustomSingleChildLayout(
+                delegate: _SelectionPopupLayoutDelegate(
+                  anchor: popupAnchor,
+                  selectionBounds: popupSelectionBounds,
+                  bounds: popupBounds,
+                ),
+                child: SizedBox(
+                  width: popupWidth,
+                  child: _SelectionPopup(
+                    selection: selection,
+                    busy: _savingHighlight,
+                    onColor: (color, note) => unawaited(
+                      _createHighlightFromSelection(color, note: note),
+                    ),
+                    onCopy: () => unawaited(_copySelection()),
+                    onClear: () => unawaited(_controller.clearSelection()),
+                  ),
                 ),
               ),
             ),
@@ -1774,7 +1903,53 @@ class _EpubSelectionOverlayState extends State<_EpubSelectionOverlay> {
   }
 }
 
-class _SelectionPopup extends StatelessWidget {
+class _SelectionPopupLayoutDelegate extends SingleChildLayoutDelegate {
+  const _SelectionPopupLayoutDelegate({
+    required this.anchor,
+    required this.selectionBounds,
+    required this.bounds,
+  });
+
+  static const double gap = 12;
+  final Offset anchor;
+  final Rect? selectionBounds;
+  final Rect bounds;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    return BoxConstraints.loose(constraints.biggest);
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final maxLeft = math.max(bounds.left, bounds.right - childSize.width);
+    final left = (anchor.dx - childSize.width / 2).clamp(bounds.left, maxLeft);
+    final aboveAnchor = selectionBounds?.top ?? anchor.dy;
+    final belowAnchor = selectionBounds?.bottom ?? anchor.dy;
+    final aboveTop = aboveAnchor - gap - childSize.height;
+    final belowTop = belowAnchor + (selectionBounds != null ? 40 : gap);
+    final maxTop = math.max(bounds.top, bounds.bottom - childSize.height);
+    double top;
+    if (aboveTop >= bounds.top) {
+      top = math.min(aboveTop, maxTop);
+    } else if (belowTop + childSize.height <= bounds.bottom) {
+      top = belowTop;
+    } else {
+      top = maxTop;
+    }
+    top = top.clamp(bounds.top, maxTop);
+    return Offset(left, top);
+  }
+
+  @override
+  bool shouldRelayout(_SelectionPopupLayoutDelegate oldDelegate) {
+    return anchor != oldDelegate.anchor ||
+        selectionBounds != oldDelegate.selectionBounds ||
+        bounds != oldDelegate.bounds;
+  }
+}
+
+class _SelectionPopup extends StatefulWidget {
   const _SelectionPopup({
     required this.selection,
     required this.busy,
@@ -1785,16 +1960,52 @@ class _SelectionPopup extends StatelessWidget {
 
   final ReaderSelection selection;
   final bool busy;
-  final ValueChanged<HighlightColor> onColor;
+  final void Function(HighlightColor color, String? note) onColor;
   final VoidCallback onCopy;
   final VoidCallback onClear;
+
+  @override
+  State<_SelectionPopup> createState() => _SelectionPopupState();
+}
+
+class _SelectionPopupState extends State<_SelectionPopup> {
+  late final TextEditingController _noteController;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  String? get _note {
+    final text = _noteController.text.trim();
+    return text.isEmpty ? null : text;
+  }
+
+  void _chooseColor(HighlightColor color) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    widget.onColor(color, _note);
+  }
+
+  void _clear() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    widget.onClear();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
     final outline = theme.colorScheme.outline;
-    final count = selection.text.trim().length;
+    final count = widget.selection.text.trim().length;
+    final busy = widget.busy;
 
     return Semantics(
       container: true,
@@ -1813,46 +2024,95 @@ class _SelectionPopup extends StatelessWidget {
           ],
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.space4,
-            vertical: AppSpacing.space4,
-          ),
-          child: Row(
+          padding: const EdgeInsets.all(AppSpacing.space8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextButton.icon(
-                key: const ValueKey('reader-copy-selection'),
-                onPressed: busy ? null : onCopy,
-                icon: const Icon(Icons.copy, size: 16),
-                label: const Text('Copy'),
-                style: TextButton.styleFrom(
-                  foregroundColor: foreground,
-                  minimumSize: const Size(48, 44),
-                  padding: const EdgeInsets.symmetric(
+              TextField(
+                key: const ValueKey('reader-selection-note-field'),
+                controller: _noteController,
+                enabled: !busy,
+                minLines: 1,
+                maxLines: 2,
+                style: AppTypography.small.copyWith(color: foreground),
+                decoration: InputDecoration(
+                  hintText: 'Add a note (optional)',
+                  hintStyle: AppTypography.small.copyWith(color: muted),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.space8,
+                    vertical: AppSpacing.space8,
                   ),
-                  textStyle: AppTypography.small,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.zero,
+                    borderSide: BorderSide(
+                      color: outline,
+                      width: AppBorders.width,
+                    ),
+                  ),
+                  disabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.zero,
+                    borderSide: BorderSide(
+                      color: outline,
+                      width: AppBorders.width,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.zero,
+                    borderSide: BorderSide(
+                      color: foreground,
+                      width: AppBorders.width,
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.space4),
-              Expanded(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    for (final color in HighlightColor.values)
-                      _SelectionColorButton(
-                        color: color,
-                        busy: busy,
-                        onTap: () => onColor(color),
+              const SizedBox(height: AppSpacing.space8),
+              Row(
+                children: [
+                  TextButton.icon(
+                    key: const ValueKey('reader-copy-selection'),
+                    onPressed: busy ? null : widget.onCopy,
+                    icon: const Icon(Icons.copy, size: 16),
+                    label: const Text('Copy'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: foreground,
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.space4,
                       ),
-                  ],
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('reader-clear-selection'),
-                tooltip: 'Clear selection',
-                onPressed: busy ? null : onClear,
-                visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.close, size: 18, color: foreground),
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: AppTypography.small,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.space4),
+                  Expanded(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        for (final color in HighlightColor.values)
+                          _SelectionColorButton(
+                            color: color,
+                            busy: busy,
+                            onTap: () => _chooseColor(color),
+                          ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('reader-clear-selection'),
+                    tooltip: 'Clear selection',
+                    onPressed: busy ? null : _clear,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 40,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(Icons.close, size: 18, color: foreground),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1887,10 +2147,10 @@ class _SelectionColorButton extends StatelessWidget {
         child: InkResponse(
           key: ValueKey('reader-highlight-${color.wireValue}'),
           onTap: busy ? null : onTap,
-          radius: 22,
+          radius: 20,
           child: SizedBox(
-            width: 36,
-            height: 44,
+            width: 34,
+            height: 40,
             child: Center(
               child: Container(
                 width: 28,

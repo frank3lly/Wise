@@ -675,6 +675,7 @@ abstract final class EpubBridgeProtocol {
       end: ReaderSelectionPoint(x: endX, y: endY),
       viewportWidth: viewportWidth,
       viewportHeight: viewportHeight,
+      customSelection: raw['customSelection'] == true,
     );
   }
 
