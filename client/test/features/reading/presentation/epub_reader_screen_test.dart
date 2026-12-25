@@ -398,6 +398,26 @@ void main() {
     expect(find.text('42% read'), findsOneWidget);
   });
 
+  testWidgets('EPUB controls show current page and total pages', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester);
+    expect(find.byKey(const ValueKey('epub-page-label')), findsNothing);
+
+    fakeEpub.emitPosition(
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 0.25,
+      page: 12,
+      pageCount: 240,
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('epub-page-label')), findsOneWidget);
+    expect(find.text('Page 12 / 240'), findsOneWidget);
+    expect(find.text('25% read'), findsOneWidget);
+  });
+
   testWidgets('chapter label falls back to the book title or EPUB', (
     tester,
   ) async {
@@ -788,7 +808,10 @@ void main() {
     tester,
   ) async {
     await seedEpub();
-    fakeEpub = FakeEpubDocumentController(isReady: true);
+    fakeEpub = FakeEpubDocumentController(
+      isReady: true,
+      currentChapterLabel: 'II',
+    );
     await pumpReader(tester, size: const Size(800, 900));
     fakeEpub.emitPosition(
       locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
@@ -811,8 +834,9 @@ void main() {
     expect(locator.cfiRange, isNull);
     expect(locator.scrollOffset, 0);
     expect(bookmark.sortIndex, 3);
-    expect(bookmark.label, isNull);
-    expect(find.text('Chapter 4'), findsWidgets);
+    expect(bookmark.label, 'II');
+    expect(find.text('II'), findsWidgets);
+    expect(find.textContaining('Chapter 4'), findsNothing);
     expect(find.text('Bookmarks 1'), findsOneWidget);
 
     await tester.tap(find.byKey(ValueKey('bookmark-edit-${bookmark.id}')));
@@ -829,7 +853,7 @@ void main() {
     expect(labeled.createdAt, bookmark.createdAt);
     expect(ReadingLocator.decode(labeled.locator), locator);
     expect(find.text('Start here'), findsOneWidget);
-    expect(find.textContaining('Chapter 4'), findsWidgets);
+    expect(find.textContaining('Chapter 4'), findsNothing);
 
     fakeEpub.emitPosition(
       locator: EpubLocator(cfi: 'epubcfi(/6/10!/4/2)', chapterIndex: 4),

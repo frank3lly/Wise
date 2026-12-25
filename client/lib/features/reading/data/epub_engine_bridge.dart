@@ -93,12 +93,16 @@ class EpubEngineRelocated extends EpubEngineEvent {
     required this.sectionIndex,
     required this.fraction,
     this.tocLabel,
+    this.page,
+    this.pageCount,
   });
 
   final String cfi;
   final int sectionIndex;
   final double fraction;
   final String? tocLabel;
+  final int? page;
+  final int? pageCount;
 }
 
 /// One EPUB search match returned by the engine.
@@ -502,11 +506,17 @@ abstract final class EpubBridgeProtocol {
     if (fraction is! num || !fraction.isFinite) {
       throw const FormatException('Invalid relocated fraction.');
     }
+    final page = map['page'];
+    final pageCount = map['pageCount'];
     return EpubEngineRelocated(
       cfi: cfi,
       sectionIndex: sectionIndex.toInt(),
       fraction: fraction.toDouble().clamp(0.0, 1.0),
       tocLabel: tocLabel is String && tocLabel.isNotEmpty ? tocLabel : null,
+      page: page is num && page.isFinite && page >= 1 ? page.toInt() : null,
+      pageCount: pageCount is num && pageCount.isFinite && pageCount >= 1
+          ? pageCount.toInt()
+          : null,
     );
   }
 

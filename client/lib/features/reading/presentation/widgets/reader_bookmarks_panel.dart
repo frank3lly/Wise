@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../data/epub_document_controller.dart';
 import '../../data/reader_repository.dart';
 import '../../domain/bookmark.dart';
 import '../../domain/reader_document_controller.dart';
+import '../../domain/reading_locator.dart';
 import '../reader_location_label.dart';
 
 class ReaderBookmarksPanel extends ConsumerStatefulWidget {
@@ -81,6 +83,10 @@ class _ReaderBookmarksPanelState extends ConsumerState<ReaderBookmarksPanel> {
       setState(() => _error = 'The reading position is not ready yet.');
       return;
     }
+    final controller = widget.controller;
+    final chapterLabel = controller is EpubReaderControls
+        ? (controller as EpubReaderControls).currentChapterLabel?.trim()
+        : null;
     setState(() {
       _saving = true;
       _error = null;
@@ -88,7 +94,13 @@ class _ReaderBookmarksPanelState extends ConsumerState<ReaderBookmarksPanel> {
     try {
       await ref
           .read(readerRepositoryProvider)
-          .addBookmark(bookId: widget.bookId, locator: position.locator);
+          .addBookmark(
+            bookId: widget.bookId,
+            locator: position.locator,
+            label: chapterLabel == null || chapterLabel.isEmpty
+                ? null
+                : chapterLabel,
+          );
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'The bookmark could not be saved.');
@@ -302,8 +314,10 @@ class _ReaderBookmarksPanelState extends ConsumerState<ReaderBookmarksPanel> {
                                   ),
                                   const SizedBox(height: AppSpacing.space4),
                                   Text(
-                                    '${readerLocationLabel(bookmark.locator)} · '
-                                    '${_formatDate(bookmark.createdAt)}',
+                                    bookmark.locator is EpubLocator
+                                        ? _formatDate(bookmark.createdAt)
+                                        : '${readerLocationLabel(bookmark.locator)} · '
+                                              '${_formatDate(bookmark.createdAt)}',
                                     style: AppTypography.meta.copyWith(
                                       color: muted,
                                     ),

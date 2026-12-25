@@ -99,6 +99,8 @@ void main() {
         sectionIndex: 3,
         fraction: 2.5,
         tocLabel: 'Chapter 4: The Orchard',
+        page: 12,
+        pageCount: 240,
       );
       await pumpEventQueue();
 
@@ -109,6 +111,8 @@ void main() {
       expect(result.chapterIndex, 3);
       expect(result.scrollOffset, 0);
       expect(position.percent, 1.0);
+      expect(position.page, 12);
+      expect(position.pageCount, 240);
       expect(controller.currentChapterLabel, 'Chapter 4: The Orchard');
       expect(controller.canGoNext, isFalse);
       expect(controller.canGoPrevious, isTrue);

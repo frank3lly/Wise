@@ -69,6 +69,19 @@ void main() {
       expect(relocated.sectionIndex, 2);
       expect(relocated.fraction, 1.0);
       expect(relocated.tocLabel, 'Chapter 3');
+      expect(relocated.page, isNull);
+      expect(relocated.pageCount, isNull);
+
+      final paginated = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'relocated',
+        'cfi': 'epubcfi(/6/2!/4/2)',
+        'sectionIndex': 2,
+        'fraction': 0.25,
+        'page': 12,
+        'pageCount': 240,
+      }) as EpubEngineRelocated;
+      expect(paginated.page, 12);
+      expect(paginated.pageCount, 240);
 
       final error = EpubBridgeProtocol.tryDecodeEvent(
         jsonEncode({'type': 'error', 'command': 'goTo', 'message': 'Bad CFI'}),

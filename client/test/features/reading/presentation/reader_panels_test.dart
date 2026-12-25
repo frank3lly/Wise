@@ -228,10 +228,20 @@ void main() {
     expect(find.byKey(const ValueKey('reader-panel-handle')), findsOneWidget);
     expect(find.byKey(const ValueKey('outline-entry-0')), findsOneWidget);
     expect(tester.takeException(), isNull);
+    final contentsHeight = tester
+        .getSize(find.byKey(const ValueKey('reader-panel-sheet')))
+        .height;
+    expect(contentsHeight, closeTo(800 * 0.72, 1));
 
     await tester.tap(find.byKey(const ValueKey('reader-panel-tab-search')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('search-field')), findsOneWidget);
+    final searchHeight = tester
+        .getSize(find.byKey(const ValueKey('reader-panel-sheet')))
+        .height;
+    expect(searchHeight, lessThan(contentsHeight));
+    expect(searchHeight, lessThanOrEqualTo(260));
+    expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
     await tester.pumpAndSettle();
@@ -728,7 +738,7 @@ void main() {
     await openPanel(tester, 'bookmarks');
     expect(find.textContaining('Chapter 4'), findsWidgets);
     expect(find.text('Start here'), findsOneWidget);
-    expect(find.textContaining('Chapter 5'), findsWidgets);
+    expect(find.textContaining('Chapter 5'), findsNothing);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('reader-panel')),

@@ -194,7 +194,12 @@ class EpubDocumentController extends ChangeNotifier
           : 0.0;
       _fraction = percent;
       _currentChapterLabel = event.tocLabel;
-      _position = ReaderPosition(locator: locator, percent: percent);
+      _position = ReaderPosition(
+        locator: locator,
+        percent: percent,
+        page: event.page,
+        pageCount: event.pageCount,
+      );
       if (!_positionController.isClosed) {
         _positionController.add(_position!);
       }

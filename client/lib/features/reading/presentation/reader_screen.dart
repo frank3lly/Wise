@@ -179,6 +179,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   int? _pageTapPointer;
   Offset? _pageTapStart;
   Duration? _pageTapStartedAt;
+  bool _pageTapHadSelection = false;
   Duration? _lastCenterTapAt;
   Offset? _lastCenterTapPosition;
   final GlobalKey _rootKey = GlobalKey();
@@ -367,8 +368,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     await controls.goToPage(target);
   }
 
-  Widget _withAndroidPageTaps(BuildContext context, Widget child) {
-    if (Theme.of(context).platform != TargetPlatform.android) return child;
+  Widget _withReaderTaps(BuildContext context, Widget child) {
+    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
     return LayoutBuilder(
       builder: (context, constraints) {
         return Listener(
@@ -377,9 +378,11 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             _pageTapPointer = event.pointer;
             _pageTapStart = event.localPosition;
             _pageTapStartedAt = event.timeStamp;
+            _pageTapHadSelection = _selection != null && _selection!.isNotEmpty;
           },
           onPointerUp: (event) {
             if (_pageTapPointer != event.pointer) return;
+            final hadSelection = _pageTapHadSelection;
             final start = _pageTapStart;
             final startedAt = _pageTapStartedAt;
             _clearPageTap();
@@ -390,7 +393,17 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 const Duration(milliseconds: 600)) {
               return;
             }
+            if (hadSelection) {
+              // Dismissing the selection popup must never turn a page.
+              // Real PDF selections are dismissed by pdfrx's general tap
+              // handler so its selection handles keep working while dragging.
+              if (_controller is! PdfReaderDocumentController) {
+                unawaited(_controller.clearSelection());
+              }
+              return;
+            }
             if (_selection != null && _selection!.isNotEmpty) return;
+            if (!isAndroid) return;
             if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
               return;
             }
@@ -441,6 +454,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _pageTapPointer = null;
     _pageTapStart = null;
     _pageTapStartedAt = null;
+    _pageTapHadSelection = false;
   }
 
   void _clearCenterTap() {
@@ -470,6 +484,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   void _setZen(bool enabled) {
     if (_zenMode == enabled) return;
     _clearCenterTap();
+    if (_selection != null && _selection!.isNotEmpty) {
+      unawaited(_controller.clearSelection());
+    }
     setState(() {
       _zenMode = enabled;
       if (_zenMode) {
@@ -572,6 +589,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   Future<void> _goBack() async {
+    if (_selection != null && _selection!.isNotEmpty) {
+      unawaited(_controller.clearSelection());
+    }
     await _progress.flush();
     await _sessionTracker.stop();
     if (!mounted) return;
@@ -584,6 +604,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   void _togglePanel(String tabId) {
+    if (_selection != null && _selection!.isNotEmpty) {
+      unawaited(_controller.clearSelection());
+    }
     final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.medium;
     if (!wide) {
       unawaited(_openCompactPanel(tabId));
@@ -610,31 +633,49 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
       ),
       builder: (sheetContext) {
-        final height = MediaQuery.sizeOf(sheetContext).height * 0.72;
-        return SafeArea(
-          top: false,
-          child: SizedBox(
-            height: height,
-            child: ValueListenableBuilder<ReaderPreferences>(
-              valueListenable: _preferencesNotifier,
-              builder: (context, preferences, child) {
-                return ReaderPanel(
-                  key: const ValueKey('reader-panel-sheet'),
-                  showHandle: true,
-                  tabs: tabs,
-                  initialTabId: tabId,
-                  onTabChanged: (id) => _openPanelTabId = id,
-                  onClose: () => Navigator.of(sheetContext).pop(),
-                  builder: (context, activeTabId) => _buildPanelContent(
-                    activeTabId,
-                    compact: true,
-                    preferences: preferences,
-                    onClosePanel: () => Navigator.of(sheetContext).pop(),
+        var activeTab = tabId;
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final mediaQuery = MediaQuery.of(context);
+            final screenHeight = mediaQuery.size.height;
+            final searchHeight = (screenHeight * 0.32).clamp(210.0, 260.0);
+            final height = activeTab == 'search'
+                ? searchHeight
+                : screenHeight * 0.72;
+            return Padding(
+              padding: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
+              child: SafeArea(
+                top: false,
+                child: SizedBox(
+                  height: height,
+                  child: ValueListenableBuilder<ReaderPreferences>(
+                    valueListenable: _preferencesNotifier,
+                    builder: (context, preferences, child) {
+                      return ReaderPanel(
+                        key: const ValueKey('reader-panel-sheet'),
+                        showHandle: true,
+                        tabs: tabs,
+                        initialTabId: tabId,
+                        onTabChanged: (id) {
+                          _openPanelTabId = id;
+                          if (id != activeTab) {
+                            setSheetState(() => activeTab = id);
+                          }
+                        },
+                        onClose: () => Navigator.of(sheetContext).pop(),
+                        builder: (context, activeTabId) => _buildPanelContent(
+                          activeTabId,
+                          compact: true,
+                          preferences: preferences,
+                          onClosePanel: () => Navigator.of(sheetContext).pop(),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
-          ),
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -855,7 +896,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             key: _surfaceAreaKey,
             fit: StackFit.expand,
             children: [
-              _withAndroidPageTaps(context, surface),
+              _withReaderTaps(context, surface),
               if (showCustomHandles)
                 Positioned.fill(
                   child: _EpubSelectionOverlay(
@@ -877,6 +918,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           _EpubControlsBar(
             controls: epubControls,
             percent: percent,
+            currentPage: _position?.page,
+            pageCount: _position?.pageCount,
             dragFraction: _dragFraction,
             chapterFallback: widget.book.title,
             onDragChanged: (value) => setState(() => _dragFraction = value),
@@ -1300,6 +1343,8 @@ class _EpubControlsBar extends StatelessWidget {
   const _EpubControlsBar({
     required this.controls,
     required this.percent,
+    required this.currentPage,
+    required this.pageCount,
     required this.dragFraction,
     required this.chapterFallback,
     required this.onDragChanged,
@@ -1308,6 +1353,8 @@ class _EpubControlsBar extends StatelessWidget {
 
   final EpubReaderControls controls;
   final double percent;
+  final int? currentPage;
+  final int? pageCount;
   final double? dragFraction;
   final String chapterFallback;
   final ValueChanged<double> onDragChanged;
@@ -1322,6 +1369,8 @@ class _EpubControlsBar extends StatelessWidget {
     final clampedPercent = percent.isFinite ? percent.clamp(0.0, 1.0) : 0.0;
     final label = (controls.currentChapterLabel ?? chapterFallback).trim();
     final chapterLabel = label.isEmpty ? 'EPUB' : label;
+    final showsPageNumbers =
+        currentPage != null && pageCount != null && pageCount! > 0;
 
     return Container(
       key: const ValueKey('epub-controls'),
@@ -1351,13 +1400,27 @@ class _EpubControlsBar extends StatelessWidget {
                 icon: const Icon(Icons.chevron_left),
               ),
               Expanded(
-                child: Text(
-                  chapterLabel,
-                  key: const ValueKey('epub-chapter-label'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.small.copyWith(color: foreground),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      chapterLabel,
+                      key: const ValueKey('epub-chapter-label'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.small.copyWith(color: foreground),
+                    ),
+                    if (showsPageNumbers)
+                      Text(
+                        'Page $currentPage / $pageCount',
+                        key: const ValueKey('epub-page-label'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: AppTypography.meta.copyWith(color: muted),
+                      ),
+                  ],
                 ),
               ),
               IconButton(

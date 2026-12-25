@@ -132,6 +132,10 @@ let searchGeneration = 0
 let activeSearchQuery = null
 let searchResults = []
 let lastSelection = { text: '', cfi: null, cfiRange: null, sectionIndex: null }
+let lastStableCfi = null
+let estimatedBookPageCount = null
+let bookPageEstimateSection = null
+let bookPageEstimateLocalCount = null
 const CUSTOM_SELECTION_ENABLED = /Android/i.test(navigator.userAgent || '')
 let customSelection = null
 
@@ -769,12 +773,62 @@ function handleRelocate(event) {
             // Keep the engine's range CFI if collapsing is not possible.
         }
     }
+    lastStableCfi = cfi
     const fraction = Number(detail.fraction)
+    const safeFraction = Number.isFinite(fraction)
+        ? Math.max(0, Math.min(1, fraction))
+        : 0
+    const localPage = Number(detail.page)
+    const localPageCount = Number(detail.pageCount)
+    const hasLocalPages =
+        Number.isInteger(localPage) && localPage >= 1
+        && Number.isInteger(localPageCount) && localPageCount >= 1
+    const shouldEstimateBookPages =
+        hasLocalPages
+        && localPageCount >= 2
+        && (estimatedBookPageCount == null
+            || bookPageEstimateSection === sectionIndex
+                && bookPageEstimateLocalCount !== localPageCount)
+    if (shouldEstimateBookPages) {
+        try {
+            const fractions = view?.getSectionFractions?.() ?? []
+            const start = fractions[sectionIndex] ?? 0
+            const end = fractions[sectionIndex + 1] ?? 1
+            const weight = end - start
+            if (weight > 0) {
+                const candidate = Math.round(localPageCount / weight)
+                if (Number.isFinite(candidate) && candidate >= localPageCount) {
+                    estimatedBookPageCount = candidate
+                    bookPageEstimateSection = sectionIndex
+                    bookPageEstimateLocalCount = localPageCount
+                }
+            }
+        } catch {
+            // Keep local section pages when the section map is unavailable.
+        }
+    }
+    let page = null
+    let pageCount = null
+    if (hasLocalPages) {
+        const total = estimatedBookPageCount
+            ?? (localPageCount >= 2 ? localPageCount : null)
+        if (total != null) {
+            pageCount = total
+            page = estimatedBookPageCount != null
+                ? Math.max(
+                    1,
+                    Math.min(pageCount, Math.ceil(safeFraction * pageCount) || 1),
+                )
+                : Math.max(1, Math.min(pageCount, localPage))
+        }
+    }
     emit('relocated', {
         cfi,
-        fraction: Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0,
+        fraction: safeFraction,
         sectionIndex,
         chapterLabel: detail.tocItem?.label ?? null,
+        page,
+        pageCount,
     })
 }
 
@@ -866,6 +920,10 @@ function tearDownView() {
     annotations = new Map()
     annotationsByRange = new Map()
     customSelection = null
+    lastStableCfi = null
+    estimatedBookPageCount = null
+    bookPageEstimateSection = null
+    bookPageEstimateLocalCount = null
     clearSelectionState(false)
 }
 
@@ -918,7 +976,13 @@ async function applyStyle(command) {
     currentStyle = style
     if (!view) return
     clearActiveSelection()
-    const previousCfi = view.lastLocation?.cfi
+    estimatedBookPageCount = null
+    bookPageEstimateSection = null
+    bookPageEstimateLocalCount = null
+    // Use the collapsed, whitespace-trimmed CFI from the last relocation.
+    // The engine's range CFI can begin on the trailing whitespace of the
+    // previous page, which lands several pages away when the layout changes.
+    const previousCfi = lastStableCfi ?? view.lastLocation?.cfi
     applyStyleToRenderer(style)
     if (previousCfi) {
         try {
@@ -1245,6 +1309,9 @@ window.wiseEpubBridge = { receive }
 
 let selectionResizeTimer = null
 window.addEventListener('resize', () => {
+    estimatedBookPageCount = null
+    bookPageEstimateSection = null
+    bookPageEstimateLocalCount = null
     if (!customSelection) return
     if (selectionResizeTimer != null) clearTimeout(selectionResizeTimer)
     selectionResizeTimer = setTimeout(() => {

@@ -133,7 +133,10 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
   ) {
     if (details.type != PdfViewerGeneralTapType.tap) return false;
     final selection = widget.controller.selection;
-    if (selection != null && selection.isNotEmpty) return false;
+    if (selection != null && selection.isNotEmpty) {
+      unawaited(widget.controller.clearSelection());
+      return true;
+    }
     if (widget.highlights.isEmpty) return false;
     final hit = controller.getPdfPageHitTestResult(
       details.documentPosition,

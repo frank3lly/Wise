@@ -797,6 +797,37 @@ void main() {
     expect(fake.goToPageCalls, [2, 1]);
   });
 
+  testWidgets('dismissing a selection with a side tap does not turn pages', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester, platform: TargetPlatform.android);
+    fake.emitSelection(
+      ReaderSelection([
+        ReaderSelectionRange(
+          locator: PdfLocator(page: 1, offsetX: 0, offsetY: 0, zoom: 1),
+          text: 'Quote',
+        ),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reader-selection-popup')),
+      findsOneWidget,
+    );
+
+    final rect = tester.getRect(
+      find.byKey(const ValueKey('fake-reader-surface')),
+    );
+    await tester.tapAt(Offset(rect.left + rect.width * 0.85, rect.center.dy));
+    await tester.pumpAndSettle();
+
+    expect(fake.goToPageCalls, isEmpty);
+    expect(fake.clearSelectionCalls, 1);
+    expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
+    expect(find.text('Page 1 / 12'), findsOneWidget);
+  });
+
   testWidgets('selection hint overlays without reflow in normal and Zen', (
     tester,
   ) async {

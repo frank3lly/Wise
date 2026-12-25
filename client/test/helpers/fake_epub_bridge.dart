@@ -127,6 +127,8 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
     int sectionIndex = 0,
     double fraction = 0.0,
     String? tocLabel,
+    int? page,
+    int? pageCount,
   }) {
     if (disposed) return;
     _events.add(
@@ -135,6 +137,8 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
         sectionIndex: sectionIndex,
         fraction: fraction,
         tocLabel: tocLabel,
+        page: page,
+        pageCount: pageCount,
       ),
     );
   }

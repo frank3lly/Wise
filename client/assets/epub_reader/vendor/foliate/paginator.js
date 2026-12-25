@@ -846,10 +846,15 @@ export class Paginator extends HTMLElement {
         this.scrollBy(dx, dy)
     }
     #onTouchEnd() {
+        const wasScrolled = this.#touchScrolled
         this.#touchScrolled = false
         if (this.scrolled) return
         const selection = this.#view?.document?.getSelection?.()
         if (selection && !selection.isCollapsed) return
+        // A plain tap must not snap or navigate here. Taps are handled by the
+        // Flutter shell (selection, Zen toggling and page zones) and snapping
+        // during a layout change can jump several pages.
+        if (!wasScrolled || !this.#touchState) return
 
         // XXX: Firefox seems to report scale as 1... sometimes...?
         // at this point I'm basically throwing `requestAnimationFrame` at
@@ -916,8 +921,14 @@ export class Paginator extends HTMLElement {
         return this.#scrollToAnchor(anchor, select ? 'selection' : 'navigation')
     }
     async #scrollToAnchor(anchor, reason = 'anchor') {
+        anchor = this.#normalizeAnchor(anchor)
         this.#anchor = anchor
-        const rects = uncollapse(anchor)?.getClientRects?.()
+        // uncollapse mutates a collapsed range, so probe with a clone to keep
+        // the stored anchor at the first visible character.
+        const probe = typeof anchor?.cloneRange === 'function'
+            ? anchor.cloneRange()
+            : anchor
+        const rects = uncollapse(probe)?.getClientRects?.()
         // if anchor is an element or a range
         if (rects) {
             // when the start of the range is immediately after a hyphen in the
@@ -946,12 +957,28 @@ export class Paginator extends HTMLElement {
         return getVisibleRange(this.#view.document,
             this.start - size, this.end - size, this.#getRectMapper())
     }
+    #normalizeAnchor(anchor) {
+        if (!anchor || typeof anchor.cloneRange !== 'function') return anchor
+        const start = anchor.cloneRange()
+        start.collapse(true)
+        const node = start.startContainer
+        if (node?.nodeType === 3) {
+            const text = node.nodeValue ?? ''
+            let offset = start.startOffset
+            while (offset < text.length && /\s/.test(text[offset])) offset++
+            if (offset > start.startOffset && offset < text.length) {
+                start.setStart(node, offset)
+            }
+        }
+        start.collapse(true)
+        return start
+    }
     #afterScroll(reason) {
         const range = this.#getVisibleRange()
         this.#lastVisibleRange = range
         // don't set new anchor if relocation was to scroll to anchor
         if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor')
-            this.#anchor = range
+            this.#anchor = this.#normalizeAnchor(range)
         else this.#justAnchored = true
 
         const index = this.#index
@@ -959,9 +986,13 @@ export class Paginator extends HTMLElement {
         if (this.scrolled) detail.fraction = this.start / this.viewSize
         else if (this.pages > 0) {
             const { page, pages } = this
+            const totalPages = Math.max(1, pages - 2)
+            detail.page = Math.max(1, Math.min(totalPages, page))
+            detail.pageCount = totalPages
             this.#header.style.visibility = page > 1 ? 'visible' : 'hidden'
-            detail.fraction = (page - 1) / (pages - 2)
-            detail.size = 1 / (pages - 2)
+            const denominator = pages - 2
+            detail.fraction = denominator > 0 ? (page - 1) / denominator : 0
+            detail.size = denominator > 0 ? 1 / denominator : 1
         }
         this.dispatchEvent(new CustomEvent('relocate', { detail }))
     }

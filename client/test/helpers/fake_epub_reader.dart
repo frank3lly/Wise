@@ -219,9 +219,16 @@ class FakeEpubDocumentController extends ChangeNotifier
   void emitPosition({
     required EpubLocator locator,
     double percent = 0.05,
+    int? page,
+    int? pageCount,
     bool commit = false,
   }) {
-    _position = ReaderPosition(locator: locator, percent: percent);
+    _position = ReaderPosition(
+      locator: locator,
+      percent: percent,
+      page: page,
+      pageCount: pageCount,
+    );
     if (!_positionController.isClosed) {
       _positionController.add(_position!);
     }
