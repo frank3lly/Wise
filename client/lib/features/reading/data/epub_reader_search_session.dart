@@ -37,6 +37,19 @@ class EpubReaderSearchSession implements ReaderSearchSession {
   int? get currentIndex => _currentIndex;
 
   @override
+  List<ReaderSearchOccurrence> get occurrences {
+    return [
+      for (var index = 0; index < _results.length; index++)
+        ReaderSearchOccurrence(
+          index: index,
+          chapterLabel: _results[index].chapterLabel,
+          pageNumber: _results[index].page,
+          excerpt: _results[index].excerpt.trim(),
+        ),
+    ];
+  }
+
+  @override
   bool get isSearching => _isSearching;
 
   @override
@@ -161,6 +174,13 @@ class EpubReaderSearchSession implements ReaderSearchSession {
         ? _results.length - 1
         : (_currentIndex! - 1 + _results.length) % _results.length;
     _currentIndex = previous;
+    _notify();
+  }
+
+  @override
+  void selectMatch(int index) {
+    if (_disposed || _results.isEmpty) return;
+    _currentIndex = index.clamp(0, _results.length - 1);
     _notify();
   }
 

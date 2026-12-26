@@ -111,16 +111,22 @@ class EpubSearchResult {
     required this.cfi,
     required this.excerpt,
     this.sectionIndex,
+    this.chapterLabel,
+    this.page,
   });
 
   final String cfi;
   final String excerpt;
   final int? sectionIndex;
+  final String? chapterLabel;
+  final int? page;
 
   factory EpubSearchResult.fromJson(Map<String, dynamic> json) {
     final cfi = json['cfi'];
     final excerpt = json['excerpt'];
     final sectionIndex = json['sectionIndex'];
+    final chapterLabel = json['chapterLabel'];
+    final page = json['page'];
     if (cfi is! String || !cfi.startsWith('epubcfi(')) {
       throw const FormatException('Invalid EPUB search result CFI.');
     }
@@ -133,6 +139,10 @@ class EpubSearchResult {
       sectionIndex: sectionIndex is num && sectionIndex >= 0
           ? sectionIndex.toInt()
           : null,
+      chapterLabel: chapterLabel is String && chapterLabel.trim().isNotEmpty
+          ? chapterLabel.trim()
+          : null,
+      page: page is num && page.isFinite && page >= 1 ? page.toInt() : null,
     );
   }
 }

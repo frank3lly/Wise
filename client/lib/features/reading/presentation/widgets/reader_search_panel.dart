@@ -12,13 +12,11 @@ class ReaderSearchPanel extends StatefulWidget {
     required this.controller,
     this.compact = false,
     this.onClosePanel,
-    this.onSearchStateChanged,
   });
 
   final ReaderDocumentController controller;
   final bool compact;
   final VoidCallback? onClosePanel;
-  final ValueChanged<bool>? onSearchStateChanged;
 
   @override
   State<ReaderSearchPanel> createState() => _ReaderSearchPanelState();
@@ -30,7 +28,6 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
   StreamSubscription<void>? _changesSubscription;
   Timer? _debounce;
   bool _listeningToController = false;
-  bool _searchActive = false;
 
   @override
   void initState() {
@@ -108,19 +105,12 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     super.dispose();
   }
 
-  void _setSearchActive(bool active) {
-    if (_searchActive == active) return;
-    _searchActive = active;
-    widget.onSearchStateChanged?.call(active);
-  }
-
   void _onQueryChanged(String value) {
     _debounce?.cancel();
     _debounce = null;
     final query = value.trim();
     if (query.isEmpty) {
       _session?.clear();
-      _setSearchActive(false);
       setState(() {});
       return;
     }
@@ -130,7 +120,6 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
       final session = _session;
       if (session != null) {
         session.start(query);
-        _setSearchActive(true);
       }
       if (mounted) setState(() {});
     });
@@ -142,10 +131,8 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     final query = value.trim();
     if (query.isEmpty) {
       _session?.clear();
-      _setSearchActive(false);
     } else if (_session != null) {
       _session!.start(query);
-      _setSearchActive(true);
     }
     if (mounted) setState(() {});
   }
@@ -155,15 +142,133 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     _debounce = null;
     _queryController.clear();
     _session?.clear();
-    _setSearchActive(false);
     setState(() {});
   }
 
-  Future<void> _goToMatch(ReaderSearchSession session) async {
+  Future<void> _goToOccurrence(ReaderSearchSession session, int index) async {
+    session.selectMatch(index);
     await session.goToMatch();
     if (widget.compact) {
       widget.onClosePanel?.call();
     }
+  }
+
+  String _occurrenceTitle(ReaderSearchOccurrence occurrence) {
+    final chapter = occurrence.chapterLabel?.trim();
+    if (chapter != null && chapter.isNotEmpty) return chapter;
+    if (occurrence.pageNumber != null) {
+      return 'Page ${occurrence.pageNumber}';
+    }
+    return 'Occurrence ${occurrence.index + 1}';
+  }
+
+  Widget _buildOccurrenceList(
+    BuildContext context,
+    ReaderSearchSession session,
+    List<ReaderSearchOccurrence> occurrences,
+    int? currentIndex,
+  ) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final outline = theme.colorScheme.outline;
+    return ListView.builder(
+      key: const ValueKey('search-occurrences'),
+      padding: EdgeInsets.zero,
+      itemCount: occurrences.length,
+      itemBuilder: (context, position) {
+        final occurrence = occurrences[position];
+        final selected = currentIndex == occurrence.index;
+        final chapter = occurrence.chapterLabel?.trim();
+        final hasChapter = chapter != null && chapter.isNotEmpty;
+        final pageNumber = occurrence.pageNumber;
+        final showPageLine = hasChapter && pageNumber != null;
+        final excerpt = occurrence.excerpt.trim();
+        final title = _occurrenceTitle(occurrence);
+        return Container(
+          key: ValueKey('search-occurrence-${occurrence.index}'),
+          decoration: BoxDecoration(
+            color: selected
+                ? foreground.withValues(alpha: 0.08)
+                : Colors.transparent,
+            border: Border(
+              left: BorderSide(
+                color: selected ? foreground : Colors.transparent,
+                width: AppBorders.width,
+              ),
+              bottom: BorderSide(color: outline, width: AppBorders.width),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: InkWell(
+                  key: ValueKey('search-occurrence-select-${occurrence.index}'),
+                  onTap: () => session.selectMatch(occurrence.index),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.space8,
+                      vertical: AppSpacing.space8,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          key: ValueKey(
+                            'search-occurrence-title-${occurrence.index}',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.meta.copyWith(
+                            color: foreground,
+                            letterSpacing: 1.2,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                        if (showPageLine) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Page $pageNumber',
+                            key: ValueKey(
+                              'search-occurrence-page-${occurrence.index}',
+                            ),
+                            style: AppTypography.meta.copyWith(color: muted),
+                          ),
+                        ],
+                        if (excerpt.isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.space4),
+                          Text(
+                            excerpt,
+                            key: ValueKey(
+                              'search-occurrence-excerpt-${occurrence.index}',
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.small.copyWith(color: muted),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                key: ValueKey('search-occurrence-go-${occurrence.index}'),
+                tooltip: 'Go to page',
+                onPressed: () =>
+                    unawaited(_goToOccurrence(session, occurrence.index)),
+                icon: const Icon(Icons.my_location, size: 18),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -193,11 +298,12 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     final searching = session.isSearching;
     final count = session.matchCount;
     final currentIndex = session.currentIndex;
+    final occurrences = session.occurrences;
     final countLabel = currentIndex == null
         ? '– / $count'
         : '${currentIndex + 1} / $count';
 
-    return SingleChildScrollView(
+    return Padding(
       padding: const EdgeInsets.all(AppSpacing.space12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -238,16 +344,26 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
           ),
           const SizedBox(height: AppSpacing.space12),
           if (error != null)
-            Text(
-              'The search could not be completed: $error',
-              key: const ValueKey('search-error'),
-              style: AppTypography.small.copyWith(color: foreground),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: Text(
+                  'The search could not be completed: $error',
+                  key: const ValueKey('search-error'),
+                  style: AppTypography.small.copyWith(color: foreground),
+                ),
+              ),
             )
           else if (unavailable)
-            Text(
-              'This book has no searchable text.',
-              key: const ValueKey('search-unavailable'),
-              style: AppTypography.small.copyWith(color: muted),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: Text(
+                  'This book has no searchable text.',
+                  key: const ValueKey('search-unavailable'),
+                  style: AppTypography.small.copyWith(color: muted),
+                ),
+              ),
             )
           else ...[
             if (searching) ...[
@@ -297,44 +413,41 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                 ],
               ),
             if (query.isNotEmpty && count > 0) ...[
-              const SizedBox(height: AppSpacing.space8),
-              OutlinedButton.icon(
-                key: const ValueKey('search-go-to-page'),
-                onPressed: () => unawaited(_goToMatch(session)),
-                icon: const Icon(Icons.my_location, size: 16),
-                label: const Text('Go to page'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: foreground,
-                  side: BorderSide(
-                    color: theme.colorScheme.outline,
-                    width: AppBorders.width,
-                  ),
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.all(
-                      Radius.circular(AppRadii.none),
-                    ),
-                  ),
-                  minimumSize: const Size(48, 40),
-                  textStyle: AppTypography.small,
+              const SizedBox(height: AppSpacing.space4),
+              Expanded(
+                child: _buildOccurrenceList(
+                  context,
+                  session,
+                  occurrences,
+                  currentIndex,
                 ),
               ),
             ],
             if (query.isNotEmpty && !searching && count == 0 && !unavailable)
-              Text(
-                'No matches found in this book.',
-                key: const ValueKey('search-no-results'),
-                style: AppTypography.small.copyWith(color: muted),
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.space8),
+                child: Text(
+                  'No matches found in this book.',
+                  key: const ValueKey('search-no-results'),
+                  style: AppTypography.small.copyWith(color: muted),
+                ),
               ),
             if (partial)
-              Text(
-                'Some sections of this book have no extractable text.',
-                key: const ValueKey('search-partial'),
-                style: AppTypography.small.copyWith(color: muted),
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.space8),
+                child: Text(
+                  'Some sections of this book have no extractable text.',
+                  key: const ValueKey('search-partial'),
+                  style: AppTypography.small.copyWith(color: muted),
+                ),
               ),
             if (query.isEmpty && !searching && count == 0)
-              Text(
-                'Type a word or phrase to search this book.',
-                style: AppTypography.small.copyWith(color: muted),
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.space8),
+                child: Text(
+                  'Type a word or phrase to search this book.',
+                  style: AppTypography.small.copyWith(color: muted),
+                ),
               ),
           ],
         ],

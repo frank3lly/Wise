@@ -524,10 +524,48 @@ export class View extends HTMLElement {
     goRight() {
         return this.book.dir === 'rtl' ? this.prev() : this.next()
     }
+    #searchMatch(index, doc, range, excerpt) {
+        let chapterLabel = null
+        try {
+            const label = this.#tocProgress?.getProgress(index, range)?.label
+            if (typeof label === 'string' && label.trim()) {
+                chapterLabel = label.trim()
+            }
+        } catch {
+            // Fall back to the section index when the TOC is unavailable.
+        }
+        let sectionFraction = 0
+        try {
+            const body = doc?.body
+            const total = body?.textContent?.length ?? 0
+            if (total > 0) {
+                const prefix = doc.createRange()
+                prefix.selectNodeContents(body)
+                prefix.setEnd(range.startContainer, range.startOffset)
+                const before = prefix.toString().length
+                sectionFraction = Math.max(0, Math.min(1, before / total))
+            }
+        } catch {
+            // A missing range still yields a searchable occurrence.
+        }
+        const excerptText = typeof excerpt === 'string'
+            ? excerpt
+            : excerpt && typeof excerpt === 'object'
+                ? `${excerpt.pre ?? ''}${excerpt.match ?? ''}${excerpt.post ?? ''}`
+                    .trim()
+                : ''
+        return {
+            cfi: this.getCFI(index, range),
+            excerpt: excerptText,
+            sectionIndex: index,
+            chapterLabel,
+            sectionFraction,
+        }
+    }
     async * #searchSection(matcher, query, index) {
         const doc = await this.book.sections[index].createDocument()
         for (const { range, excerpt } of matcher(doc, query))
-            yield { cfi: this.getCFI(index, range), excerpt }
+            yield this.#searchMatch(index, doc, range, excerpt)
     }
     async * #searchBook(matcher, query) {
         const { sections } = this.book
@@ -535,7 +573,7 @@ export class View extends HTMLElement {
             if (!createDocument) continue
             const doc = await createDocument()
             const subitems = Array.from(matcher(doc, query), ({ range, excerpt }) =>
-                ({ cfi: this.getCFI(index, range), excerpt }))
+                this.#searchMatch(index, doc, range, excerpt))
             const progress = (index + 1) / sections.length
             yield { progress }
             if (subitems.length) yield { index, subitems }

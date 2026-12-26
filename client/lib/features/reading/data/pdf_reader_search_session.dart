@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:pdfrx/pdfrx.dart';
@@ -30,6 +31,27 @@ class PdfReaderSearchSession implements ReaderSearchSession {
 
   @override
   int? get currentIndex => _selectedIndex;
+
+  @override
+  List<ReaderSearchOccurrence> get occurrences {
+    final matches = _searcher.matches;
+    return [
+      for (var index = 0; index < matches.length; index++)
+        ReaderSearchOccurrence(
+          index: index,
+          pageNumber: matches[index].pageNumber,
+          excerpt: _excerptFor(matches[index]),
+        ),
+    ];
+  }
+
+  String _excerptFor(PdfPageTextRange match) {
+    final text = match.pageText.fullText;
+    if (text.isEmpty) return match.text;
+    final start = math.max(0, match.start - 32);
+    final end = math.min(text.length, match.end + 32);
+    return text.substring(start, end).replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
 
   @override
   bool get isSearching => _searcher.isSearching;
@@ -121,6 +143,15 @@ class PdfReaderSearchSession implements ReaderSearchSession {
     if (count == 0) return;
     final current = _selectedIndex;
     _selectedIndex = current == null ? count - 1 : (current - 1) % count;
+    _notify();
+  }
+
+  @override
+  void selectMatch(int index) {
+    if (_disposed) return;
+    final count = matchCount;
+    if (count == 0) return;
+    _selectedIndex = index.clamp(0, count - 1);
     _notify();
   }
 

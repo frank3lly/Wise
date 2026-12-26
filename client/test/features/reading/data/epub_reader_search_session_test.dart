@@ -4,8 +4,20 @@ import 'package:wise/features/reading/data/epub_reader_search_session.dart';
 
 import '../../../helpers/fake_epub_bridge.dart';
 
-EpubSearchResult result(String cfi, {String excerpt = 'text'}) {
-  return EpubSearchResult(cfi: cfi, excerpt: excerpt, sectionIndex: 1);
+EpubSearchResult result(
+  String cfi, {
+  String excerpt = 'text',
+  int? sectionIndex = 1,
+  String? chapterLabel,
+  int? page,
+}) {
+  return EpubSearchResult(
+    cfi: cfi,
+    excerpt: excerpt,
+    sectionIndex: sectionIndex,
+    chapterLabel: chapterLabel,
+    page: page,
+  );
 }
 
 void main() {
@@ -49,7 +61,12 @@ void main() {
         EpubEngineSearchResults(
           query: 'lantern',
           results: [
-            result('epubcfi(/6/8!/4/2)', excerpt: 'first'),
+            result(
+              'epubcfi(/6/8!/4/2)',
+              excerpt: 'first',
+              chapterLabel: 'Chapter III',
+              page: 12,
+            ),
             result('epubcfi(/6/8!/4/4)', excerpt: 'second'),
           ],
           total: 2,
@@ -59,6 +76,11 @@ void main() {
       expect(session.matchCount, 2);
       expect(session.currentIndex, 0);
       expect(bridge.goToSearchResultCalls, isEmpty);
+      expect(session.occurrences, hasLength(2));
+      expect(session.occurrences.first.chapterLabel, 'Chapter III');
+      expect(session.occurrences.first.pageNumber, 12);
+      expect(session.occurrences.first.excerpt, 'first');
+      expect(session.occurrences.last.pageNumber, isNull);
 
       bridge.emitEvent(
         EpubEngineSearchResults(
@@ -114,12 +136,14 @@ void main() {
     expect(session.currentIndex, 2);
     await session.goToNext();
     expect(session.currentIndex, 0);
-    await session.goToPrevious();
+    session.selectMatch(2);
     expect(session.currentIndex, 2);
+    await session.goToPrevious();
+    expect(session.currentIndex, 1);
     expect(bridge.goToSearchResultCalls, isEmpty);
 
     await session.goToMatch();
-    expect(bridge.goToSearchResultCalls, ['epubcfi(/6/8!/4/6)']);
+    expect(bridge.goToSearchResultCalls, ['epubcfi(/6/8!/4/4)']);
   });
 
   test('reports partial and unavailable text without crashing', () async {

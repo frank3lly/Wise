@@ -363,12 +363,16 @@ void main() {
             'cfi': 'epubcfi(/6/8!/4/2)',
             'excerpt': '…lantern…',
             'sectionIndex': 3,
+            'chapterLabel': ' Chapter III ',
+            'page': 12,
           },
         ],
         'total': 1,
       }) as EpubEngineSearchResults;
       expect(results.results.single.cfi, 'epubcfi(/6/8!/4/2)');
       expect(results.results.single.sectionIndex, 3);
+      expect(results.results.single.chapterLabel, 'Chapter III');
+      expect(results.results.single.page, 12);
 
       final complete = EpubBridgeProtocol.tryDecodeEvent({
         'type': 'searchComplete',

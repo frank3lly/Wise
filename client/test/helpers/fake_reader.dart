@@ -231,7 +231,9 @@ class FakeReaderSearchSession implements ReaderSearchSession {
   int nextCalls = 0;
   int previousCalls = 0;
   int goToMatchCalls = 0;
+  final List<int> selectMatchCalls = [];
   bool disposed = false;
+  List<ReaderSearchOccurrence>? occurrencesOverride;
 
   @override
   String query = '';
@@ -241,6 +243,18 @@ class FakeReaderSearchSession implements ReaderSearchSession {
 
   @override
   int? currentIndex;
+
+  @override
+  List<ReaderSearchOccurrence> get occurrences =>
+      occurrencesOverride ??
+      [
+        for (var index = 0; index < matchCount; index++)
+          ReaderSearchOccurrence(
+            index: index,
+            pageNumber: index + 1,
+            excerpt: query,
+          ),
+      ];
 
   @override
   bool isSearching = false;
@@ -282,6 +296,7 @@ class FakeReaderSearchSession implements ReaderSearchSession {
     query = '';
     matchCount = 0;
     currentIndex = null;
+    occurrencesOverride = null;
     isSearching = false;
     isComplete = false;
     hasUnavailableText = false;
@@ -311,6 +326,16 @@ class FakeReaderSearchSession implements ReaderSearchSession {
       currentIndex = currentIndex == null
           ? matchCount - 1
           : (currentIndex! - 1 + matchCount) % matchCount;
+      emitChange();
+    }
+  }
+
+  @override
+  @override
+  void selectMatch(int index) {
+    selectMatchCalls.add(index);
+    if (matchCount > 0) {
+      currentIndex = index.clamp(0, matchCount - 1);
       emitChange();
     }
   }

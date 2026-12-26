@@ -15,6 +15,7 @@ import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/bookmark.dart';
 import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reader_outline_entry.dart';
+import 'package:wise/features/reading/domain/reader_search_session.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
@@ -251,8 +252,7 @@ void main() {
     final searchHeight = tester
         .getSize(find.byKey(const ValueKey('reader-panel-sheet')))
         .height;
-    expect(searchHeight, lessThan(contentsHeight));
-    expect(searchHeight, lessThanOrEqualTo(260));
+    expect(searchHeight, closeTo(contentsHeight, 1));
 
     await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
     await tester.pumpAndSettle();
@@ -315,9 +315,23 @@ void main() {
       ..matchCount = 5
       ..currentIndex = 1
       ..isComplete = true
+      ..occurrencesOverride = [
+        for (var index = 0; index < 5; index++)
+          ReaderSearchOccurrence(
+            index: index,
+            chapterLabel: index < 2 ? 'Chapter One' : 'Chapter Two',
+            pageNumber: 10 + index,
+            excerpt: 'needle match ${index + 1}',
+          ),
+      ]
       ..emitChange();
     await tester.pumpAndSettle();
     expect(find.text('2 / 5'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-occurrences')), findsOneWidget);
+    expect(find.text('Chapter One'), findsNWidgets(2));
+    expect(find.text('Chapter Two'), findsNWidgets(3));
+    expect(find.text('Page 11'), findsOneWidget);
+    expect(find.text('needle match 2'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('search-next')));
     await tester.pumpAndSettle();
@@ -331,8 +345,14 @@ void main() {
     expect(find.text('2 / 5'), findsOneWidget);
     expect(session.goToMatchCalls, 0);
 
-    await tester.tap(find.byKey(const ValueKey('search-go-to-page')));
+    await tester.tap(find.byKey(const ValueKey('search-occurrence-select-3')));
     await tester.pumpAndSettle();
+    expect(session.selectMatchCalls, [3]);
+    expect(find.text('4 / 5'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('search-occurrence-go-3')));
+    await tester.pumpAndSettle();
+    expect(session.selectMatchCalls, [3, 3]);
     expect(session.goToMatchCalls, 1);
 
     await tester.tap(find.byKey(const ValueKey('search-clear')));
@@ -444,12 +464,73 @@ void main() {
       ..emitChange();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('search-go-to-page')));
+    await tester.tap(find.byKey(const ValueKey('search-occurrence-go-0')));
     await tester.pumpAndSettle();
 
+    expect(session.selectMatchCalls, [0]);
     expect(session.goToMatchCalls, 1);
     expect(find.byKey(const ValueKey('reader-panel-sheet')), findsNothing);
     expect(fake.goToPageCalls, isEmpty);
+  });
+
+  testWidgets('compact search lists occurrences with chapter, page and jump', (
+    tester,
+  ) async {
+    final session = FakeReaderSearchSession();
+    fake.searchSessionFactory = () => session;
+    await seedBook();
+    await pumpReader(tester, size: const Size(360, 800));
+    await openPanel(tester, 'search');
+    await tester.enterText(
+      find.byKey(const ValueKey('search-field')),
+      'needle',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    session
+      ..matchCount = 2
+      ..currentIndex = 0
+      ..isComplete = true
+      ..occurrencesOverride = const [
+        ReaderSearchOccurrence(
+          index: 0,
+          chapterLabel: 'Chapter III',
+          pageNumber: 12,
+          excerpt: 'A needle in the first chapter.',
+        ),
+        ReaderSearchOccurrence(
+          index: 1,
+          chapterLabel: 'Chapter IV',
+          pageNumber: 28,
+          excerpt: 'Another needle later in the book.',
+        ),
+      ]
+      ..emitChange();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('search-occurrences')), findsOneWidget);
+    expect(find.text('Chapter III'), findsOneWidget);
+    expect(find.text('Page 12'), findsOneWidget);
+    expect(find.text('A needle in the first chapter.'), findsOneWidget);
+    expect(find.text('Chapter IV'), findsOneWidget);
+    expect(find.text('Page 28'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('search-occurrence-go-0')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('search-occurrence-select-1')));
+    await tester.pumpAndSettle();
+    expect(session.selectMatchCalls, [1]);
+    expect(session.currentIndex, 1);
+    expect(find.text('2 / 2'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('search-occurrence-go-1')));
+    await tester.pumpAndSettle();
+    expect(session.selectMatchCalls, [1, 1]);
+    expect(session.goToMatchCalls, 1);
+    expect(find.byKey(const ValueKey('reader-panel-sheet')), findsNothing);
   });
 
   testWidgets('closing the search panel clears and disposes the session', (

@@ -731,18 +731,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         ),
         builder: (sheetContext) {
           var activeTab = tabId;
-          var searchMinimized = false;
           return StatefulBuilder(
             builder: (context, setSheetState) {
               final mediaQuery = MediaQuery.of(context);
               final screenHeight = mediaQuery.size.height;
-              final minimizedSearchHeight = (screenHeight * 0.32).clamp(
-                210.0,
-                260.0,
+              final keyboardInset = mediaQuery.viewInsets.bottom;
+              final availableHeight = math.max(
+                0.0,
+                screenHeight - keyboardInset - AppSpacing.space24,
               );
-              final height = activeTab == 'search' && searchMinimized
-                  ? minimizedSearchHeight
-                  : screenHeight * 0.72;
+              final height = math.min(screenHeight * 0.72, availableHeight);
               return Padding(
                 padding: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
                 child: SafeArea(
@@ -760,10 +758,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                           onTabChanged: (id) {
                             _openPanelTabId = id;
                             if (id != activeTab) {
-                              setSheetState(() {
-                                activeTab = id;
-                                searchMinimized = false;
-                              });
+                              setSheetState(() => activeTab = id);
                             }
                           },
                           onClose: () => Navigator.of(sheetContext).pop(),
@@ -771,10 +766,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                             activeTabId,
                             compact: true,
                             preferences: preferences,
-                            onSearchStateChanged: (active) {
-                              if (!mounted) return;
-                              setSheetState(() => searchMinimized = active);
-                            },
                             onClosePanel: () =>
                                 Navigator.of(sheetContext).pop(),
                           ),
@@ -799,7 +790,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     required bool compact,
     VoidCallback? onClosePanel,
     ReaderPreferences? preferences,
-    ValueChanged<bool>? onSearchStateChanged,
   }) {
     return switch (tabId) {
       'contents' => ReaderContentsPanel(controller: _controller),
@@ -807,7 +797,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         controller: _controller,
         compact: compact,
         onClosePanel: onClosePanel,
-        onSearchStateChanged: onSearchStateChanged,
       ),
       'bookmarks' => ReaderBookmarksPanel(
         bookId: widget.book.id,

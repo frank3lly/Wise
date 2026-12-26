@@ -1277,6 +1277,76 @@ async function applyStyle(command) {
     }
 }
 
+function resolveSearchPageEstimate() {
+    if (Number.isInteger(estimatedBookPageCount)
+        && estimatedBookPageCount >= 1) {
+        return estimatedBookPageCount
+    }
+    try {
+        const fractions = view?.getSectionFractions?.() ?? []
+        const sectionIndex = view?.lastLocation?.section?.current
+        if (!Number.isInteger(sectionIndex) || sectionIndex < 0) return null
+        const start = fractions[sectionIndex] ?? 0
+        const end = fractions[sectionIndex + 1] ?? 0
+        const weight = end - start
+        const localPageCount = Math.max(
+            0,
+            Math.round((view?.renderer?.pages ?? 0) - 2),
+        )
+        if (weight <= 0 || localPageCount < 2) return null
+        const candidate = Math.round(localPageCount / weight)
+        if (Number.isFinite(candidate) && candidate >= localPageCount) {
+            estimatedBookPageCount = candidate
+            bookPageEstimateSection = sectionIndex
+            bookPageEstimateLocalCount = localPageCount
+            return candidate
+        }
+    } catch {
+        // Keep page numbers null when a layout estimate is unavailable.
+    }
+    return null
+}
+
+function searchPageForLocation(sectionIndex, sectionFraction) {
+    if (!Number.isInteger(sectionIndex) || !Number.isFinite(sectionFraction)) {
+        return null
+    }
+    const totalPages = resolveSearchPageEstimate()
+    if (!Number.isInteger(totalPages) || totalPages < 1) return null
+    try {
+        const fractions = view?.getSectionFractions?.() ?? []
+        const start = fractions[sectionIndex] ?? 0
+        const end = fractions[sectionIndex + 1] ?? start
+        const globalFraction = start
+            + (end - start) * Math.max(0, Math.min(1, sectionFraction))
+        return Math.max(
+            1,
+            Math.min(totalPages, Math.ceil(globalFraction * totalPages) || 1),
+        )
+    } catch {
+        return null
+    }
+}
+
+function searchResultItem(item, fallbackSectionIndex = null) {
+    const sectionIndex = Number.isInteger(item?.sectionIndex)
+        ? item.sectionIndex
+        : fallbackSectionIndex
+    const chapterLabel = typeof item?.chapterLabel === 'string'
+        && item.chapterLabel.trim()
+        ? item.chapterLabel.trim()
+        : null
+    const sectionFraction = Number(item?.sectionFraction)
+    const page = searchPageForLocation(sectionIndex, sectionFraction)
+    return {
+        cfi: item.cfi,
+        excerpt: typeof item?.excerpt === 'string' ? item.excerpt : '',
+        sectionIndex,
+        chapterLabel,
+        page,
+    }
+}
+
 async function runSearch(command) {
     if (!view) throw new Error('The EPUB book is not open.')
     const query = command?.query
@@ -1307,11 +1377,7 @@ async function runSearch(command) {
         if (Array.isArray(result.subitems)) {
             const batch = result.subitems
                 .filter(item => typeof item?.cfi === 'string')
-                .map(item => ({
-                    cfi: item.cfi,
-                    excerpt: typeof item.excerpt === 'string' ? item.excerpt : '',
-                    sectionIndex: result.index ?? null,
-                }))
+                .map(item => searchResultItem(item, result.index ?? null))
             if (batch.length) {
                 searchResults.push(...batch)
                 emit('searchResults', {
@@ -1324,11 +1390,7 @@ async function runSearch(command) {
         }
 
         if (typeof result.cfi === 'string') {
-            const item = {
-                cfi: result.cfi,
-                excerpt: typeof result.excerpt === 'string' ? result.excerpt : '',
-                sectionIndex: result.index ?? null,
-            }
+            const item = searchResultItem(result, result.index ?? null)
             searchResults.push(item)
             emit('searchResults', {
                 query,

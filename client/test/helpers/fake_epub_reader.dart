@@ -302,6 +302,17 @@ class FakeEpubSearchSession implements ReaderSearchSession {
   @override
   int? currentIndex;
   @override
+  List<ReaderSearchOccurrence> get occurrences =>
+      occurrencesOverride ??
+      [
+        for (var index = 0; index < matchCount; index++)
+          ReaderSearchOccurrence(
+            index: index,
+            pageNumber: index + 1,
+            excerpt: query,
+          ),
+      ];
+  @override
   bool isSearching = false;
   @override
   bool isComplete = false;
@@ -324,7 +335,9 @@ class FakeEpubSearchSession implements ReaderSearchSession {
   int nextCalls = 0;
   int previousCalls = 0;
   int goToMatchCalls = 0;
+  final List<int> selectMatchCalls = [];
   bool disposed = false;
+  List<ReaderSearchOccurrence>? occurrencesOverride;
 
   @override
   void start(String query) {
@@ -339,6 +352,7 @@ class FakeEpubSearchSession implements ReaderSearchSession {
     query = '';
     matchCount = 0;
     currentIndex = null;
+    occurrencesOverride = null;
     isSearching = false;
     isComplete = false;
     hasUnavailableText = false;
@@ -368,6 +382,16 @@ class FakeEpubSearchSession implements ReaderSearchSession {
           : (currentIndex! - 1 + matchCount) % matchCount;
     }
     _notify();
+  }
+
+  @override
+  @override
+  void selectMatch(int index) {
+    selectMatchCalls.add(index);
+    if (matchCount > 0) {
+      currentIndex = index.clamp(0, matchCount - 1);
+      _notify();
+    }
   }
 
   @override
