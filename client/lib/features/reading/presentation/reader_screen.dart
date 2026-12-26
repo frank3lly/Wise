@@ -11,6 +11,7 @@ import '../../library/domain/book_format.dart';
 import '../../library/data/book_repository.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/domain/book_details.dart';
+import '../../library/presentation/widgets/book_cover.dart';
 import '../application/highlight_draft_builder.dart';
 import '../application/reader_progress_controller.dart';
 import '../application/reading_session_tracker.dart';
@@ -63,9 +64,16 @@ List<ReaderPanelTabInfo> _panelTabsFor(bool isEpub) {
 
 /// Full-screen reader route for `/reader/:bookId`.
 class ReaderScreen extends ConsumerWidget {
-  const ReaderScreen({super.key, required this.bookId});
+  const ReaderScreen({
+    super.key,
+    required this.bookId,
+    this.fromReading = false,
+  });
 
   final String bookId;
+
+  /// True when opened from the Reading tab, so Back returns to the library.
+  final bool fromReading;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -120,6 +128,7 @@ class ReaderScreen extends ConsumerWidget {
                     key: ValueKey('${book.id}:${book.filePath}'),
                     book: book,
                     filePath: file.path,
+                    fromReading: fromReading,
                   );
                 },
               );
@@ -132,7 +141,7 @@ class ReaderScreen extends ConsumerWidget {
 
   void _goBack(BuildContext context) {
     final router = GoRouter.of(context);
-    if (router.canPop()) {
+    if (!fromReading && router.canPop()) {
       router.pop();
     } else {
       router.go('/library');
@@ -141,10 +150,16 @@ class ReaderScreen extends ConsumerWidget {
 }
 
 class _ReaderView extends ConsumerStatefulWidget {
-  const _ReaderView({super.key, required this.book, required this.filePath});
+  const _ReaderView({
+    super.key,
+    required this.book,
+    required this.filePath,
+    required this.fromReading,
+  });
 
   final BookDetails book;
   final String filePath;
+  final bool fromReading;
 
   @override
   ConsumerState<_ReaderView> createState() => _ReaderViewState();
@@ -155,6 +170,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   static const MethodChannel _readerKeysChannel = MethodChannel(
     'wise/reader_keys',
   );
+  static const Duration _controlsAutoHide = Duration(seconds: 3);
+  static const double _controlsRevealTopEdge = 72;
+  static const double _controlsRevealBottomEdge = 96;
   late final ReaderDocumentController _controller;
   late final ReaderProgressController _progress;
   late final ReadingSessionTracker _sessionTracker;
@@ -162,6 +180,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   StreamSubscription<ReaderSelection?>? _selectionSubscription;
   StreamSubscription<Highlight>? _highlightTapSubscription;
   StreamSubscription<String>? _selectionRejectedSubscription;
+  StreamSubscription<EpubEnginePointerEdge>? _pointerEdgeSubscription;
   List<Highlight>? _lastSyncedHighlights;
   ReaderPosition? _position;
   ReaderSelection? _selection;
@@ -175,14 +194,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   final ValueNotifier<ReaderPreferences> _preferencesNotifier = ValueNotifier(
     ReaderPreferences.defaults,
   );
-  bool _zenMode = false;
+  bool _controlsVisible = true;
+  Timer? _controlsHideTimer;
+  bool _compactPanelOpen = false;
   bool _savingHighlight = false;
   int? _pageTapPointer;
   Offset? _pageTapStart;
   Duration? _pageTapStartedAt;
   bool _pageTapHadSelection = false;
-  Duration? _lastCenterTapAt;
-  Offset? _lastCenterTapPosition;
   final GlobalKey _rootKey = GlobalKey();
   final GlobalKey _surfaceAreaKey = GlobalKey();
   Offset? _lastPointerPosition;
@@ -230,6 +249,12 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             if (!mounted) return;
             _showMessage(message);
           });
+      _pointerEdgeSubscription = epubControls.pointerEdgeStream.listen((_) {
+        if (!mounted || !_progressLoaded) return;
+        if (Theme.of(context).platform == TargetPlatform.android) return;
+        _recordActivity();
+        _showControls();
+      });
     }
     unawaited(_loadProgress());
     unawaited(_markOpened());
@@ -249,6 +274,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       _progressLoaded = true;
       _initialPage = _progress.initialPage;
     });
+    _scheduleControlsHide();
     _progress.start();
     if (!_sessionTracker.isStopped && !_sessionTracker.isDisposed) {
       _sessionTracker.start();
@@ -282,6 +308,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _selectionSubscription?.cancel();
     _highlightTapSubscription?.cancel();
     _selectionRejectedSubscription?.cancel();
+    _pointerEdgeSubscription?.cancel();
+    _controlsHideTimer?.cancel();
     final controller = _controller;
     if (controller is Listenable) {
       (controller as Listenable).removeListener(_onControllerChanged);
@@ -318,11 +346,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       final routeIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
       if (routeIsCurrent && !_editingText() && _progressLoaded) {
         final key = event.logicalKey;
-        if (key == LogicalKeyboardKey.keyZ) {
-          _toggleZen();
-        } else if (_zenMode && key == LogicalKeyboardKey.escape) {
-          _setZen(false);
-        } else if (_isNextPageKey(key)) {
+        if (_isNextPageKey(key)) {
           unawaited(_turnPage(next: true));
         } else if (_isPreviousPageKey(key)) {
           unawaited(_turnPage(next: false));
@@ -416,23 +440,9 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 pos.dy > constraints.maxHeight * 0.15 &&
                 pos.dy < constraints.maxHeight * 0.85;
             if (inCenterX && inCenterY) {
-              final lastAt = _lastCenterTapAt;
-              final lastPos = _lastCenterTapPosition;
-              if (lastAt != null &&
-                  lastPos != null &&
-                  event.timeStamp - lastAt <=
-                      const Duration(milliseconds: 350) &&
-                  (pos - lastPos).distance <= 48) {
-                _clearCenterTap();
-                _toggleZen();
-                unawaited(_clearSelectionAfterDoubleTap());
-              } else {
-                _lastCenterTapAt = event.timeStamp;
-                _lastCenterTapPosition = pos;
-              }
+              _toggleControls();
               return;
             }
-            _clearCenterTap();
             if (x >= width * 0.68) {
               unawaited(_turnPage(next: true));
             } else if (x <= width * 0.32) {
@@ -442,7 +452,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           onPointerCancel: (event) {
             if (_pageTapPointer == event.pointer) {
               _clearPageTap();
-              _clearCenterTap();
             }
           },
           child: child,
@@ -458,18 +467,6 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _pageTapHadSelection = false;
   }
 
-  void _clearCenterTap() {
-    _lastCenterTapAt = null;
-    _lastCenterTapPosition = null;
-  }
-
-  Future<void> _clearSelectionAfterDoubleTap() async {
-    unawaited(_controller.clearSelection());
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    if (!mounted) return;
-    unawaited(_controller.clearSelection());
-  }
-
   bool _editingText() {
     final focusContext = FocusManager.instance.primaryFocus?.context;
     if (focusContext == null) return false;
@@ -478,25 +475,49 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         focusContext.findAncestorWidgetOfExactType<TextField>() != null;
   }
 
-  void _toggleZen() {
-    _setZen(!_zenMode);
+  bool _isDesktop(BuildContext context) {
+    final platform = Theme.of(context).platform;
+    return platform == TargetPlatform.windows ||
+        platform == TargetPlatform.macOS ||
+        platform == TargetPlatform.linux;
   }
 
-  void _setZen(bool enabled) {
-    if (_zenMode == enabled) return;
-    _clearCenterTap();
-    if (_selection != null && _selection!.isNotEmpty) {
-      unawaited(_controller.clearSelection());
-    }
-    setState(() {
-      _zenMode = enabled;
-      if (_zenMode) {
-        _panelOpen = false;
-        _openPanelTabId = null;
+  bool get _anyPanelOpen => _panelOpen || _compactPanelOpen;
+
+  void _scheduleControlsHide() {
+    _controlsHideTimer?.cancel();
+    if (!mounted || !_progressLoaded || _anyPanelOpen) return;
+    _controlsHideTimer = Timer(_controlsAutoHide, () {
+      if (!mounted) return;
+      if (_anyPanelOpen) return;
+      if (_controlsVisible) {
+        setState(() => _controlsVisible = false);
       }
     });
-    if (widget.book.format == BookFormat.epub) {
-      unawaited(_applyPreferences());
+  }
+
+  void _showControls({bool scheduleHide = true}) {
+    if (!mounted || !_progressLoaded) return;
+    _controlsHideTimer?.cancel();
+    if (!_controlsVisible) {
+      setState(() => _controlsVisible = true);
+    }
+    if (scheduleHide) _scheduleControlsHide();
+  }
+
+  void _hideControls() {
+    _controlsHideTimer?.cancel();
+    if (_controlsVisible && mounted) {
+      setState(() => _controlsVisible = false);
+    }
+  }
+
+  void _toggleControls() {
+    if (_anyPanelOpen) return;
+    if (_controlsVisible) {
+      _hideControls();
+    } else {
+      _showControls();
     }
   }
 
@@ -564,9 +585,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         : null;
     if (controls == null) return;
     try {
-      await controls.applyStyle(
-        EpubReaderStyle.fromPreferences(_preferences, zen: _zenMode),
-      );
+      await controls.applyStyle(EpubReaderStyle.fromPreferences(_preferences));
     } catch (_) {
       // A style failure must never interrupt reading.
     }
@@ -597,7 +616,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     await _sessionTracker.stop();
     if (!mounted) return;
     final router = GoRouter.of(context);
-    if (router.canPop()) {
+    if (!widget.fromReading && router.canPop()) {
       router.pop();
     } else {
       router.go('/library');
@@ -622,64 +641,81 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         _openPanelTabId = tabId;
       }
     });
+    if (_panelOpen) {
+      _controlsHideTimer?.cancel();
+      _showControls(scheduleHide: false);
+    } else {
+      _scheduleControlsHide();
+    }
   }
 
   Future<void> _openCompactPanel(String tabId) async {
     final tabs = _panelTabsFor(widget.book.format == BookFormat.epub);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
-      ),
-      builder: (sheetContext) {
-        var activeTab = tabId;
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final mediaQuery = MediaQuery.of(context);
-            final screenHeight = mediaQuery.size.height;
-            final searchHeight = (screenHeight * 0.32).clamp(210.0, 260.0);
-            final height = activeTab == 'search'
-                ? searchHeight
-                : screenHeight * 0.72;
-            return Padding(
-              padding: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
-              child: SafeArea(
-                top: false,
-                child: SizedBox(
-                  height: height,
-                  child: ValueListenableBuilder<ReaderPreferences>(
-                    valueListenable: _preferencesNotifier,
-                    builder: (context, preferences, child) {
-                      return ReaderPanel(
-                        key: const ValueKey('reader-panel-sheet'),
-                        showHandle: true,
-                        tabs: tabs,
-                        initialTabId: tabId,
-                        onTabChanged: (id) {
-                          _openPanelTabId = id;
-                          if (id != activeTab) {
-                            setSheetState(() => activeTab = id);
-                          }
-                        },
-                        onClose: () => Navigator.of(sheetContext).pop(),
-                        builder: (context, activeTabId) => _buildPanelContent(
-                          activeTabId,
-                          compact: true,
-                          preferences: preferences,
-                          onClosePanel: () => Navigator.of(sheetContext).pop(),
-                        ),
-                      );
-                    },
+    _controlsHideTimer?.cancel();
+    _compactPanelOpen = true;
+    if (!_controlsVisible && mounted) {
+      setState(() => _controlsVisible = true);
+    }
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+        ),
+        builder: (sheetContext) {
+          var activeTab = tabId;
+          return StatefulBuilder(
+            builder: (context, setSheetState) {
+              final mediaQuery = MediaQuery.of(context);
+              final screenHeight = mediaQuery.size.height;
+              final searchHeight = (screenHeight * 0.32).clamp(210.0, 260.0);
+              final height = activeTab == 'search'
+                  ? searchHeight
+                  : screenHeight * 0.72;
+              return Padding(
+                padding: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
+                child: SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    height: height,
+                    child: ValueListenableBuilder<ReaderPreferences>(
+                      valueListenable: _preferencesNotifier,
+                      builder: (context, preferences, child) {
+                        return ReaderPanel(
+                          key: const ValueKey('reader-panel-sheet'),
+                          showHandle: true,
+                          tabs: tabs,
+                          initialTabId: tabId,
+                          onTabChanged: (id) {
+                            _openPanelTabId = id;
+                            if (id != activeTab) {
+                              setSheetState(() => activeTab = id);
+                            }
+                          },
+                          onClose: () => Navigator.of(sheetContext).pop(),
+                          builder: (context, activeTabId) => _buildPanelContent(
+                            activeTabId,
+                            compact: true,
+                            preferences: preferences,
+                            onClosePanel: () =>
+                                Navigator.of(sheetContext).pop(),
+                          ),
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
-        );
-      },
-    );
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      _compactPanelOpen = false;
+      _scheduleControlsHide();
+    }
   }
 
   Widget _buildPanelContent(
@@ -828,13 +864,27 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         ? _controller as PdfReaderControls
         : null;
     if (controls == null) return;
+    _controlsHideTimer?.cancel();
     final page = await showDialog<int>(
       context: context,
       builder: (dialogContext) =>
           _JumpPageDialog(pageCount: pageCount, currentPage: currentPage),
     );
-    if (page == null || !mounted) return;
+    if (!mounted) return;
+    _scheduleControlsHide();
+    if (page == null) return;
     await controls.goToPage(page);
+  }
+
+  void _maybeRevealControls(BuildContext context, Offset localPosition) {
+    if (!_progressLoaded || !_isDesktop(context)) return;
+    final rootObject = _rootKey.currentContext?.findRenderObject();
+    if (rootObject is! RenderBox || !rootObject.hasSize) return;
+    final height = rootObject.size.height;
+    if (localPosition.dy <= _controlsRevealTopEdge ||
+        localPosition.dy >= height - _controlsRevealBottomEdge) {
+      _showControls();
+    }
   }
 
   @override
@@ -906,124 +956,14 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         selectionLayout != null &&
         selectionLayout.customSelection &&
         epubControls != null;
-    final readerColumn = Column(
-      children: [
-        Expanded(
-          child: Stack(
-            key: _surfaceAreaKey,
-            fit: StackFit.expand,
-            children: [
-              _withReaderTaps(context, surface),
-              if (showCustomHandles)
-                Positioned.fill(
-                  child: _EpubSelectionOverlay(
-                    key: const ValueKey('epub-selection-overlay'),
-                    layout: selectionLayout,
-                    onAdjust: (handle, point) => unawaited(
-                      epubControls.adjustSelection(
-                        handle.name,
-                        point.dx,
-                        point.dy,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (!_zenMode && epubControls != null)
-          _EpubControlsBar(
-            controls: epubControls,
-            percent: percent,
-            currentPage: _position?.page,
-            pageCount: _position?.pageCount,
-            dragFraction: _dragFraction,
-            chapterFallback: widget.book.title,
-            onDragChanged: (value) => setState(() => _dragFraction = value),
-            onDragEnd: (value) {
-              setState(() => _dragFraction = null);
-              unawaited(epubControls.goToFraction(value));
-            },
-          ),
-        if (!_zenMode && pdfControls != null)
-          _ReaderControlsBar(
-            controls: pdfControls,
-            currentPage: currentPage,
-            pageCount: pageCount,
-            percent: percent,
-            dragPage: _dragPage,
-            onDragChanged: (value) => setState(() => _dragPage = value),
-            onDragEnd: (value) async {
-              setState(() => _dragPage = null);
-              await pdfControls.goToPage(value.round());
-            },
-            onJump: () => _openJumpDialog(pageCount, currentPage),
-          ),
-      ],
-    );
+    final sidePanelOpen = wide && _panelOpen;
+    const sidePanelWidth = 340.0;
 
-    final actions = [
-      ..._panelActions(
-        wide,
-        bookmarkCount: bookmarkCount,
-        highlightCount: highlightCount,
-        tabs: panelTabs,
-      ),
-      _ReaderTopBarAction(
-        buttonKey: const ValueKey('reader-action-zen'),
-        icon: _zenMode ? Icons.fullscreen_exit : Icons.fullscreen,
-        label: 'Zen',
-        showLabel: wide,
-        active: _zenMode,
-        onPressed: _toggleZen,
-      ),
-    ];
-
-    final content = Column(
-      children: [
-        if (!_zenMode)
-          _ReaderTopBar(
-            title: widget.book.title,
-            onBack: () => unawaited(_goBack()),
-            actions: actions,
-          ),
-        Expanded(
-          child: Row(
-            children: [
-              Expanded(child: readerColumn),
-              if (!_zenMode && wide && _panelOpen)
-                Container(
-                  key: const ValueKey('reader-panel-side'),
-                  width: 340,
-                  decoration: BoxDecoration(
-                    color: theme.scaffoldBackgroundColor,
-                    border: Border(
-                      left: BorderSide(
-                        color: theme.colorScheme.outline,
-                        width: AppBorders.width,
-                      ),
-                    ),
-                  ),
-                  child: ReaderPanel(
-                    tabs: panelTabs,
-                    initialTabId: _openPanelTabId ?? 'contents',
-                    onTabChanged: (id) {
-                      if (mounted) setState(() => _openPanelTabId = id);
-                    },
-                    onClose: () {
-                      setState(() {
-                        _panelOpen = false;
-                        _openPanelTabId = null;
-                      });
-                    },
-                    builder: (context, tabId) =>
-                        _buildPanelContent(tabId, compact: false),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
+    final actions = _panelActions(
+      wide,
+      bookmarkCount: bookmarkCount,
+      highlightCount: highlightCount,
+      tabs: panelTabs,
     );
 
     final selection = _selection;
@@ -1102,78 +1042,177 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       popupWidth = availableWidth.clamp(220.0, 340.0).toDouble();
     }
 
-    return Listener(
-      key: _rootKey,
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (event) {
-        _recordActivity();
-        _lastPointerPosition = event.localPosition;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        unawaited(_goBack());
       },
-      onPointerMove: (event) {
-        _recordActivity();
-        _lastPointerPosition = event.localPosition;
-      },
-      onPointerUp: (event) {
-        _lastPointerPosition = event.localPosition;
-      },
-      onPointerSignal: (_) => _recordActivity(),
-      child: Stack(
-        children: [
-          Positioned.fill(child: content),
-          if (_zenMode && Theme.of(context).platform != TargetPlatform.android)
-            Positioned(
-              top: AppSpacing.space8,
-              right: AppSpacing.space8,
-              child: Semantics(
-                button: true,
-                label: 'Exit Zen mode',
-                child: IconButton(
-                  key: const ValueKey('reader-zen-exit'),
-                  tooltip: 'Exit Zen mode (Esc)',
-                  onPressed: () => _setZen(false),
-                  style: IconButton.styleFrom(
-                    foregroundColor: theme.colorScheme.onSurface,
-                    backgroundColor: theme.scaffoldBackgroundColor,
-                    side: BorderSide(
-                      color: theme.colorScheme.outline,
-                      width: AppBorders.width,
+      child: Listener(
+        key: _rootKey,
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) {
+          _recordActivity();
+          _lastPointerPosition = event.localPosition;
+          if (_controlsVisible) {
+            _scheduleControlsHide();
+          } else {
+            _maybeRevealControls(context, event.localPosition);
+          }
+        },
+        onPointerHover: (event) {
+          _recordActivity();
+          _lastPointerPosition = event.localPosition;
+          _maybeRevealControls(context, event.localPosition);
+        },
+        onPointerMove: (event) {
+          _recordActivity();
+          _lastPointerPosition = event.localPosition;
+          _maybeRevealControls(context, event.localPosition);
+        },
+        onPointerUp: (event) {
+          _lastPointerPosition = event.localPosition;
+        },
+        onPointerSignal: (_) => _recordActivity(),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Stack(
+                key: _surfaceAreaKey,
+                fit: StackFit.expand,
+                children: [
+                  _withReaderTaps(context, surface),
+                  if (showCustomHandles)
+                    Positioned.fill(
+                      child: _EpubSelectionOverlay(
+                        key: const ValueKey('epub-selection-overlay'),
+                        layout: selectionLayout,
+                        onAdjust: (handle, point, allowPageTurn) => unawaited(
+                          epubControls.adjustSelection(
+                            handle.name,
+                            point.dx,
+                            point.dy,
+                            allowPageTurn: allowPageTurn,
+                          ),
+                        ),
+                      ),
                     ),
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(
-                        Radius.circular(AppRadii.none),
+                ],
+              ),
+            ),
+            if (sidePanelOpen)
+              Positioned(
+                top: _ReaderTopBar.height,
+                right: 0,
+                bottom: 0,
+                width: sidePanelWidth,
+                child: Container(
+                  key: const ValueKey('reader-panel-side'),
+                  decoration: BoxDecoration(
+                    color: theme.scaffoldBackgroundColor,
+                    border: Border(
+                      left: BorderSide(
+                        color: theme.colorScheme.outline,
+                        width: AppBorders.width,
                       ),
                     ),
                   ),
-                  icon: const Icon(Icons.fullscreen_exit, size: 18),
-                ),
-              ),
-            ),
-          if (selection != null &&
-              selection.isNotEmpty &&
-              popupAnchor != null &&
-              popupBounds != null)
-            Positioned.fill(
-              child: CustomSingleChildLayout(
-                delegate: _SelectionPopupLayoutDelegate(
-                  anchor: popupAnchor,
-                  selectionBounds: popupSelectionBounds,
-                  bounds: popupBounds,
-                ),
-                child: SizedBox(
-                  width: popupWidth,
-                  child: _SelectionPopup(
-                    selection: selection,
-                    busy: _savingHighlight,
-                    onColor: (color, note) => unawaited(
-                      _createHighlightFromSelection(color, note: note),
-                    ),
-                    onCopy: () => unawaited(_copySelection()),
-                    onDictionary: () => unawaited(_openDictionary()),
+                  child: ReaderPanel(
+                    tabs: panelTabs,
+                    initialTabId: _openPanelTabId ?? 'contents',
+                    onTabChanged: (id) {
+                      if (mounted) setState(() => _openPanelTabId = id);
+                    },
+                    onClose: () {
+                      setState(() {
+                        _panelOpen = false;
+                        _openPanelTabId = null;
+                      });
+                      _scheduleControlsHide();
+                    },
+                    builder: (context, tabId) =>
+                        _buildPanelContent(tabId, compact: false),
                   ),
                 ),
               ),
-            ),
-        ],
+            if (_controlsVisible)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _ReaderTopBar(
+                  title: widget.book.title,
+                  book: widget.book,
+                  onBack: () => unawaited(_goBack()),
+                  actions: actions,
+                ),
+              ),
+            if (_controlsVisible && epubControls != null)
+              Positioned(
+                left: 0,
+                right: sidePanelOpen ? sidePanelWidth : 0,
+                bottom: 0,
+                child: _EpubControlsBar(
+                  controls: epubControls,
+                  percent: percent,
+                  currentPage: _position?.page,
+                  pageCount: _position?.pageCount,
+                  dragFraction: _dragFraction,
+                  chapterFallback: widget.book.title,
+                  onDragChanged: (value) =>
+                      setState(() => _dragFraction = value),
+                  onDragEnd: (value) {
+                    setState(() => _dragFraction = null);
+                    unawaited(epubControls.goToFraction(value));
+                  },
+                ),
+              ),
+            if (_controlsVisible && pdfControls != null)
+              Positioned(
+                left: 0,
+                right: sidePanelOpen ? sidePanelWidth : 0,
+                bottom: 0,
+                child: _ReaderControlsBar(
+                  controls: pdfControls,
+                  currentPage: currentPage,
+                  pageCount: pageCount,
+                  percent: percent,
+                  dragPage: _dragPage,
+                  onDragChanged: (value) => setState(() => _dragPage = value),
+                  onDragEnd: (value) async {
+                    setState(() => _dragPage = null);
+                    await pdfControls.goToPage(value.round());
+                  },
+                  onJump: () => _openJumpDialog(pageCount, currentPage),
+                ),
+              ),
+            if (selection != null &&
+                selection.isNotEmpty &&
+                popupAnchor != null &&
+                popupBounds != null)
+              Positioned.fill(
+                child: CustomSingleChildLayout(
+                  delegate: _SelectionPopupLayoutDelegate(
+                    anchor: popupAnchor,
+                    selectionBounds: popupSelectionBounds,
+                    bounds: popupBounds,
+                  ),
+                  child: SizedBox(
+                    width: popupWidth,
+                    child: _SelectionPopup(
+                      selection: selection,
+                      busy: _savingHighlight,
+                      onColor: (color, note) => unawaited(
+                        _createHighlightFromSelection(color, note: note),
+                      ),
+                      onCopy: () => unawaited(_copySelection()),
+                      onDictionary: () => unawaited(_openDictionary()),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1302,10 +1341,14 @@ class _ReaderTopBar extends StatelessWidget {
   const _ReaderTopBar({
     required this.title,
     required this.onBack,
+    this.book,
     this.actions = const [],
   });
 
+  static const double height = 56;
+
   final String title;
+  final BookDetails? book;
   final VoidCallback onBack;
   final List<Widget> actions;
 
@@ -1313,13 +1356,18 @@ class _ReaderTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final outline = theme.colorScheme.outline;
+    final book = this.book;
+    final showCover =
+        Theme.of(context).platform == TargetPlatform.android && book != null;
     return Container(
       key: const ValueKey('reader-top-bar'),
+      height: height,
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.space4,
         vertical: AppSpacing.space4,
       ),
       decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
         border: Border(
           bottom: BorderSide(color: outline, width: AppBorders.width),
         ),
@@ -1332,23 +1380,46 @@ class _ReaderTopBar extends StatelessWidget {
             onPressed: onBack,
             icon: const Icon(Icons.arrow_back, size: 20),
           ),
-          Container(
-            width: AppBorders.width,
-            height: AppSpacing.space24,
-            color: outline,
-          ),
-          const SizedBox(width: AppSpacing.space12),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.bookTitle.copyWith(
-                fontSize: 18,
-                color: theme.colorScheme.onSurface,
+          if (showCover) ...[
+            const SizedBox(width: AppSpacing.space4),
+            Semantics(
+              image: true,
+              label: '${book.title} cover',
+              child: SizedBox(
+                key: const ValueKey('reader-cover-thumbnail'),
+                width: 32,
+                height: 44,
+                child: ExcludeSemantics(
+                  child: BookCover(
+                    title: book.title,
+                    author: book.authorLine,
+                    coverPath: book.coverPath,
+                    seed: book.id,
+                  ),
+                ),
               ),
             ),
-          ),
+            const Spacer(),
+          ] else ...[
+            Container(
+              width: AppBorders.width,
+              height: AppSpacing.space24,
+              color: outline,
+            ),
+            const SizedBox(width: AppSpacing.space12),
+            Expanded(
+              child: Text(
+                title,
+                key: const ValueKey('reader-book-title'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.bookTitle.copyWith(
+                  fontSize: 18,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ],
           ...actions,
         ],
       ),
@@ -1859,7 +1930,12 @@ class _EpubSelectionOverlay extends StatefulWidget {
   });
 
   final ReaderSelectionLayout layout;
-  final void Function(ReaderSelectionHandle handle, Offset cssPoint) onAdjust;
+  final void Function(
+    ReaderSelectionHandle handle,
+    Offset cssPoint,
+    bool allowPageTurn,
+  )
+  onAdjust;
 
   @override
   State<_EpubSelectionOverlay> createState() => _EpubSelectionOverlayState();
@@ -1870,7 +1946,11 @@ class _EpubSelectionOverlayState extends State<_EpubSelectionOverlay> {
   static const double _handleXOffset = 10;
   static const double _handleYOffset = 12;
 
-  void _adjust(ReaderSelectionHandle handle, Offset globalPosition) {
+  void _adjust(
+    ReaderSelectionHandle handle,
+    Offset globalPosition, {
+    required bool allowPageTurn,
+  }) {
     final renderObject = _rootKey.currentContext?.findRenderObject();
     if (renderObject is! RenderBox || !renderObject.hasSize) return;
     final layout = widget.layout;
@@ -1883,7 +1963,11 @@ class _EpubSelectionOverlayState extends State<_EpubSelectionOverlay> {
         ? const Offset(-_handleXOffset, _handleYOffset)
         : const Offset(_handleXOffset, _handleYOffset);
     final anchor = local - offset;
-    widget.onAdjust(handle, Offset(anchor.dx / scaleX, anchor.dy / scaleY));
+    widget.onAdjust(
+      handle,
+      Offset(anchor.dx / scaleX, anchor.dy / scaleY),
+      allowPageTurn,
+    );
   }
 
   @override
@@ -1920,9 +2004,12 @@ class _EpubSelectionOverlayState extends State<_EpubSelectionOverlay> {
               child: Listener(
                 key: ValueKey('epub-selection-handle-${which.name}'),
                 behavior: HitTestBehavior.opaque,
-                onPointerDown: (event) => _adjust(which, event.position),
-                onPointerMove: (event) => _adjust(which, event.position),
-                onPointerUp: (event) => _adjust(which, event.position),
+                onPointerDown: (event) =>
+                    _adjust(which, event.position, allowPageTurn: false),
+                onPointerMove: (event) =>
+                    _adjust(which, event.position, allowPageTurn: true),
+                onPointerUp: (event) =>
+                    _adjust(which, event.position, allowPageTurn: false),
                 child: Center(
                   child: Container(
                     width: 24,

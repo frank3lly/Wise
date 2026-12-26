@@ -94,6 +94,17 @@ void main() {
         'reason': 'command',
       }) as EpubEngineClosed;
       expect(closed.reason, 'command');
+
+      final topEdge = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'pointerEdge',
+        'edge': 'top',
+      }) as EpubEnginePointerEdge;
+      expect(topEdge.edge, 'top');
+      final bottomEdge = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'pointerEdge',
+        'edge': 'bottom',
+      }) as EpubEnginePointerEdge;
+      expect(bottomEdge.edge, 'bottom');
     });
 
     test('recognises the internal pageReady handshake', () {
@@ -130,6 +141,8 @@ void main() {
         },
         {'type': 'error'},
         {'type': 'error', 'message': ''},
+        {'type': 'pointerEdge'},
+        {'type': 'pointerEdge', 'edge': 'left'},
       ]) {
         expect(
           EpubBridgeProtocol.tryDecodeEvent(payload),

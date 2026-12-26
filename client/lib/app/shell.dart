@@ -29,7 +29,15 @@ class AppShell extends ConsumerWidget {
     Icons.settings,
   ];
 
-  void _selectDestination(int index) {
+  void _selectDestination(
+    BuildContext context,
+    int index,
+    String? lastOpenedBookId,
+  ) {
+    if (index == 1 && lastOpenedBookId != null) {
+      GoRouter.of(context).push('/reader/$lastOpenedBookId?origin=reading');
+      return;
+    }
     navigationShell.goBranch(
       index,
       initialLocation: index == navigationShell.currentIndex,
@@ -67,8 +75,8 @@ class AppShell extends ConsumerWidget {
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= AppBreakpoints.medium;
         return isWide
-            ? _buildWide(context, counts)
-            : _buildCompact(context, counts);
+            ? _buildWide(context, counts, lastOpened?.id)
+            : _buildCompact(context, counts, lastOpened?.id);
       },
     );
   }
@@ -78,7 +86,11 @@ class AppShell extends ConsumerWidget {
     return '${(seconds / 60).round()}m';
   }
 
-  Widget _buildWide(BuildContext context, List<String?> counts) {
+  Widget _buildWide(
+    BuildContext context,
+    List<String?> counts,
+    String? lastOpenedBookId,
+  ) {
     final theme = Theme.of(context);
     final outline = theme.colorScheme.outline;
     final current = navigationShell.currentIndex;
@@ -142,7 +154,11 @@ class AppShell extends ConsumerWidget {
                         icon: _icons[index],
                         count: counts[index],
                         selected: current == index,
-                        onTap: () => _selectDestination(index),
+                        onTap: () => _selectDestination(
+                          context,
+                          index,
+                          lastOpenedBookId,
+                        ),
                       ),
                   ],
                 ),
@@ -165,7 +181,11 @@ class AppShell extends ConsumerWidget {
     );
   }
 
-  Widget _buildCompact(BuildContext context, List<String?> counts) {
+  Widget _buildCompact(
+    BuildContext context,
+    List<String?> counts,
+    String? lastOpenedBookId,
+  ) {
     final theme = Theme.of(context);
     final outline = theme.colorScheme.outline;
     final current = navigationShell.currentIndex;
@@ -190,7 +210,8 @@ class AppShell extends ConsumerWidget {
               children: [
                 BottomNavigationBar(
                   currentIndex: current,
-                  onTap: _selectDestination,
+                  onTap: (index) =>
+                      _selectDestination(context, index, lastOpenedBookId),
                   backgroundColor: theme.scaffoldBackgroundColor,
                   elevation: 0,
                   type: BottomNavigationBarType.fixed,

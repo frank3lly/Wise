@@ -586,7 +586,10 @@ void main() {
     expect(tracker!.isActive, isTrue);
     expect(scheduler.timers, hasLength(1));
 
-    await tester.tap(find.byKey(const ValueKey('fake-reader-surface')));
+    final surfaceRect = tester.getRect(
+      find.byKey(const ValueKey('fake-reader-surface')),
+    );
+    await tester.tapAt(Offset(surfaceRect.center.dx, surfaceRect.top + 100));
     await tester.pump();
     expect(scheduler.timers, hasLength(2));
     expect(scheduler.activeCount, 1);
@@ -828,13 +831,13 @@ void main() {
     expect(find.text('Page 1 / 12'), findsOneWidget);
   });
 
-  testWidgets('selection hint overlays without reflow in normal and Zen', (
+  testWidgets('selection hint and overlaid controls do not reflow the PDF', (
     tester,
   ) async {
     await seedBook(id: 'book');
     await pumpReader(tester, platform: TargetPlatform.android);
     final surface = find.byKey(const ValueKey('fake-reader-surface'));
-    final normalBefore = tester.getRect(surface);
+    final before = tester.getRect(surface);
     final selection = ReaderSelection([
       ReaderSelectionRange(
         locator: PdfLocator(page: 1, offsetX: 0, offsetY: 0, zoom: 1),
@@ -848,26 +851,27 @@ void main() {
       find.byKey(const ValueKey('reader-selection-popup')),
       findsOneWidget,
     );
-    expect(tester.getRect(surface), normalBefore);
+    expect(tester.getRect(surface), before);
 
     final clearRect = tester.getRect(surface);
-    await tester.tapAt(Offset(clearRect.left + 20, clearRect.top + 20));
+    await tester.tapAt(Offset(clearRect.left + 20, clearRect.center.dy));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
+
     final center = tester.getRect(surface).center;
     await tester.tapAt(center);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tapAt(center);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
+    expect(tester.getRect(surface), before);
 
-    final zenBefore = tester.getRect(surface);
     fake.emitSelection(selection);
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('reader-selection-popup')),
       findsOneWidget,
     );
-    expect(tester.getRect(surface), zenBefore);
+    expect(tester.getRect(surface), before);
     expect(tester.takeException(), isNull);
   });
 }

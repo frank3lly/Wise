@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -12,7 +12,6 @@ import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
-import 'package:wise/features/reading/domain/reading_locator.dart';
 import 'package:wise/features/reading/presentation/reader_providers.dart';
 import 'package:wise/features/reading/presentation/reader_screen.dart';
 
@@ -30,7 +29,7 @@ void main() {
   late FakeReaderDocumentController fake;
 
   setUp(() async {
-    root = await Directory.systemTemp.createTemp('wise_zen_');
+    root = await Directory.systemTemp.createTemp('wise_reader_controls_');
     storage = BookStorage(root);
     database = openTestDatabase();
     clock = TestClock();
@@ -119,98 +118,138 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('Zen button hides chrome and the restore control exits it', (
+  testWidgets('Windows controls overlay the surface and auto-hide', (
     tester,
   ) async {
     await pumpReader(tester, platform: TargetPlatform.windows);
+    final surface = find.byKey(const ValueKey('fake-reader-surface'));
     expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
-    expect(find.byKey(const ValueKey('reader-action-zen')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-action-zen')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
+    final before = tester.getRect(surface);
+    expect(before.height, tester.view.physicalSize.height);
 
-    await tester.tap(find.byKey(const ValueKey('reader-action-zen')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1800));
+    await tester.pump();
     expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
     expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
-    expect(find.byKey(const ValueKey('reader-zen-exit')), findsOneWidget);
-    expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+    expect(tester.getRect(surface), before);
     expect(tester.takeException(), isNull);
-
-    await tester.tap(find.byKey(const ValueKey('reader-zen-exit')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
-    expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
-    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
   });
 
-  testWidgets('Z toggles Zen and Esc exits while tracking stays running', (
+  testWidgets('Windows mouse near top or bottom edge reveals controls', (
     tester,
   ) async {
     await pumpReader(tester, platform: TargetPlatform.windows);
-    clock.advance(const Duration(seconds: 10));
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
-    expect(find.byKey(const ValueKey('reader-zen-exit')), findsOneWidget);
-
-    fake.emitPosition(PdfLocator(page: 3, offsetX: 0, offsetY: 0, zoom: 1));
+    await tester.pump(const Duration(milliseconds: 3200));
     await tester.pump();
-    clock.advance(const Duration(seconds: 5));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
-    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('reader-back')));
-    await tester.pumpAndSettle();
-    expect(find.text('Library route'), findsOneWidget);
-    final sessions = await readerRepository.getProgress('book');
-    expect(sessions!.percent, closeTo(3 / 12, 1e-9));
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: const Offset(400, 450));
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+
+    await gesture.moveTo(const Offset(400, 8));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+
+    await gesture.moveTo(const Offset(400, 450));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+
+    await gesture.moveTo(const Offset(400, 892));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Android double tap center toggles Zen without an icon', (
+  testWidgets('Android center tap toggles overlaid controls without Zen', (
     tester,
   ) async {
     await pumpReader(tester, platform: TargetPlatform.android);
     final surface = find.byKey(const ValueKey('fake-reader-surface'));
+    expect(find.byKey(const ValueKey('reader-action-zen')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
+    final before = tester.getRect(surface);
+    expect(
+      find.byKey(const ValueKey('reader-cover-thumbnail')),
+      findsOneWidget,
+    );
 
-    final center = tester.getRect(surface).center;
-    await tester.tapAt(center);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
-
-    await tester.tapAt(center);
-    await tester.pumpAndSettle();
+    await tester.tapAt(before.center);
+    await tester.pump();
     expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
     expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
-    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
-    expect(fake.goToPageCalls, isEmpty);
-    expect(fake.clearSelectionCalls, greaterThan(0));
-    expect(tester.takeException(), isNull);
+    expect(tester.getRect(surface), before);
 
-    final zenCenter = tester.getRect(surface).center;
-    await tester.tapAt(zenCenter);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tapAt(zenCenter);
-    await tester.pumpAndSettle();
+    await tester.tapAt(before.center);
+    await tester.pump();
     expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
-    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
+    expect(tester.getRect(surface), before);
+
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
+
+    await tester.tapAt(before.center);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
+
     expect(fake.goToPageCalls, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('compact Zen mode provides the floating restore control', (
+  testWidgets('Android header shows the cover instead of the book title', (
     tester,
   ) async {
+    await pumpReader(tester, platform: TargetPlatform.android);
+    expect(
+      find.byKey(const ValueKey('reader-cover-thumbnail')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-top-bar')),
+        matching: find.byKey(const ValueKey('reader-book-title')),
+      ),
+      findsNothing,
+    );
+
+    await pumpReader(tester, platform: TargetPlatform.windows);
+    expect(find.byKey(const ValueKey('reader-cover-thumbnail')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-book-title')), findsOneWidget);
+  });
+
+  testWidgets('compact controls still fit while overlaid', (tester) async {
     await pumpReader(
       tester,
       size: const Size(360, 800),
       platform: TargetPlatform.windows,
     );
-    await tester.tap(find.byKey(const ValueKey('reader-action-zen')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
-    expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
-    expect(find.byKey(const ValueKey('reader-zen-exit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
   });
 }

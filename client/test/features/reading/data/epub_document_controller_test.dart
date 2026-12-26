@@ -348,7 +348,30 @@ void main() {
     await pumpEventQueue();
 
     await controller.adjustSelection('end', 120.5, 240.25);
-    expect(bridge.adjustSelectionCalls, [('end', 120.5, 240.25)]);
+    await controller.adjustSelection('start', 10, 20, allowPageTurn: false);
+    expect(bridge.adjustSelectionCalls, [
+      ('end', 120.5, 240.25),
+      ('start', 10.0, 20.0),
+    ]);
+    expect(bridge.adjustSelectionAllowPageTurnCalls, [true, false]);
+  });
+
+  test('forwards desktop pointer edges to the reader', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    bridge.emitReady();
+    await pumpEventQueue();
+    final edges = <String>[];
+    final subscription = controller.pointerEdgeStream.listen(
+      (event) => edges.add(event.edge),
+    );
+
+    bridge.emitPointerEdge('top');
+    bridge.emitPointerEdge('bottom');
+    await pumpEventQueue();
+
+    expect(edges, ['top', 'bottom']);
+    await subscription.cancel();
   });
 
   test('clears the selection through deselect and emits null', () async {

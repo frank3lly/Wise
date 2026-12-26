@@ -6,13 +6,19 @@ import '../../../design/tokens.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_scaffold.dart';
 import '../../library/data/library_providers.dart';
-import '../../library/presentation/widgets/continue_reading_card.dart';
 
-class ReadingScreen extends ConsumerWidget {
+class ReadingScreen extends ConsumerStatefulWidget {
   const ReadingScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ReadingScreen> createState() => _ReadingScreenState();
+}
+
+class _ReadingScreenState extends ConsumerState<ReadingScreen> {
+  String? _openingBookId;
+
+  @override
+  Widget build(BuildContext context) {
     final lastOpened = ref.watch(lastOpenedBookProvider);
 
     return SectionScaffold(
@@ -35,13 +41,21 @@ class ReadingScreen extends ConsumerWidget {
         ),
         data: (book) {
           if (book == null) return _ReadingEmpty();
-          return Padding(
-            padding: const EdgeInsets.all(AppSpacing.space24),
-            child: ContinueReadingCard(
-              book: book,
-              keyPrefix: 'reading',
-              cardKey: const ValueKey('reading-continue-card'),
-              buttonKey: const ValueKey('continue-reading'),
+          if (_openingBookId != book.id) {
+            _openingBookId = book.id;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              GoRouter.of(context).go('/reader/${book.id}?origin=reading');
+            });
+          }
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(AppSpacing.space32),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 1.5),
+              ),
             ),
           );
         },

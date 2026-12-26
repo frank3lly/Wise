@@ -95,6 +95,7 @@ void main() {
     ReaderSurfaceBuilder? surfaceBuilder,
     ReadingSessionTrackerFactory? sessionTrackerFactory,
     DictionaryService? dictionaryServiceOverride,
+    TargetPlatform? platform,
   }) {
     final router = GoRouter(
       initialLocation: '/reader/$bookId',
@@ -148,7 +149,12 @@ void main() {
               },
         ),
       ],
-      child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
+      child: MaterialApp.router(
+        theme: platform == null
+            ? AppTheme.dark
+            : AppTheme.dark.copyWith(platform: platform),
+        routerConfig: router,
+      ),
     );
   }
 
@@ -162,6 +168,7 @@ void main() {
     ReaderSurfaceBuilder? surfaceBuilder,
     ReadingSessionTrackerFactory? sessionTrackerFactory,
     DictionaryService? dictionaryServiceOverride,
+    TargetPlatform? platform,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
@@ -177,6 +184,7 @@ void main() {
         surfaceBuilder: surfaceBuilder,
         sessionTrackerFactory: sessionTrackerFactory,
         dictionaryServiceOverride: dictionaryServiceOverride,
+        platform: platform,
       ),
     );
     if (settle) {
@@ -188,7 +196,7 @@ void main() {
     final rect = tester.getRect(
       find.byKey(const ValueKey('fake-epub-surface')),
     );
-    await tester.tapAt(Offset(rect.left + 20, rect.top + 20));
+    await tester.tapAt(Offset(rect.left + 20, rect.center.dy));
     await tester.pumpAndSettle();
   }
 
@@ -500,27 +508,52 @@ void main() {
     expect(find.text('This book has no table of contents.'), findsOneWidget);
   });
 
-  testWidgets('Zen mode reapplies the EPUB style with minimal margins', (
+  testWidgets(
+    'EPUB controls overlay without restyling and hide automatically',
+    (tester) async {
+      await seedEpub();
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      await pumpReader(
+        tester,
+        size: const Size(360, 800),
+        platform: TargetPlatform.windows,
+      );
+      expect(fakeEpub.applyStyleCalls, isNotEmpty);
+      expect(fakeEpub.applyStyleCalls.last.zen, isFalse);
+      expect(find.byKey(const ValueKey('reader-action-zen')), findsNothing);
+      expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
+      final surface = find.byKey(const ValueKey('fake-epub-surface'));
+      final before = tester.getRect(surface);
+      final styleCalls = fakeEpub.applyStyleCalls.length;
+
+      await tester.pump(const Duration(milliseconds: 3200));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+      expect(find.byKey(const ValueKey('epub-controls')), findsNothing);
+      expect(tester.getRect(surface), before);
+      expect(fakeEpub.applyStyleCalls.length, styleCalls);
+    },
+  );
+
+  testWidgets('Windows EPUB pointer edge reveals overlaid controls', (
     tester,
   ) async {
     await seedEpub();
     fakeEpub = FakeEpubDocumentController(isReady: true);
-    await pumpReader(tester, size: const Size(360, 800));
-    expect(fakeEpub.applyStyleCalls.last.zen, isFalse);
+    await pumpReader(tester, platform: TargetPlatform.windows);
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('epub-controls')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('reader-action-zen')));
-    await tester.pumpAndSettle();
-    expect(fakeEpub.applyStyleCalls.last.zen, isTrue);
-    expect(find.byKey(const ValueKey('reader-zen-exit')), findsNothing);
+    fakeEpub.emitPointerEdge('bottom');
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('epub-controls')), findsOneWidget);
 
-    final center = tester
-        .getRect(find.byKey(const ValueKey('fake-epub-surface')))
-        .center;
-    await tester.tapAt(center);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tapAt(center);
-    await tester.pumpAndSettle();
-    expect(fakeEpub.applyStyleCalls.last.zen, isFalse);
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('epub-controls')), findsNothing);
   });
 
   testWidgets('Style panel is EPUB-only, applies changes and persists them', (

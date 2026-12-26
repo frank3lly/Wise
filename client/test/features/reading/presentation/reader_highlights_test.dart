@@ -189,7 +189,7 @@ void main() {
     final rect = tester.getRect(
       find.byKey(const ValueKey('fake-reader-surface')),
     );
-    await tester.tapAt(Offset(rect.left + 20, rect.top + 20));
+    await tester.tapAt(Offset(rect.left + 20, rect.center.dy));
     await tester.pumpAndSettle();
   }
 

@@ -1061,6 +1061,23 @@ export class Paginator extends HTMLElement {
     resetNavigation() {
         this.#locked = false
     }
+    async scrollForSelection(dir) {
+        if (this.#locked || this.scrolled || !dir) return false
+        const totalPages = Math.max(1, this.pages - 2)
+        const currentPage = Math.max(1, Math.min(totalPages, this.page))
+        const targetPage = currentPage + dir
+        if (targetPage < 1 || targetPage > totalPages) return false
+        this.#locked = true
+        try {
+            await this.#scrollToPage(targetPage, 'page', false)
+            return true
+        } catch (error) {
+            console.warn('Selection page scroll failed', error)
+            return false
+        } finally {
+            this.#locked = false
+        }
+    }
     async goTo(target) {
         if (this.#locked) return
         this.#locked = true

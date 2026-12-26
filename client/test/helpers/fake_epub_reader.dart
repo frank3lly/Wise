@@ -77,6 +77,8 @@ class FakeEpubDocumentController extends ChangeNotifier
       StreamController<Highlight>.broadcast();
   final StreamController<String> _selectionRejectedController =
       StreamController<String>.broadcast();
+  final StreamController<EpubEnginePointerEdge> _pointerEdgeController =
+      StreamController<EpubEnginePointerEdge>.broadcast();
 
   @override
   BookFormat get format => BookFormat.epub;
@@ -134,6 +136,10 @@ class FakeEpubDocumentController extends ChangeNotifier
   @override
   Stream<String> get selectionRejectedStream =>
       _selectionRejectedController.stream;
+
+  @override
+  Stream<EpubEnginePointerEdge> get pointerEdgeStream =>
+      _pointerEdgeController.stream;
 
   @override
   ReaderSelection? get selection => _selection;
@@ -217,8 +223,19 @@ class FakeEpubDocumentController extends ChangeNotifier
   }
 
   @override
-  Future<void> adjustSelection(String handle, double x, double y) async {
+  Future<void> adjustSelection(
+    String handle,
+    double x,
+    double y, {
+    bool allowPageTurn = true,
+  }) async {
     adjustSelectionCalls.add((handle, x, y));
+  }
+
+  void emitPointerEdge(String edge) {
+    if (!disposed && !_pointerEdgeController.isClosed) {
+      _pointerEdgeController.add(EpubEnginePointerEdge(edge: edge));
+    }
   }
 
   void emitPosition({
@@ -263,6 +280,7 @@ class FakeEpubDocumentController extends ChangeNotifier
     _commitController.close();
     _highlightTapController.close();
     _selectionRejectedController.close();
+    _pointerEdgeController.close();
     super.dispose();
   }
 }

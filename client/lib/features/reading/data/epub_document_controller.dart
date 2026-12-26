@@ -46,8 +46,16 @@ abstract interface class EpubReaderControls {
   /// Emits a user-facing message when a selection cannot be highlighted.
   Stream<String> get selectionRejectedStream;
 
+  /// Emits when the mouse reaches the top or bottom reader edge on desktop.
+  Stream<EpubEnginePointerEdge> get pointerEdgeStream;
+
   /// Moves one end of the custom EPUB selection to viewport CSS coordinates.
-  Future<void> adjustSelection(String handle, double x, double y);
+  Future<void> adjustSelection(
+    String handle,
+    double x,
+    double y, {
+    bool allowPageTurn = true,
+  });
 }
 
 /// [ReaderDocumentController] backed by the loopback EPUB WebView bridge.
@@ -80,6 +88,8 @@ class EpubDocumentController extends ChangeNotifier
       StreamController<Highlight>.broadcast();
   final StreamController<String> _selectionRejectedController =
       StreamController<String>.broadcast();
+  final StreamController<EpubEnginePointerEdge> _pointerEdgeController =
+      StreamController<EpubEnginePointerEdge>.broadcast();
 
   ReaderPosition? _position;
   ReaderSelection? _selection;
@@ -136,6 +146,10 @@ class EpubDocumentController extends ChangeNotifier
       _selectionRejectedController.stream;
 
   @override
+  Stream<EpubEnginePointerEdge> get pointerEdgeStream =>
+      _pointerEdgeController.stream;
+
+  @override
   bool get canGoNext => isReady && _fraction != null && _fraction! < 1.0 - 1e-9;
 
   @override
@@ -178,6 +192,10 @@ class EpubDocumentController extends ChangeNotifier
         _handleAnnotationTap(event);
       case EpubEngineSelectionRejected():
         _handleSelectionRejected(event);
+      case EpubEnginePointerEdge():
+        if (!_pointerEdgeController.isClosed) {
+          _pointerEdgeController.add(event);
+        }
       case EpubEngineError():
         _lastError = event.message;
         _completePendingRestore();
@@ -458,10 +476,15 @@ class EpubDocumentController extends ChangeNotifier
   }
 
   @override
-  Future<void> adjustSelection(String handle, double x, double y) async {
+  Future<void> adjustSelection(
+    String handle,
+    double x,
+    double y, {
+    bool allowPageTurn = true,
+  }) async {
     if (_disposed) return;
     try {
-      await _bridge.adjustSelection(handle, x, y);
+      await _bridge.adjustSelection(handle, x, y, allowPageTurn: allowPageTurn);
     } catch (_) {
       // Selection adjustment failures leave the current range in place.
     }
@@ -509,6 +532,9 @@ class EpubDocumentController extends ChangeNotifier
     }
     if (!_selectionRejectedController.isClosed) {
       unawaited(_selectionRejectedController.close());
+    }
+    if (!_pointerEdgeController.isClosed) {
+      unawaited(_pointerEdgeController.close());
     }
     _highlights = const [];
     _annotations = const [];

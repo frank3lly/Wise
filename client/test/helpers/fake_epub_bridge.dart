@@ -21,6 +21,7 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   int previousPageCalls = 0;
   int requestTocCalls = 0;
   final List<(String, double, double)> adjustSelectionCalls = [];
+  final List<bool> adjustSelectionAllowPageTurnCalls = [];
   int deselectCalls = 0;
   int disposeCalls = 0;
   bool disposed = false;
@@ -99,8 +100,14 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   }
 
   @override
-  Future<void> adjustSelection(String handle, double x, double y) async {
+  Future<void> adjustSelection(
+    String handle,
+    double x,
+    double y, {
+    bool allowPageTurn = true,
+  }) async {
     adjustSelectionCalls.add((handle, x, y));
+    adjustSelectionAllowPageTurnCalls.add(allowPageTurn);
   }
 
   void emitReady({
@@ -141,6 +148,11 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
         pageCount: pageCount,
       ),
     );
+  }
+
+  void emitPointerEdge(String edge) {
+    if (disposed) return;
+    _events.add(EpubEnginePointerEdge(edge: edge));
   }
 
   void emitError(String message, {String? command}) {

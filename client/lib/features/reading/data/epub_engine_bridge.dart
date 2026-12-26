@@ -265,6 +265,14 @@ class EpubEngineClosed extends EpubEngineEvent {
   final String? reason;
 }
 
+/// The mouse reached the top or bottom reader edge on desktop.
+class EpubEnginePointerEdge extends EpubEngineEvent {
+  const EpubEnginePointerEdge({required this.edge});
+
+  /// Either `top` or `bottom`.
+  final String edge;
+}
+
 /// Capability for a bridge that owns a loopback host and can produce the book
 /// URL used by the open command.
 abstract interface class EpubBookUrlProvider {
@@ -302,7 +310,12 @@ abstract interface class EpubEngineBridge {
 
   Future<void> deselect();
 
-  Future<void> adjustSelection(String handle, double x, double y);
+  Future<void> adjustSelection(
+    String handle,
+    double x,
+    double y, {
+    bool allowPageTurn = true,
+  });
 
   void dispose();
 }
@@ -448,6 +461,7 @@ abstract final class EpubBridgeProtocol {
         'selection' => _decodeSelection(map),
         'selectionRejected' => _decodeSelectionRejected(map),
         'annotationTap' => _decodeAnnotationTap(map),
+        'pointerEdge' => _decodePointerEdge(map),
         'error' => _decodeError(map),
         'closed' => _decodeClosed(map),
         _ => null,
@@ -717,6 +731,14 @@ abstract final class EpubBridgeProtocol {
           ? sectionIndex.toInt()
           : null,
     );
+  }
+
+  static EpubEnginePointerEdge _decodePointerEdge(Map<String, dynamic> map) {
+    final edge = map['edge'];
+    if (edge != 'top' && edge != 'bottom') {
+      throw const FormatException('Invalid pointer edge payload.');
+    }
+    return EpubEnginePointerEdge(edge: edge as String);
   }
 
   static EpubEngineError _decodeError(Map<String, dynamic> map) {
