@@ -37,7 +37,7 @@ class DictionaryLookupDialog extends StatefulWidget {
 }
 
 class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
-  late Future<DictionaryLookupResult> _future;
+  late Future<List<DictionaryLookupResult>> _future;
 
   @override
   void initState() {
@@ -45,8 +45,8 @@ class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
     _future = _lookup();
   }
 
-  Future<DictionaryLookupResult> _lookup() {
-    return widget.service.lookup(
+  Future<List<DictionaryLookupResult>> _lookup() {
+    return widget.service.lookupSelection(
       widget.selectionText,
       languageHint: widget.languageHint,
     );
@@ -99,7 +99,7 @@ class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
               color: theme.colorScheme.outline,
             ),
             Flexible(
-              child: FutureBuilder<DictionaryLookupResult>(
+              child: FutureBuilder<List<DictionaryLookupResult>>(
                 future: _future,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) {
@@ -115,40 +115,59 @@ class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
                       onRetry: _retry,
                     );
                   }
-                  final result = snapshot.data!;
-                  switch (result.status) {
-                    case DictionaryLookupStatus.found:
-                      return _DictionaryResultView(result: result);
-                    case DictionaryLookupStatus.offline:
-                      return _DictionaryMessage(
-                        key: const ValueKey('dictionary-offline'),
-                        icon: Icons.wifi_off_rounded,
-                        message: 'To use this feature you need an internet connection.',
-                        foreground: foreground,
-                        muted: muted,
-                        onRetry: _retry,
-                      );
-                    case DictionaryLookupStatus.notFound:
-                      final term = result.term.trim();
-                      return _DictionaryMessage(
-                        key: const ValueKey('dictionary-not-found'),
-                        icon: Icons.menu_book_outlined,
-                        message: term.isEmpty
-                            ? 'No definition found for that selection.'
-                            : 'No definition found for “$term”.',
-                        foreground: foreground,
-                        muted: muted,
-                      );
-                    case DictionaryLookupStatus.error:
-                      return _DictionaryMessage(
-                        key: const ValueKey('dictionary-error'),
-                        icon: Icons.error_outline,
-                        message: 'The definition could not be loaded.',
-                        foreground: foreground,
-                        muted: muted,
-                        onRetry: _retry,
-                      );
+                  final results = snapshot.data!;
+                  if (results.isEmpty) {
+                    return _DictionaryMessage(
+                      key: const ValueKey('dictionary-not-found'),
+                      icon: Icons.menu_book_outlined,
+                      message: 'No definition found for that selection.',
+                      foreground: foreground,
+                      muted: muted,
+                    );
                   }
+                  if (results.every(
+                    (result) => result.status == DictionaryLookupStatus.offline,
+                  )) {
+                    return _DictionaryMessage(
+                      key: const ValueKey('dictionary-offline'),
+                      icon: Icons.wifi_off_rounded,
+                      message: 'To use this feature you need an internet connection.',
+                      foreground: foreground,
+                      muted: muted,
+                      onRetry: _retry,
+                    );
+                  }
+                  if (results.every(
+                    (result) => result.status == DictionaryLookupStatus.error,
+                  )) {
+                    return _DictionaryMessage(
+                      key: const ValueKey('dictionary-error'),
+                      icon: Icons.error_outline,
+                      message: 'The definition could not be loaded.',
+                      foreground: foreground,
+                      muted: muted,
+                      onRetry: _retry,
+                    );
+                  }
+                  if (results.every(
+                    (result) =>
+                        result.status == DictionaryLookupStatus.notFound,
+                  )) {
+                    final terms = results
+                        .map((result) => result.term.trim())
+                        .where((term) => term.isNotEmpty)
+                        .join(', ');
+                    return _DictionaryMessage(
+                      key: const ValueKey('dictionary-not-found'),
+                      icon: Icons.menu_book_outlined,
+                      message: terms.isEmpty
+                          ? 'No definition found for that selection.'
+                          : 'No definition found for “$terms”.',
+                      foreground: foreground,
+                      muted: muted,
+                    );
+                  }
+                  return _DictionaryResultsView(results: results);
                 },
               ),
             ),
@@ -187,9 +206,40 @@ class _DictionaryLoading extends StatelessWidget {
   }
 }
 
-class _DictionaryResultView extends StatelessWidget {
-  const _DictionaryResultView({required this.result});
+class _DictionaryResultsView extends StatelessWidget {
+  const _DictionaryResultsView({required this.results});
 
+  final List<DictionaryLookupResult> results;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final outline = theme.colorScheme.outline;
+    return SingleChildScrollView(
+      key: const ValueKey('dictionary-result'),
+      padding: const EdgeInsets.all(AppSpacing.space16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < results.length; index++) ...[
+            if (index > 0)
+              Divider(
+                height: AppSpacing.space24,
+                thickness: AppBorders.width,
+                color: outline,
+              ),
+            _DictionaryTermResult(index: index, result: results[index]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DictionaryTermResult extends StatelessWidget {
+  const _DictionaryTermResult({required this.index, required this.result});
+
+  final int index;
   final DictionaryLookupResult result;
 
   @override
@@ -198,77 +248,119 @@ class _DictionaryResultView extends StatelessWidget {
     final foreground = theme.colorScheme.onSurface;
     final muted = theme.colorScheme.onSurfaceVariant;
     final outline = theme.colorScheme.outline;
-    return SingleChildScrollView(
-      key: const ValueKey('dictionary-result'),
-      padding: const EdgeInsets.all(AppSpacing.space16),
-      child: Column(
+    final wordKey = index == 0
+        ? const ValueKey('dictionary-word')
+        : ValueKey('dictionary-word-$index');
+    final languageKey = index == 0
+        ? const ValueKey('dictionary-language')
+        : ValueKey('dictionary-language-$index');
+
+    Widget wordHeader() => Text(
+      result.term,
+      key: wordKey,
+      style: AppTypography.bookTitle.copyWith(
+        fontSize: index == 0 ? 24 : 21,
+        height: 1.2,
+        color: foreground,
+      ),
+    );
+
+    if (result.status == DictionaryLookupStatus.notFound) {
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          wordHeader(),
+          const SizedBox(height: AppSpacing.space8),
           Text(
-            result.term,
-            key: const ValueKey('dictionary-word'),
-            style: AppTypography.bookTitle.copyWith(
-              fontSize: 24,
-              height: 1.2,
-              color: foreground,
-            ),
+            'No definition found.',
+            style: AppTypography.small.copyWith(color: muted),
           ),
-          if (result.languageName != null) ...[
-            const SizedBox(height: AppSpacing.space4),
-            Text(
-              result.languageName!.toUpperCase(),
-              key: const ValueKey('dictionary-language'),
-              style: AppTypography.meta.copyWith(
-                color: muted,
-                letterSpacing: 2,
-              ),
-            ),
-          ],
-          for (final entry in result.entries) ...[
-            const SizedBox(height: AppSpacing.space16),
-            Text(
-              entry.partOfSpeech.toUpperCase(),
-              style: AppTypography.meta.copyWith(
-                color: muted,
-                letterSpacing: 2,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.space8),
-            for (var index = 0; index < entry.definitions.length; index++) ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.space8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 22,
-                      child: Text(
-                        '${index + 1}.',
-                        style: AppTypography.small.copyWith(color: muted),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        entry.definitions[index],
-                        style: AppTypography.body.copyWith(
-                          color: foreground,
-                          fontSize: 15,
-                          height: 1.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            Divider(
-              height: AppSpacing.space16,
-              thickness: AppBorders.width,
-              color: outline,
-            ),
-          ],
         ],
-      ),
+      );
+    }
+    if (result.status == DictionaryLookupStatus.offline) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          wordHeader(),
+          const SizedBox(height: AppSpacing.space8),
+          Text(
+            'To use this feature you need an internet connection.',
+            style: AppTypography.small.copyWith(color: muted),
+          ),
+        ],
+      );
+    }
+    if (result.status == DictionaryLookupStatus.error) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          wordHeader(),
+          const SizedBox(height: AppSpacing.space8),
+          Text(
+            'The definition could not be loaded.',
+            style: AppTypography.small.copyWith(color: muted),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        wordHeader(),
+        if (result.languageName != null) ...[
+          const SizedBox(height: AppSpacing.space4),
+          Text(
+            result.languageName!.toUpperCase(),
+            key: languageKey,
+            style: AppTypography.meta.copyWith(color: muted, letterSpacing: 2),
+          ),
+        ],
+        for (final entry in result.entries) ...[
+          const SizedBox(height: AppSpacing.space16),
+          Text(
+            entry.partOfSpeech.toUpperCase(),
+            style: AppTypography.meta.copyWith(color: muted, letterSpacing: 2),
+          ),
+          const SizedBox(height: AppSpacing.space8),
+          for (
+            var defIndex = 0;
+            defIndex < entry.definitions.length;
+            defIndex++
+          )
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.space8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 22,
+                    child: Text(
+                      '${defIndex + 1}.',
+                      style: AppTypography.small.copyWith(color: muted),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      entry.definitions[defIndex],
+                      style: AppTypography.body.copyWith(
+                        color: foreground,
+                        fontSize: 15,
+                        height: 1.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Divider(
+            height: AppSpacing.space16,
+            thickness: AppBorders.width,
+            color: outline,
+          ),
+        ],
+      ],
     );
   }
 }

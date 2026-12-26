@@ -265,6 +265,22 @@ void main() {
     expect((progress!.locator as PdfLocator).page, 4);
   });
 
+  testWidgets('finishing the last PDF page marks the book as finished', (
+    tester,
+  ) async {
+    await seedBook(id: 'book');
+    await pumpReader(tester);
+    expect((await repository.getBook('book'))!.status, ReadingStatus.reading);
+
+    fake.emitPosition(PdfLocator(page: 12, offsetX: 0, offsetY: 0, zoom: 1));
+    await tester.pump();
+    await tester.pump();
+
+    final book = await repository.getBook('book');
+    expect(book!.status, ReadingStatus.finished);
+    expect(book.finishedAt, isNotNull);
+  });
+
   testWidgets('shows a not-found state for a missing book', (tester) async {
     await pumpReader(tester, bookId: 'missing');
 

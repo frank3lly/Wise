@@ -80,6 +80,11 @@ void main() {
           builder: (context, state) =>
               const Scaffold(body: Text('Library route')),
         ),
+        GoRoute(
+          path: '/library/:bookId',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Details route')),
+        ),
       ],
     );
     await tester.pumpWidget(
@@ -140,7 +145,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Windows mouse near top or bottom edge reveals controls', (
+  testWidgets('Windows edge hover reveals controls and keeps them visible', (
     tester,
   ) async {
     await pumpReader(tester, platform: TargetPlatform.windows);
@@ -159,18 +164,26 @@ void main() {
     expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pump(const Duration(seconds: 5));
     await tester.pump();
-    expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
 
     await gesture.moveTo(const Offset(400, 450));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 3200));
     await tester.pump();
     expect(find.byKey(const ValueKey('reader-top-bar')), findsNothing);
 
     await gesture.moveTo(const Offset(400, 892));
     await tester.pump();
     expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('reader-controls')), findsOneWidget);
 
+    await gesture.moveTo(const Offset(400, 450));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 3200));
     await tester.pump();
     expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
@@ -235,8 +248,30 @@ void main() {
     );
 
     await pumpReader(tester, platform: TargetPlatform.windows);
-    expect(find.byKey(const ValueKey('reader-cover-thumbnail')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('reader-cover-thumbnail')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('reader-book-title')), findsOneWidget);
+  });
+
+  testWidgets('tapping the reader cover opens book details', (tester) async {
+    await pumpReader(tester, platform: TargetPlatform.android);
+    await tester.tap(find.byKey(const ValueKey('reader-cover-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Details route'), findsOneWidget);
+  });
+
+  testWidgets('Windows cover and title both open book details', (tester) async {
+    await pumpReader(tester, platform: TargetPlatform.windows);
+    expect(
+      find.byKey(const ValueKey('reader-cover-thumbnail')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('reader-book-title')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-cover-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Details route'), findsOneWidget);
   });
 
   testWidgets('compact controls still fit while overlaid', (tester) async {

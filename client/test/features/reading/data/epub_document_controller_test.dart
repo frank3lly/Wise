@@ -356,6 +356,31 @@ void main() {
     expect(bridge.adjustSelectionAllowPageTurnCalls, [true, false]);
   });
 
+  test('resolves chapter labels for requested CFIs', () async {
+    controller = makeController();
+    await pumpEventQueue();
+    bridge.emitReady();
+    await pumpEventQueue();
+
+    final future = controller.resolveChapterLabels([
+      'epubcfi(/6/8!/4/2/1:0)',
+      'epubcfi(/6/10!/4/2/1:0)',
+    ]);
+    await pumpEventQueue();
+    expect(bridge.resolveChapterLabelsCalls, hasLength(1));
+    expect(bridge.resolveChapterLabelsCalls.single.$1, [
+      'epubcfi(/6/8!/4/2/1:0)',
+      'epubcfi(/6/10!/4/2/1:0)',
+    ]);
+    final requestId = bridge.resolveChapterLabelsCalls.single.$2;
+    bridge.emitChapterLabels({
+      'epubcfi(/6/8!/4/2/1:0)': 'Chapter III',
+      'epubcfi(/6/10!/4/2/1:0)': null,
+    }, requestId: requestId);
+
+    expect(await future, {'epubcfi(/6/8!/4/2/1:0)': 'Chapter III'});
+  });
+
   test('forwards desktop pointer edges to the reader', () async {
     controller = makeController();
     await pumpEventQueue();

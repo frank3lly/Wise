@@ -220,6 +220,31 @@ void main() {
     },
   );
 
+  test('markFinished marks once and preserves timestamps', () async {
+    await addBook(id: 'one', title: 'One');
+    await repository.markOpened('one');
+    final opened = await repository.getBook('one');
+    expect(opened!.status, ReadingStatus.reading);
+    final startedAt = opened.startedAt;
+
+    clock.advance();
+    await repository.markFinished('one');
+    final finished = await repository.getBook('one');
+    expect(finished!.status, ReadingStatus.finished);
+    expect(finished.startedAt, startedAt);
+    expect(finished.finishedAt, clock.current);
+    expect(finished.updatedAt, clock.current);
+
+    clock.advance();
+    await repository.markFinished('one');
+    final repeated = await repository.getBook('one');
+    expect(repeated!.status, ReadingStatus.finished);
+    expect(repeated.finishedAt, finished.finishedAt);
+    expect(repeated.updatedAt, finished.updatedAt);
+
+    await repository.markFinished('missing');
+  });
+
   test('rating changes persist and update the timestamp', () async {
     await addBook(id: 'one', title: 'One');
 

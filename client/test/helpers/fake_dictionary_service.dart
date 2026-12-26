@@ -8,6 +8,7 @@ class FakeDictionaryService implements DictionaryService {
       status: DictionaryLookupStatus.notFound,
     ),
     this.handler,
+    this.selectionHandler,
   });
 
   DictionaryLookupResult result;
@@ -16,8 +17,15 @@ class FakeDictionaryService implements DictionaryService {
     String? languageHint,
   )?
   handler;
+  Future<List<DictionaryLookupResult>> Function(
+    String selectionText,
+    String? languageHint,
+  )?
+  selectionHandler;
 
   final List<(String, String?)> calls = [];
+  final List<(String, String?)> selectionCalls = [];
+  final Map<String, DictionaryLookupResult> resultsByTerm = {};
 
   @override
   Future<DictionaryLookupResult> lookup(
@@ -27,6 +35,24 @@ class FakeDictionaryService implements DictionaryService {
     calls.add((selectionText, languageHint));
     final custom = handler;
     if (custom != null) return custom(selectionText, languageHint);
-    return result;
+    final term = extractDictionaryTerm(selectionText).toLowerCase();
+    return resultsByTerm[term] ?? result;
+  }
+
+  @override
+  Future<List<DictionaryLookupResult>> lookupSelection(
+    String selectionText, {
+    String? languageHint,
+  }) async {
+    selectionCalls.add((selectionText, languageHint));
+    final custom = selectionHandler;
+    if (custom != null) return custom(selectionText, languageHint);
+    final terms = extractDictionaryTerms(selectionText);
+    if (terms.isEmpty) {
+      return [await lookup(selectionText, languageHint: languageHint)];
+    }
+    return [
+      for (final term in terms) await lookup(term, languageHint: languageHint),
+    ];
   }
 }

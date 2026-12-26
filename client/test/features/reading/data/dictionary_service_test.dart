@@ -19,6 +19,26 @@ void main() {
     });
   });
 
+  group('extractDictionaryTerms', () {
+    test('extracts up to four words in order and ignores duplicates', () {
+      expect(extractDictionaryTerms('home of the free land'), [
+        'home',
+        'of',
+        'the',
+        'free',
+      ]);
+      expect(extractDictionaryTerms('home of the free'), [
+        'home',
+        'of',
+        'the',
+        'free',
+      ]);
+      expect(extractDictionaryTerms('one two'), ['one', 'two']);
+      expect(extractDictionaryTerms('home home HOME of'), ['home', 'of']);
+      expect(extractDictionaryTerms('  ...  '), isEmpty);
+    });
+  });
+
   group('normalizeDictionaryLanguage', () {
     test('maps language tags and names to dictionary codes', () {
       expect(normalizeDictionaryLanguage('es'), 'es');
@@ -220,6 +240,34 @@ void main() {
       expect(requested?.toString(), isNot(contains('%25')));
       expect(result.status, DictionaryLookupStatus.found);
       expect(result.languageName, 'Spanish');
+    });
+
+    test('looks up up to four words and returns one result per word', () async {
+      final requested = <String>[];
+      final service = WiktionaryDictionaryService(
+        fetch: (uri) async {
+          final word = uri.pathSegments.last;
+          requested.add(word);
+          return DictionaryHttpResponse(
+            statusCode: 200,
+            body:
+                '{"en":[{"partOfSpeech":"Word","definitions":[{"definition":"Meaning of $word."}]}]}',
+          );
+        },
+      );
+
+      final results = await service.lookupSelection(
+        'home of the free land',
+        languageHint: 'en',
+      );
+      expect(requested, ['home', 'of', 'the', 'free']);
+      expect(results.map((result) => result.term), [
+        'home',
+        'of',
+        'the',
+        'free',
+      ]);
+      expect(results.last.entries.single.definitions, ['Meaning of free.']);
     });
 
     test('retries a lowercase form after a 404', () async {

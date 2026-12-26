@@ -12,6 +12,9 @@ abstract interface class ReaderSearchSession {
 
   Future<void> goToPrevious();
 
+  /// Moves the reader to the currently selected match.
+  Future<void> goToMatch();
+
   /// Number of retained matches found so far.
   int get matchCount;
 

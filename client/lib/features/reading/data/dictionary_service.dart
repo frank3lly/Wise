@@ -50,6 +50,12 @@ abstract interface class DictionaryService {
     String selectionText, {
     String? languageHint,
   });
+
+  /// Looks up up to four words from [selectionText], in reading order.
+  Future<List<DictionaryLookupResult>> lookupSelection(
+    String selectionText, {
+    String? languageHint,
+  });
 }
 
 /// Looks up words through the free, keyless Wiktionary REST API.
@@ -68,15 +74,38 @@ class WiktionaryDictionaryService implements DictionaryService {
   Future<DictionaryLookupResult> lookup(
     String selectionText, {
     String? languageHint,
-  }) async {
+  }) {
     final term = extractDictionaryTerm(selectionText);
     if (term.isEmpty) {
-      return DictionaryLookupResult(
-        term: selectionText.trim(),
-        status: DictionaryLookupStatus.notFound,
+      return Future.value(
+        DictionaryLookupResult(
+          term: selectionText.trim(),
+          status: DictionaryLookupStatus.notFound,
+        ),
       );
     }
+    return _lookupTerm(term, normalizeDictionaryLanguage(languageHint));
+  }
+
+  @override
+  Future<List<DictionaryLookupResult>> lookupSelection(
+    String selectionText, {
+    String? languageHint,
+  }) {
+    final terms = extractDictionaryTerms(selectionText);
+    if (terms.isEmpty) {
+      return Future.value([
+        DictionaryLookupResult(
+          term: selectionText.trim(),
+          status: DictionaryLookupStatus.notFound,
+        ),
+      ]);
+    }
     final hint = normalizeDictionaryLanguage(languageHint);
+    return Future.wait([for (final term in terms) _lookupTerm(term, hint)]);
+  }
+
+  Future<DictionaryLookupResult> _lookupTerm(String term, String? hint) async {
     final attempts = <String>[term];
     final lower = term.toLowerCase();
     if (lower != term) attempts.add(lower);
@@ -163,16 +192,34 @@ class WiktionaryDictionaryService implements DictionaryService {
   }
 }
 
-/// Extracts the lookup word from a text selection.
-String extractDictionaryTerm(String selection) {
+final RegExp _dictionaryWordPattern = RegExp(
+  r"[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u0370-\u03FF]+"
+  r"(?:['’\-][A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u0370-\u03FF]+)*",
+  unicode: true,
+);
+
+/// Extracts up to [maxWords] words from a selection, in reading order.
+List<String> extractDictionaryTerms(String selection, {int maxWords = 4}) {
+  if (maxWords <= 0) return const [];
   final trimmed = selection.trim();
-  if (trimmed.isEmpty) return '';
-  final token = RegExp(
-    r"[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u0370-\u03FF]+"
-    r"(?:['’\-][A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u0370-\u03FF]+)*",
-    unicode: true,
-  ).firstMatch(trimmed);
-  return token?.group(0) ?? '';
+  if (trimmed.isEmpty) return const [];
+  final terms = <String>[];
+  final seen = <String>{};
+  for (final match in _dictionaryWordPattern.allMatches(trimmed)) {
+    final term = match.group(0);
+    if (term == null || term.isEmpty) continue;
+    if (seen.add(term.toLowerCase())) {
+      terms.add(term);
+    }
+    if (terms.length >= maxWords) break;
+  }
+  return List.unmodifiable(terms);
+}
+
+/// Extracts the first lookup word from a text selection.
+String extractDictionaryTerm(String selection) {
+  final terms = extractDictionaryTerms(selection, maxWords: 1);
+  return terms.isEmpty ? '' : terms.first;
 }
 
 /// Normalizes EPUB language metadata or a locale tag to a Wiktionary code.

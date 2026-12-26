@@ -105,6 +105,22 @@ void main() {
         'edge': 'bottom',
       }) as EpubEnginePointerEdge;
       expect(bottomEdge.edge, 'bottom');
+      final noneEdge = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'pointerEdge',
+        'edge': 'none',
+      }) as EpubEnginePointerEdge;
+      expect(noneEdge.edge, 'none');
+
+      final chapterLabels = EpubBridgeProtocol.tryDecodeEvent({
+        'type': 'chapterLabels',
+        'requestId': 4,
+        'labels': {
+          'epubcfi(/6/8!/4/2/1:0)': ' Chapter III ',
+          'epubcfi(/6/8!/4/2/1:8)': null,
+        },
+      }) as EpubEngineChapterLabels;
+      expect(chapterLabels.requestId, 4);
+      expect(chapterLabels.labels, {'epubcfi(/6/8!/4/2/1:0)': 'Chapter III'});
     });
 
     test('recognises the internal pageReady handshake', () {
@@ -143,6 +159,8 @@ void main() {
         {'type': 'error', 'message': ''},
         {'type': 'pointerEdge'},
         {'type': 'pointerEdge', 'edge': 'left'},
+        {'type': 'chapterLabels', 'requestId': 1},
+        {'type': 'chapterLabels', 'requestId': 1, 'labels': 'bad'},
       ]) {
         expect(
           EpubBridgeProtocol.tryDecodeEvent(payload),

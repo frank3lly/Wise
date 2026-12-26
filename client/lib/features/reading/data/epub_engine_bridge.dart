@@ -265,12 +265,25 @@ class EpubEngineClosed extends EpubEngineEvent {
   final String? reason;
 }
 
-/// The mouse reached the top or bottom reader edge on desktop.
+/// The mouse reached or left the top or bottom reader edge on desktop.
 class EpubEnginePointerEdge extends EpubEngineEvent {
   const EpubEnginePointerEdge({required this.edge});
 
-  /// Either `top` or `bottom`.
+  /// Either `top`, `bottom`, or `none`.
   final String edge;
+}
+
+/// Resolved chapter labels for annotation CFIs.
+class EpubEngineChapterLabels extends EpubEngineEvent {
+  const EpubEngineChapterLabels({
+    required this.requestId,
+    required this.labels,
+  });
+
+  final int? requestId;
+
+  /// Non-empty labels keyed by the requested CFI.
+  final Map<String, String> labels;
 }
 
 /// Capability for a bridge that owns a loopback host and can produce the book
@@ -315,6 +328,11 @@ abstract interface class EpubEngineBridge {
     double x,
     double y, {
     bool allowPageTurn = true,
+  });
+
+  Future<void> resolveChapterLabels(
+    List<String> cfis, {
+    required int requestId,
   });
 
   void dispose();
@@ -462,6 +480,7 @@ abstract final class EpubBridgeProtocol {
         'selectionRejected' => _decodeSelectionRejected(map),
         'annotationTap' => _decodeAnnotationTap(map),
         'pointerEdge' => _decodePointerEdge(map),
+        'chapterLabels' => _decodeChapterLabels(map),
         'error' => _decodeError(map),
         'closed' => _decodeClosed(map),
         _ => null,
@@ -735,10 +754,35 @@ abstract final class EpubBridgeProtocol {
 
   static EpubEnginePointerEdge _decodePointerEdge(Map<String, dynamic> map) {
     final edge = map['edge'];
-    if (edge != 'top' && edge != 'bottom') {
+    if (edge != 'top' && edge != 'bottom' && edge != 'none') {
       throw const FormatException('Invalid pointer edge payload.');
     }
     return EpubEnginePointerEdge(edge: edge as String);
+  }
+
+  static EpubEngineChapterLabels _decodeChapterLabels(
+    Map<String, dynamic> map,
+  ) {
+    final requestId = map['requestId'];
+    final rawLabels = map['labels'];
+    if (rawLabels is! Map) {
+      throw const FormatException('Invalid chapter labels payload.');
+    }
+    final labels = <String, String>{};
+    for (final entry in rawLabels.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (key is! String || key.isEmpty) continue;
+      if (value is String && value.trim().isNotEmpty) {
+        labels[key] = value.trim();
+      }
+    }
+    return EpubEngineChapterLabels(
+      requestId: requestId is num && requestId.isFinite
+          ? requestId.toInt()
+          : null,
+      labels: Map.unmodifiable(labels),
+    );
   }
 
   static EpubEngineError _decodeError(Map<String, dynamic> map) {

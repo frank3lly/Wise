@@ -291,6 +291,31 @@ class BookRepository {
     });
   }
 
+  /// Marks a book as finished once, preserving its reading timestamps.
+  ///
+  /// Calling this on an already finished or missing book is a no-op.
+  Future<void> markFinished(String id) async {
+    final now = _clock();
+    await _db.transaction(() async {
+      final current =
+          await (_db.select(_db.books)
+                ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
+              .getSingleOrNull();
+      if (current == null || current.status == ReadingStatus.finished) return;
+
+      await (_db.update(
+        _db.books,
+      )..where((book) => book.id.equals(id) & book.deletedAt.isNull())).write(
+        BooksCompanion(
+          status: const Value(ReadingStatus.finished),
+          startedAt: Value(current.startedAt ?? now),
+          finishedAt: Value(current.finishedAt ?? now),
+          updatedAt: Value(now),
+        ),
+      );
+    });
+  }
+
   /// Stores a rating from 0 to 5, or null for unrated.
   Future<void> updateRating(String id, int? rating) async {
     if (rating != null && (rating < 0 || rating > 5)) {

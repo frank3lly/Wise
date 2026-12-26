@@ -236,12 +236,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('reader-panel-tab-search')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('search-field')), findsOneWidget);
+    final initialSearchHeight = tester
+        .getSize(find.byKey(const ValueKey('reader-panel-sheet')))
+        .height;
+    expect(initialSearchHeight, closeTo(contentsHeight, 1));
+    expect(tester.takeException(), isNull);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('search-field')),
+      'needle',
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
     final searchHeight = tester
         .getSize(find.byKey(const ValueKey('reader-panel-sheet')))
         .height;
     expect(searchHeight, lessThan(contentsHeight));
     expect(searchHeight, lessThanOrEqualTo(260));
-    expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const ValueKey('reader-panel-close')));
     await tester.pumpAndSettle();
@@ -312,11 +323,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.nextCalls, 1);
     expect(find.text('3 / 5'), findsOneWidget);
+    expect(session.goToMatchCalls, 0);
 
     await tester.tap(find.byKey(const ValueKey('search-previous')));
     await tester.pumpAndSettle();
     expect(session.previousCalls, 1);
     expect(find.text('2 / 5'), findsOneWidget);
+    expect(session.goToMatchCalls, 0);
+
+    await tester.tap(find.byKey(const ValueKey('search-go-to-page')));
+    await tester.pumpAndSettle();
+    expect(session.goToMatchCalls, 1);
 
     await tester.tap(find.byKey(const ValueKey('search-clear')));
     await tester.pumpAndSettle();
@@ -405,6 +422,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('search-error')), findsOneWidget);
     expect(find.byKey(const ValueKey('fake-reader-surface')), findsOneWidget);
+  });
+
+  testWidgets('compact search go to page jumps and closes the sheet', (
+    tester,
+  ) async {
+    await seedBook();
+    await pumpReader(tester, size: const Size(360, 800));
+    await openPanel(tester, 'search');
+    final session = fake.createdSearchSessions.single;
+    await tester.enterText(
+      find.byKey(const ValueKey('search-field')),
+      'needle',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    session
+      ..matchCount = 2
+      ..currentIndex = 0
+      ..isComplete = true
+      ..emitChange();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('search-go-to-page')));
+    await tester.pumpAndSettle();
+
+    expect(session.goToMatchCalls, 1);
+    expect(find.byKey(const ValueKey('reader-panel-sheet')), findsNothing);
+    expect(fake.goToPageCalls, isEmpty);
   });
 
   testWidgets('closing the search panel clears and disposes the session', (

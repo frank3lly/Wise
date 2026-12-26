@@ -12,6 +12,7 @@ import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_details.dart';
 import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/library/domain/reading_status.dart';
 import 'package:wise/features/reading/data/dictionary_service.dart';
 import 'package:wise/features/reading/data/epub_document_controller.dart';
 import 'package:wise/features/reading/data/reader_preferences_repository.dart';
@@ -551,9 +552,71 @@ void main() {
     expect(find.byKey(const ValueKey('reader-top-bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('epub-controls')), findsOneWidget);
 
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('epub-controls')), findsOneWidget);
+
+    fakeEpub.emitPointerEdge('none');
+    await tester.pump();
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 3200));
     await tester.pump();
     expect(find.byKey(const ValueKey('epub-controls')), findsNothing);
+  });
+
+  testWidgets('finishing the last EPUB page marks the book as finished', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true, canGoNext: false);
+    await pumpReader(tester);
+    expect(
+      (await repository.getBook('book'))!.status,
+      isNot(ReadingStatus.finished),
+    );
+
+    fakeEpub.emitPosition(
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 1.0,
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final book = await repository.getBook('book');
+    expect(book!.status, ReadingStatus.finished);
+    expect(book.finishedAt, isNotNull);
+  });
+
+  testWidgets('EPUB highlights panel shows the resolved chapter label', (
+    tester,
+  ) async {
+    await seedEpub();
+    const cfi = 'epubcfi(/6/8!/4/2/1:0)';
+    final added = await readerRepository.addHighlights(
+      bookId: 'book',
+      drafts: [
+        HighlightDraft(
+          locator: EpubLocator(
+            cfi: cfi,
+            cfiRange: 'epubcfi(/6/8!/4/2,/1:0,/1:8)',
+            chapterIndex: 3,
+          ),
+          color: HighlightColor.yellow,
+          text: 'Chapter quote',
+        ),
+      ],
+    );
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    fakeEpub.chapterLabels[cfi] = 'Chapter III';
+    await pumpReader(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reader-action-highlights')));
+    await tester.pumpAndSettle();
+
+    final location = tester.widget<Text>(
+      find.byKey(ValueKey('highlight-location-${added.single.id}')),
+    );
+    expect(location.data, 'Chapter III');
   });
 
   testWidgets('Style panel is EPUB-only, applies changes and persists them', (

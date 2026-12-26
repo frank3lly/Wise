@@ -22,6 +22,7 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   int requestTocCalls = 0;
   final List<(String, double, double)> adjustSelectionCalls = [];
   final List<bool> adjustSelectionAllowPageTurnCalls = [];
+  final List<(List<String>, int)> resolveChapterLabelsCalls = [];
   int deselectCalls = 0;
   int disposeCalls = 0;
   bool disposed = false;
@@ -146,6 +147,27 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
         tocLabel: tocLabel,
         page: page,
         pageCount: pageCount,
+      ),
+    );
+  }
+
+  @override
+  Future<void> resolveChapterLabels(
+    List<String> cfis, {
+    required int requestId,
+  }) async {
+    resolveChapterLabelsCalls.add((List.of(cfis), requestId));
+  }
+
+  void emitChapterLabels(Map<String, String?> labels, {int? requestId}) {
+    if (disposed) return;
+    _events.add(
+      EpubEngineChapterLabels(
+        requestId: requestId,
+        labels: {
+          for (final entry in labels.entries)
+            if (entry.value != null) entry.key: entry.value!,
+        },
       ),
     );
   }

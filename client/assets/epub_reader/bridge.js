@@ -139,7 +139,8 @@ let bookPageEstimateLocalCount = null
 const CUSTOM_SELECTION_ENABLED = /Android/i.test(navigator.userAgent || '')
 let customSelection = null
 let desktopSelectionDrag = null
-let lastPointerEdgeEmit = 0
+let lastPointerEdgeState = null
+let chapterLabelCache = new Map()
 
 const SELECTION_EDGE_TOUCH = 20
 const SELECTION_EDGE_DESKTOP = 6
@@ -651,11 +652,10 @@ function forwardPointerEdge(event, doc = null) {
     }
     const top = y <= 72
     const bottom = y >= height - 96
-    if (!top && !bottom) return
-    const now = Date.now()
-    if (now - lastPointerEdgeEmit < 150) return
-    lastPointerEdgeEmit = now
-    emit('pointerEdge', { edge: top ? 'top' : 'bottom' })
+    const edge = top ? 'top' : bottom ? 'bottom' : 'none'
+    if (edge === lastPointerEdgeState) return
+    lastPointerEdgeState = edge
+    emit('pointerEdge', { edge })
 }
 
 function clearCustomSelection(emitEvent = true) {
@@ -1201,6 +1201,9 @@ function tearDownView() {
     annotations = new Map()
     annotationsByRange = new Map()
     customSelection = null
+    desktopSelectionDrag = null
+    lastPointerEdgeState = null
+    chapterLabelCache = new Map()
     lastStableCfi = null
     estimatedBookPageCount = null
     bookPageEstimateSection = null
@@ -1447,6 +1450,81 @@ function removeDebugHighlight(command) {
     }
 }
 
+async function resolveChapterLabels(command) {
+    const requestId = Number.isInteger(command?.requestId)
+        ? command.requestId
+        : null
+    const rawTargets = Array.isArray(command?.targets) ? command.targets : []
+    const targets = rawTargets.filter(
+        target => typeof target === 'string' && target.length > 0,
+    )
+    const labels = {}
+    if (!view?.book) {
+        emit('chapterLabels', { requestId, labels })
+        return
+    }
+    const docs = new Map()
+    try {
+        for (const content of view.renderer?.getContents?.() ?? []) {
+            if (Number.isInteger(content?.index) && content.doc) {
+                docs.set(content.index, content.doc)
+            }
+        }
+    } catch {
+        // Fall back to loading section documents as needed.
+    }
+    for (const target of targets) {
+        if (chapterLabelCache.has(target)) {
+            const cached = chapterLabelCache.get(target)
+            if (cached) labels[target] = cached
+            continue
+        }
+        let label = null
+        try {
+            const resolved = view.resolveNavigation(target)
+            const index = resolved?.index
+            const section = Number.isInteger(index)
+                ? view.book.sections?.[index]
+                : null
+            if (section) {
+                let doc = docs.get(index) ?? null
+                if (!doc && typeof section.createDocument === 'function') {
+                    doc = await section.createDocument()
+                    if (doc) docs.set(index, doc)
+                }
+                if (doc) {
+                    const anchor = resolved.anchor
+                    let range = typeof anchor === 'function'
+                        ? anchor(doc)
+                        : anchor
+                    if (range && typeof range.cloneRange !== 'function'
+                        && range.nodeType) {
+                        const element = range
+                        range = doc.createRange()
+                        if (element.nodeType === 1) {
+                            range.selectNodeContents(element)
+                        } else {
+                            range.selectNode(element)
+                        }
+                    }
+                    if (range && typeof range.cloneRange === 'function') {
+                        const tocItem = view.getProgressOf?.(index, range)?.tocItem
+                        const rawLabel = tocItem?.label
+                        if (typeof rawLabel === 'string' && rawLabel.trim()) {
+                            label = rawLabel.trim()
+                        }
+                    }
+                }
+            }
+        } catch (error) {
+            console.warn('chapter label resolution failed', error)
+        }
+        chapterLabelCache.set(target, label)
+        if (label) labels[target] = label
+    }
+    emit('chapterLabels', { requestId, labels })
+}
+
 const NAVIGATION_TIMEOUT_MS = 8000
 
 function withTimeout(promise, label, timeoutMs = NAVIGATION_TIMEOUT_MS) {
@@ -1535,6 +1613,9 @@ async function handleCommand(rawCommand) {
             if (customSelection) clearCustomSelection(false)
             if (view) view.deselect()
             clearSelectionState(true)
+            return
+        case 'resolveChapterLabels':
+            await resolveChapterLabels(command)
             return
         case 'addDebugHighlight':
             addDebugHighlight(command)

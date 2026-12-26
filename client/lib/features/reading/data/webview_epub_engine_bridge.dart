@@ -271,6 +271,18 @@ class WebViewEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   }
 
   @override
+  Future<void> resolveChapterLabels(
+    List<String> cfis, {
+    required int requestId,
+  }) {
+    return _sendCommand({
+      'type': 'resolveChapterLabels',
+      'requestId': requestId,
+      'targets': cfis,
+    });
+  }
+
+  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;

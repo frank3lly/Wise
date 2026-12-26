@@ -19,6 +19,7 @@ class PdfReaderSearchSession implements ReaderSearchSession {
 
   final StreamController<void> _changes = StreamController<void>.broadcast();
   String _query = '';
+  int? _selectedIndex;
   bool _disposed = false;
 
   @override
@@ -28,7 +29,7 @@ class PdfReaderSearchSession implements ReaderSearchSession {
   int get matchCount => _searcher.matches.length;
 
   @override
-  int? get currentIndex => _searcher.currentIndex;
+  int? get currentIndex => _selectedIndex;
 
   @override
   bool get isSearching => _searcher.isSearching;
@@ -84,10 +85,11 @@ class PdfReaderSearchSession implements ReaderSearchSession {
       return;
     }
     _query = trimmed;
+    _selectedIndex = null;
     _searcher.startTextSearch(
       trimmed,
       caseInsensitive: true,
-      goToFirstMatch: true,
+      goToFirstMatch: false,
       searchImmediately: true,
     );
     _notify();
@@ -97,6 +99,7 @@ class PdfReaderSearchSession implements ReaderSearchSession {
   void clear() {
     if (_disposed) return;
     _query = '';
+    _selectedIndex = null;
     _searcher.resetTextSearch();
     _notify();
   }
@@ -106,9 +109,9 @@ class PdfReaderSearchSession implements ReaderSearchSession {
     if (_disposed) return;
     final count = matchCount;
     if (count == 0) return;
-    final current = _searcher.currentIndex;
-    final nextIndex = current == null ? 0 : (current + 1) % count;
-    await _searcher.goToMatchOfIndex(nextIndex);
+    final current = _selectedIndex;
+    _selectedIndex = current == null ? 0 : (current + 1) % count;
+    _notify();
   }
 
   @override
@@ -116,14 +119,35 @@ class PdfReaderSearchSession implements ReaderSearchSession {
     if (_disposed) return;
     final count = matchCount;
     if (count == 0) return;
-    final current = _searcher.currentIndex;
-    final previousIndex = current == null ? count - 1 : (current - 1) % count;
-    await _searcher.goToMatchOfIndex(
-      previousIndex < 0 ? count - 1 : previousIndex,
-    );
+    final current = _selectedIndex;
+    _selectedIndex = current == null ? count - 1 : (current - 1) % count;
+    _notify();
+  }
+
+  @override
+  Future<void> goToMatch() async {
+    if (_disposed) return;
+    final count = matchCount;
+    if (count == 0) return;
+    final index = (_selectedIndex ?? 0).clamp(0, count - 1);
+    _selectedIndex = index;
+    try {
+      await _searcher.goToMatchOfIndex(index);
+    } catch (_) {
+      // A disappearing document leaves the reader on its current page.
+    }
+    if (!_disposed) _notify();
   }
 
   void _handleSearcherChanged() {
+    final count = _searcher.matches.length;
+    if (count == 0) {
+      _selectedIndex = null;
+    } else if (_selectedIndex == null) {
+      _selectedIndex = 0;
+    } else if (_selectedIndex! >= count) {
+      _selectedIndex = count - 1;
+    }
     _notify();
   }
 

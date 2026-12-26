@@ -56,6 +56,9 @@ abstract interface class EpubReaderControls {
     double y, {
     bool allowPageTurn = true,
   });
+
+  /// Resolves actual TOC chapter labels for EPUB CFIs.
+  Future<Map<String, String?>> resolveChapterLabels(List<String> cfis);
 }
 
 /// [ReaderDocumentController] backed by the loopback EPUB WebView bridge.
@@ -90,6 +93,8 @@ class EpubDocumentController extends ChangeNotifier
       StreamController<String>.broadcast();
   final StreamController<EpubEnginePointerEdge> _pointerEdgeController =
       StreamController<EpubEnginePointerEdge>.broadcast();
+  final Map<int, Completer<Map<String, String?>>> _labelRequests = {};
+  int _labelRequestId = 0;
 
   ReaderPosition? _position;
   ReaderSelection? _selection;
@@ -195,6 +200,15 @@ class EpubDocumentController extends ChangeNotifier
       case EpubEnginePointerEdge():
         if (!_pointerEdgeController.isClosed) {
           _pointerEdgeController.add(event);
+        }
+      case EpubEngineChapterLabels():
+        final requestId = event.requestId;
+        if (requestId == null) return;
+        final completer = _labelRequests.remove(requestId);
+        if (completer != null && !completer.isCompleted) {
+          completer.complete({
+            for (final cfi in event.labels.keys) cfi: event.labels[cfi],
+          });
         }
       case EpubEngineError():
         _lastError = event.message;
@@ -490,6 +504,33 @@ class EpubDocumentController extends ChangeNotifier
     }
   }
 
+  @override
+  Future<Map<String, String?>> resolveChapterLabels(List<String> cfis) async {
+    if (_disposed || cfis.isEmpty) return const {};
+    final unique = cfis.where((cfi) => cfi.isNotEmpty).toSet().toList();
+    if (unique.isEmpty) return const {};
+    final requestId = ++_labelRequestId;
+    final completer = Completer<Map<String, String?>>();
+    _labelRequests[requestId] = completer;
+    try {
+      await _bridge.resolveChapterLabels(unique, requestId: requestId);
+      final result = await completer.future.timeout(
+        const Duration(seconds: 6),
+        onTimeout: () {
+          _labelRequests.remove(requestId);
+          return const <String, String?>{};
+        },
+      );
+      return {
+        for (final cfi in unique)
+          if (result[cfi] case final label? when label.isNotEmpty) cfi: label,
+      };
+    } catch (_) {
+      _labelRequests.remove(requestId);
+      return const {};
+    }
+  }
+
   void _emitCommit() {
     if (!_commitController.isClosed) {
       _commitController.add(null);
@@ -536,6 +577,10 @@ class EpubDocumentController extends ChangeNotifier
     if (!_pointerEdgeController.isClosed) {
       unawaited(_pointerEdgeController.close());
     }
+    for (final completer in _labelRequests.values) {
+      if (!completer.isCompleted) completer.complete(const {});
+    }
+    _labelRequests.clear();
     _highlights = const [];
     _annotations = const [];
     super.dispose();

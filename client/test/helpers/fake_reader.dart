@@ -230,6 +230,7 @@ class FakeReaderSearchSession implements ReaderSearchSession {
   int clearCalls = 0;
   int nextCalls = 0;
   int previousCalls = 0;
+  int goToMatchCalls = 0;
   bool disposed = false;
 
   @override
@@ -312,6 +313,12 @@ class FakeReaderSearchSession implements ReaderSearchSession {
           : (currentIndex! - 1 + matchCount) % matchCount;
       emitChange();
     }
+  }
+
+  @override
+  Future<void> goToMatch() async {
+    goToMatchCalls++;
+    emitChange();
   }
 
   void emitChange() {

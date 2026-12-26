@@ -7,9 +7,18 @@ import '../../domain/reader_document_controller.dart';
 import '../../domain/reader_search_session.dart';
 
 class ReaderSearchPanel extends StatefulWidget {
-  const ReaderSearchPanel({super.key, required this.controller});
+  const ReaderSearchPanel({
+    super.key,
+    required this.controller,
+    this.compact = false,
+    this.onClosePanel,
+    this.onSearchStateChanged,
+  });
 
   final ReaderDocumentController controller;
+  final bool compact;
+  final VoidCallback? onClosePanel;
+  final ValueChanged<bool>? onSearchStateChanged;
 
   @override
   State<ReaderSearchPanel> createState() => _ReaderSearchPanelState();
@@ -21,6 +30,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
   StreamSubscription<void>? _changesSubscription;
   Timer? _debounce;
   bool _listeningToController = false;
+  bool _searchActive = false;
 
   @override
   void initState() {
@@ -98,19 +108,30 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     super.dispose();
   }
 
+  void _setSearchActive(bool active) {
+    if (_searchActive == active) return;
+    _searchActive = active;
+    widget.onSearchStateChanged?.call(active);
+  }
+
   void _onQueryChanged(String value) {
     _debounce?.cancel();
     _debounce = null;
     final query = value.trim();
     if (query.isEmpty) {
       _session?.clear();
+      _setSearchActive(false);
       setState(() {});
       return;
     }
     setState(() {});
     _debounce = Timer(const Duration(milliseconds: 250), () {
       if (!mounted) return;
-      _session?.start(query);
+      final session = _session;
+      if (session != null) {
+        session.start(query);
+        _setSearchActive(true);
+      }
       if (mounted) setState(() {});
     });
   }
@@ -121,8 +142,10 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     final query = value.trim();
     if (query.isEmpty) {
       _session?.clear();
-    } else {
-      _session?.start(query);
+      _setSearchActive(false);
+    } else if (_session != null) {
+      _session!.start(query);
+      _setSearchActive(true);
     }
     if (mounted) setState(() {});
   }
@@ -132,7 +155,15 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     _debounce = null;
     _queryController.clear();
     _session?.clear();
+    _setSearchActive(false);
     setState(() {});
+  }
+
+  Future<void> _goToMatch(ReaderSearchSession session) async {
+    await session.goToMatch();
+    if (widget.compact) {
+      widget.onClosePanel?.call();
+    }
   }
 
   @override
@@ -265,6 +296,29 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                   ),
                 ],
               ),
+            if (query.isNotEmpty && count > 0) ...[
+              const SizedBox(height: AppSpacing.space8),
+              OutlinedButton.icon(
+                key: const ValueKey('search-go-to-page'),
+                onPressed: () => unawaited(_goToMatch(session)),
+                icon: const Icon(Icons.my_location, size: 16),
+                label: const Text('Go to page'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: foreground,
+                  side: BorderSide(
+                    color: theme.colorScheme.outline,
+                    width: AppBorders.width,
+                  ),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(
+                      Radius.circular(AppRadii.none),
+                    ),
+                  ),
+                  minimumSize: const Size(48, 40),
+                  textStyle: AppTypography.small,
+                ),
+              ),
+            ],
             if (query.isNotEmpty && !searching && count == 0 && !unavailable)
               Text(
                 'No matches found in this book.',

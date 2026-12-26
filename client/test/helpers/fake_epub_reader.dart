@@ -62,6 +62,8 @@ class FakeEpubDocumentController extends ChangeNotifier
   int previousPageCalls = 0;
   int clearSelectionCalls = 0;
   final List<(String, double, double)> adjustSelectionCalls = [];
+  final Map<String, String?> chapterLabels = {};
+  final List<List<String>> resolveChapterLabelsCalls = [];
   int commitCount = 0;
   ReaderSearchSession? searchSession;
   Completer<void>? restoreGate;
@@ -232,6 +234,12 @@ class FakeEpubDocumentController extends ChangeNotifier
     adjustSelectionCalls.add((handle, x, y));
   }
 
+  @override
+  Future<Map<String, String?>> resolveChapterLabels(List<String> cfis) async {
+    resolveChapterLabelsCalls.add(List.of(cfis));
+    return {for (final cfi in cfis) cfi: chapterLabels[cfi]};
+  }
+
   void emitPointerEdge(String edge) {
     if (!disposed && !_pointerEdgeController.isClosed) {
       _pointerEdgeController.add(EpubEnginePointerEdge(edge: edge));
@@ -315,6 +323,7 @@ class FakeEpubSearchSession implements ReaderSearchSession {
   int clearCalls = 0;
   int nextCalls = 0;
   int previousCalls = 0;
+  int goToMatchCalls = 0;
   bool disposed = false;
 
   @override
@@ -358,6 +367,12 @@ class FakeEpubSearchSession implements ReaderSearchSession {
           ? matchCount - 1
           : (currentIndex! - 1 + matchCount) % matchCount;
     }
+    _notify();
+  }
+
+  @override
+  Future<void> goToMatch() async {
+    goToMatchCalls++;
     _notify();
   }
 

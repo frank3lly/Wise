@@ -7,6 +7,7 @@ import '../application/reading_session_tracker.dart';
 import '../data/dictionary_service.dart';
 import '../data/epub_document_controller.dart';
 import '../data/pdf_reader_document_controller.dart';
+import '../data/translation_service.dart';
 import '../data/reading_session_repository.dart';
 import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
@@ -60,6 +61,11 @@ final epubDocumentControllerBuilderProvider =
 /// Looks up dictionary definitions for the selected reader text.
 final dictionaryServiceProvider = Provider<DictionaryService>((ref) {
   return const WiktionaryDictionaryService();
+});
+
+/// Translates selected reader text.
+final translationServiceProvider = Provider<TranslationService>((ref) {
+  return const MyMemoryTranslationService();
 });
 
 /// The default format-aware document controller factory.

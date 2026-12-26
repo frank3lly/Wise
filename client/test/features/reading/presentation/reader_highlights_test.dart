@@ -14,6 +14,7 @@ import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/data/dictionary_service.dart';
+import 'package:wise/features/reading/data/translation_service.dart';
 import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reader_selection.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
@@ -23,6 +24,7 @@ import 'package:wise/features/reading/presentation/highlight_colors.dart';
 import 'package:wise/features/reading/presentation/widgets/reader_highlights_panel.dart';
 
 import '../../../helpers/fake_dictionary_service.dart';
+import '../../../helpers/fake_translation_service.dart';
 import '../../../helpers/fake_reader.dart';
 import '../../../helpers/reading_session_tracker_test_support.dart';
 import '../../../helpers/test_database.dart';
@@ -36,6 +38,7 @@ void main() {
   late ReaderRepository readerRepository;
   late FakeReaderDocumentController fake;
   late FakeDictionaryService dictionaryService;
+  late FakeTranslationService translationService;
   List<Highlight> renderedHighlights = [];
 
   setUp(() async {
@@ -47,6 +50,7 @@ void main() {
     readerRepository = ReaderRepository(database, clock: clock.call);
     fake = FakeReaderDocumentController();
     dictionaryService = FakeDictionaryService();
+    translationService = FakeTranslationService();
     renderedHighlights = [];
   });
 
@@ -133,6 +137,7 @@ void main() {
           (book, filePath) => fake,
         ),
         dictionaryServiceProvider.overrideWithValue(dictionaryService),
+        translationServiceProvider.overrideWithValue(translationService),
         readerSurfaceBuilderProvider.overrideWithValue(({
           required context,
           required controller,
@@ -372,8 +377,8 @@ void main() {
 
   testWidgets('dictionary icon shows loading and definitions', (tester) async {
     await seedBook();
-    final pending = Completer<DictionaryLookupResult>();
-    dictionaryService.handler = (selection, language) {
+    final pending = Completer<List<DictionaryLookupResult>>();
+    dictionaryService.selectionHandler = (selection, language) {
       expect(selection, 'Copy this line');
       expect(language, isNull);
       return pending.future;
@@ -388,8 +393,8 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('dictionary-loading')), findsOneWidget);
 
-    pending.complete(
-      const DictionaryLookupResult(
+    pending.complete(const [
+      DictionaryLookupResult(
         term: 'copy',
         status: DictionaryLookupStatus.found,
         languageName: 'English',
@@ -400,7 +405,7 @@ void main() {
           ),
         ],
       ),
-    );
+    ]);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('dictionary-dialog')), findsOneWidget);
     expect(find.byKey(const ValueKey('dictionary-result')), findsOneWidget);
@@ -409,6 +414,52 @@ void main() {
     expect(find.text('NOUN'), findsOneWidget);
     expect(find.text('A text prepared for printing.'), findsOneWidget);
   });
+
+  testWidgets(
+    'dictionary looks up up to four selected words in one scrollable popup',
+    (tester) async {
+      await seedBook();
+      for (final word in ['home', 'of', 'the', 'free']) {
+        dictionaryService.resultsByTerm[word] = DictionaryLookupResult(
+          term: word,
+          status: DictionaryLookupStatus.found,
+          languageName: 'English',
+          entries: [
+            DictionaryEntry(
+              partOfSpeech: 'Word',
+              definitions: ['Meaning of $word.'],
+            ),
+          ],
+        );
+      }
+      await pumpReader(tester, size: const Size(360, 800));
+      fake.emitSelection(
+        ReaderSelection([
+          selectionRange(page: 2, text: 'home of the free land'),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('reader-dictionary-selection')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(dictionaryService.calls, [
+        ('home', null),
+        ('of', null),
+        ('the', null),
+        ('free', null),
+      ]);
+      expect(find.byKey(const ValueKey('dictionary-result')), findsOneWidget);
+      for (final word in ['home', 'of', 'the', 'free']) {
+        expect(find.text(word), findsOneWidget);
+        expect(find.text('Meaning of $word.'), findsOneWidget);
+      }
+      expect(find.text('land'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('dictionary offline state shows the connection message', (
     tester,
@@ -433,6 +484,120 @@ void main() {
       find.text('To use this feature you need an internet connection.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('translate icon shows loading, result and copies text', (
+    tester,
+  ) async {
+    await seedBook();
+    final pending = Completer<TranslationResult>();
+    translationService.handler = (text, source, target) {
+      expect(text, 'home of the free');
+      expect(source, 'en');
+      expect(target, 'es');
+      return pending.future;
+    };
+    await pumpReader(tester);
+    fake.emitSelection(
+      ReaderSelection([selectionRange(page: 2, text: 'home of the free')]),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reader-translate-selection')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('reader-translate-selection')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('translate-dialog')), findsOneWidget);
+    expect(find.byKey(const ValueKey('translate-loading')), findsOneWidget);
+    expect(find.text('home of the free'), findsWidgets);
+
+    pending.complete(
+      const TranslationResult(
+        translatedText: 'hogar de los libres',
+        sourceLanguage: 'en',
+        targetLanguage: 'es',
+        status: TranslationStatus.success,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('translate-result')), findsOneWidget);
+    expect(find.text('hogar de los libres'), findsOneWidget);
+    expect(find.text('SPANISH'), findsOneWidget);
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('translate-copy')));
+    await tester.pumpAndSettle();
+    expect(copied, 'hogar de los libres');
+    expect(find.text('Copied'), findsOneWidget);
+  });
+
+  testWidgets('translate dialog changes languages and handles offline/error', (
+    tester,
+  ) async {
+    await seedBook();
+    translationService.result = const TranslationResult(
+      translatedText: 'Hello world',
+      sourceLanguage: 'es',
+      targetLanguage: 'en',
+      status: TranslationStatus.success,
+    );
+    await pumpReader(tester);
+    fake.emitSelection(
+      ReaderSelection([selectionRange(page: 2, text: 'Hola mundo')]),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-translate-selection')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('translate-target-language')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('French').last);
+    await tester.pumpAndSettle();
+    expect(translationService.calls.last, ('Hola mundo', 'en', 'fr'));
+
+    translationService.result = const TranslationResult(
+      translatedText: '',
+      sourceLanguage: 'en',
+      targetLanguage: 'de',
+      status: TranslationStatus.offline,
+    );
+    await tester.tap(find.byKey(const ValueKey('translate-target-language')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('German').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('translate-offline')), findsOneWidget);
+    expect(
+      find.text('To use this feature you need an internet connection.'),
+      findsOneWidget,
+    );
+
+    translationService.result = const TranslationResult(
+      translatedText: '',
+      sourceLanguage: 'en',
+      targetLanguage: 'fr',
+      status: TranslationStatus.error,
+    );
+    await tester.tap(find.byKey(const ValueKey('translate-retry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('translate-error')), findsOneWidget);
+    expect(find.text('The translation could not be loaded.'), findsOneWidget);
   });
 
   testWidgets('highlights panel lists, edits and deletes highlights', (
@@ -566,6 +731,37 @@ void main() {
       );
       expect(find.text('Tap me'), findsOneWidget);
       expect(added, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'highlights panel jumps to a highlight and closes compact sheet',
+    (tester) async {
+      await seedBook();
+      final added = await readerRepository.addHighlights(
+        bookId: 'book',
+        drafts: [
+          HighlightDraft(
+            locator: locator(4),
+            color: HighlightColor.blue,
+            text: 'Jump target',
+          ),
+        ],
+      );
+      await pumpReader(tester, size: const Size(360, 800));
+      await openPanel(tester, 'highlights');
+      expect(
+        find.byKey(ValueKey('highlight-jump-${added.single.id}')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(ValueKey('highlight-jump-${added.single.id}')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(fake.restoreCalls, contains(locator(4)));
+      expect(find.byKey(const ValueKey('reader-panel-sheet')), findsNothing);
     },
   );
 

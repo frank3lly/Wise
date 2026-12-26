@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../data/epub_document_controller.dart';
 import '../../data/reader_repository.dart';
 import '../../domain/highlight.dart';
 import '../../domain/reader_document_controller.dart';
+import '../../domain/reading_locator.dart';
 import '../highlight_colors.dart';
 import '../reader_location_label.dart';
 import 'highlight_sheet.dart';
@@ -16,10 +18,14 @@ class ReaderHighlightsPanel extends ConsumerStatefulWidget {
     super.key,
     required this.bookId,
     required this.controller,
+    this.compact = false,
+    this.onClosePanel,
   });
 
   final String bookId;
   final ReaderDocumentController controller;
+  final bool compact;
+  final VoidCallback? onClosePanel;
 
   @override
   ConsumerState<ReaderHighlightsPanel> createState() =>
@@ -28,6 +34,84 @@ class ReaderHighlightsPanel extends ConsumerStatefulWidget {
 
 class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
   String? _error;
+  final Map<String, String> _chapterLabels = {};
+  final Set<String> _requestedChapterCfis = {};
+
+  @override
+  void didUpdateWidget(covariant ReaderHighlightsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller) ||
+        oldWidget.bookId != widget.bookId) {
+      _chapterLabels.clear();
+      _requestedChapterCfis.clear();
+    }
+  }
+
+  void _ensureChapterLabels(List<Highlight> highlights) {
+    final controller = widget.controller;
+    if (controller is! EpubReaderControls || !controller.isReady) return;
+    final epubControls = controller as EpubReaderControls;
+    final pending = <String>[];
+    for (final highlight in highlights) {
+      final locator = highlight.locator;
+      if (locator is! EpubLocator) continue;
+      final cfi = locator.cfi;
+      if (cfi.isEmpty ||
+          _chapterLabels.containsKey(cfi) ||
+          _requestedChapterCfis.contains(cfi)) {
+        continue;
+      }
+      _requestedChapterCfis.add(cfi);
+      pending.add(cfi);
+    }
+    if (pending.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_resolveChapterLabels(epubControls, pending));
+    });
+  }
+
+  Future<void> _resolveChapterLabels(
+    EpubReaderControls controller,
+    List<String> cfis,
+  ) async {
+    try {
+      final labels = await controller.resolveChapterLabels(cfis);
+      if (!mounted) return;
+      final resolved = <String, String>{
+        for (final entry in labels.entries)
+          if (entry.value != null && entry.value!.trim().isNotEmpty)
+            entry.key: entry.value!.trim(),
+      };
+      if (resolved.isEmpty) return;
+      setState(() => _chapterLabels.addAll(resolved));
+    } catch (_) {
+      // Fall back to the local chapter index when labels cannot be resolved.
+    }
+  }
+
+  String _locationLabel(Highlight highlight) {
+    final locator = highlight.locator;
+    if (locator is EpubLocator) {
+      final label = _chapterLabels[locator.cfi];
+      if (label != null && label.isNotEmpty) return label;
+    }
+    return readerLocationLabel(locator);
+  }
+
+  Future<void> _jump(Highlight highlight) async {
+    setState(() => _error = null);
+    try {
+      await widget.controller.restore(highlight.locator);
+      if (widget.compact) {
+        widget.onClosePanel?.call();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'The highlight could not be opened.');
+      }
+    }
+  }
 
   Future<void> _edit(Highlight highlight) async {
     final repository = ref.read(readerRepositoryProvider);
@@ -124,6 +208,7 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
               ),
             ),
             data: (highlights) {
+              _ensureChapterLabels(highlights);
               if (highlights.isEmpty) {
                 return Center(
                   child: Padding(
@@ -182,8 +267,9 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          readerLocationLabel(
-                                            highlight.locator,
+                                          _locationLabel(highlight),
+                                          key: ValueKey(
+                                            'highlight-location-${highlight.id}',
                                           ),
                                           style: AppTypography.meta.copyWith(
                                             color: muted,
@@ -232,6 +318,12 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
                               ),
                             ),
                           ),
+                        ),
+                        IconButton(
+                          key: ValueKey('highlight-jump-${highlight.id}'),
+                          tooltip: 'Go to highlight',
+                          onPressed: () => unawaited(_jump(highlight)),
+                          icon: const Icon(Icons.my_location, size: 18),
                         ),
                         IconButton(
                           key: ValueKey('highlight-delete-${highlight.id}'),

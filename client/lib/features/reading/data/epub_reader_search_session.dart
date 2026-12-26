@@ -111,12 +111,8 @@ class EpubReaderSearchSession implements ReaderSearchSession {
       case EpubEngineSearchResults():
         if (event.query != _query) return;
         _results.addAll(event.results);
-        final shouldJump = _currentIndex == null && _results.isNotEmpty;
-        if (shouldJump) _currentIndex = 0;
+        _currentIndex ??= _results.isEmpty ? null : 0;
         _notify();
-        if (shouldJump) {
-          unawaited(_jumpTo(_results.first.cfi));
-        }
       case EpubEngineSearchComplete():
         if (event.query != _query) return;
         _isSearching = false;
@@ -148,21 +144,14 @@ class EpubReaderSearchSession implements ReaderSearchSession {
     }
   }
 
-  Future<void> _goToIndex(int index) async {
-    if (_disposed || _results.isEmpty) return;
-    final bounded = index.clamp(0, _results.length - 1);
-    _currentIndex = bounded;
-    _notify();
-    await _jumpTo(_results[bounded].cfi);
-  }
-
   @override
   Future<void> goToNext() async {
     if (_disposed || _results.isEmpty) return;
     final next = _currentIndex == null
         ? 0
         : (_currentIndex! + 1) % _results.length;
-    await _goToIndex(next);
+    _currentIndex = next;
+    _notify();
   }
 
   @override
@@ -171,7 +160,17 @@ class EpubReaderSearchSession implements ReaderSearchSession {
     final previous = _currentIndex == null
         ? _results.length - 1
         : (_currentIndex! - 1 + _results.length) % _results.length;
-    await _goToIndex(previous);
+    _currentIndex = previous;
+    _notify();
+  }
+
+  @override
+  Future<void> goToMatch() async {
+    if (_disposed || _results.isEmpty) return;
+    final index = (_currentIndex ?? 0).clamp(0, _results.length - 1);
+    _currentIndex = index;
+    _notify();
+    await _jumpTo(_results[index].cfi);
   }
 
   @override

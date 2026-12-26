@@ -11,6 +11,7 @@ import '../../library/domain/book_format.dart';
 import '../../library/data/book_repository.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/domain/book_details.dart';
+import '../../library/domain/reading_status.dart';
 import '../../library/presentation/widgets/book_cover.dart';
 import '../application/highlight_draft_builder.dart';
 import '../application/reader_progress_controller.dart';
@@ -23,6 +24,7 @@ import '../data/reader_repository.dart';
 import '../domain/highlight.dart';
 import '../domain/reader_document_controller.dart';
 import '../domain/reader_position.dart';
+import '../domain/reading_locator.dart';
 import '../domain/reader_preferences.dart';
 import '../domain/reader_selection.dart';
 import 'highlight_colors.dart';
@@ -36,6 +38,7 @@ import 'widgets/reader_highlights_panel.dart';
 import 'widgets/reader_panel.dart';
 import 'widgets/reader_search_panel.dart';
 import 'widgets/reader_style_panel.dart';
+import 'widgets/translation_dialog.dart';
 
 const List<ReaderPanelTabInfo> _baseReaderPanelTabs = [
   ReaderPanelTabInfo(id: 'contents', label: 'Contents', icon: Icons.toc),
@@ -198,12 +201,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   Timer? _controlsHideTimer;
   bool _compactPanelOpen = false;
   bool _savingHighlight = false;
+  bool _finishedMarked = false;
   int? _pageTapPointer;
   Offset? _pageTapStart;
   Duration? _pageTapStartedAt;
   bool _pageTapHadSelection = false;
   final GlobalKey _rootKey = GlobalKey();
   final GlobalKey _surfaceAreaKey = GlobalKey();
+  final GlobalKey _topBarKey = GlobalKey();
+  final GlobalKey _bottomControlsKey = GlobalKey();
+  bool _desktopHoverHold = false;
   Offset? _lastPointerPosition;
   Offset? _selectionAnchor;
 
@@ -249,11 +256,17 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             if (!mounted) return;
             _showMessage(message);
           });
-      _pointerEdgeSubscription = epubControls.pointerEdgeStream.listen((_) {
+      _pointerEdgeSubscription = epubControls.pointerEdgeStream.listen((event) {
         if (!mounted || !_progressLoaded) return;
         if (Theme.of(context).platform == TargetPlatform.android) return;
         _recordActivity();
-        _showControls();
+        if (event.edge == 'none') {
+          _desktopHoverHold = false;
+          if (_controlsVisible) _scheduleControlsHide();
+        } else {
+          _desktopHoverHold = true;
+          _showControls();
+        }
       });
     }
     unawaited(_loadProgress());
@@ -275,6 +288,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       _initialPage = _progress.initialPage;
     });
     _scheduleControlsHide();
+    final initialPosition = _position;
+    if (initialPosition != null) {
+      unawaited(_markFinishedIfNeeded(initialPosition));
+    }
     _progress.start();
     if (!_sessionTracker.isStopped && !_sessionTracker.isDisposed) {
       _sessionTracker.start();
@@ -490,6 +507,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _controlsHideTimer = Timer(_controlsAutoHide, () {
       if (!mounted) return;
       if (_anyPanelOpen) return;
+      if (_desktopHoverHold) {
+        _scheduleControlsHide();
+        return;
+      }
       if (_controlsVisible) {
         setState(() => _controlsVisible = false);
       }
@@ -507,6 +528,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
   void _hideControls() {
     _controlsHideTimer?.cancel();
+    _desktopHoverHold = false;
     if (_controlsVisible && mounted) {
       setState(() => _controlsVisible = false);
     }
@@ -530,6 +552,39 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     if (position == _position) return;
     _recordActivity();
     setState(() => _position = position);
+    unawaited(_markFinishedIfNeeded(position));
+  }
+
+  bool _isCompletedPosition(ReaderPosition position) {
+    final locator = position.locator;
+    if (locator is PdfLocator) {
+      final count =
+          (_controller is PdfReaderControls
+              ? (_controller as PdfReaderControls).pageCount
+              : _controller.pageCount) ??
+          widget.book.pageCount;
+      if (count != null && count > 0) {
+        return locator.page >= count;
+      }
+    }
+    return position.percent >= 1 - 1e-6;
+  }
+
+  Future<void> _markFinishedIfNeeded(ReaderPosition position) async {
+    if (_finishedMarked) return;
+    if (!_isCompletedPosition(position)) return;
+    if (widget.book.status == ReadingStatus.finished) {
+      _finishedMarked = true;
+      return;
+    }
+    _finishedMarked = true;
+    try {
+      await ref.read(bookRepositoryProvider).markFinished(widget.book.id);
+      if (!mounted) return;
+      ref.invalidate(bookDetailsProvider(widget.book.id));
+    } catch (_) {
+      _finishedMarked = false;
+    }
   }
 
   void _onSelection(ReaderSelection? selection) {
@@ -608,12 +663,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
   }
 
-  Future<void> _goBack() async {
+  Future<void> _finishReadingSession() async {
     if (_selection != null && _selection!.isNotEmpty) {
       unawaited(_controller.clearSelection());
     }
     await _progress.flush();
     await _sessionTracker.stop();
+  }
+
+  Future<void> _goBack() async {
+    await _finishReadingSession();
     if (!mounted) return;
     final router = GoRouter.of(context);
     if (!widget.fromReading && router.canPop()) {
@@ -621,6 +680,12 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     } else {
       router.go('/library');
     }
+  }
+
+  Future<void> _openBookDetails() async {
+    await _finishReadingSession();
+    if (!mounted) return;
+    GoRouter.of(context).go('/library/${widget.book.id}');
   }
 
   void _togglePanel(String tabId) {
@@ -666,13 +731,17 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         ),
         builder: (sheetContext) {
           var activeTab = tabId;
+          var searchMinimized = false;
           return StatefulBuilder(
             builder: (context, setSheetState) {
               final mediaQuery = MediaQuery.of(context);
               final screenHeight = mediaQuery.size.height;
-              final searchHeight = (screenHeight * 0.32).clamp(210.0, 260.0);
-              final height = activeTab == 'search'
-                  ? searchHeight
+              final minimizedSearchHeight = (screenHeight * 0.32).clamp(
+                210.0,
+                260.0,
+              );
+              final height = activeTab == 'search' && searchMinimized
+                  ? minimizedSearchHeight
                   : screenHeight * 0.72;
               return Padding(
                 padding: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
@@ -691,7 +760,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                           onTabChanged: (id) {
                             _openPanelTabId = id;
                             if (id != activeTab) {
-                              setSheetState(() => activeTab = id);
+                              setSheetState(() {
+                                activeTab = id;
+                                searchMinimized = false;
+                              });
                             }
                           },
                           onClose: () => Navigator.of(sheetContext).pop(),
@@ -699,6 +771,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                             activeTabId,
                             compact: true,
                             preferences: preferences,
+                            onSearchStateChanged: (active) {
+                              if (!mounted) return;
+                              setSheetState(() => searchMinimized = active);
+                            },
                             onClosePanel: () =>
                                 Navigator.of(sheetContext).pop(),
                           ),
@@ -723,10 +799,16 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     required bool compact,
     VoidCallback? onClosePanel,
     ReaderPreferences? preferences,
+    ValueChanged<bool>? onSearchStateChanged,
   }) {
     return switch (tabId) {
       'contents' => ReaderContentsPanel(controller: _controller),
-      'search' => ReaderSearchPanel(controller: _controller),
+      'search' => ReaderSearchPanel(
+        controller: _controller,
+        compact: compact,
+        onClosePanel: onClosePanel,
+        onSearchStateChanged: onSearchStateChanged,
+      ),
       'bookmarks' => ReaderBookmarksPanel(
         bookId: widget.book.id,
         controller: _controller,
@@ -736,6 +818,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       'highlights' => ReaderHighlightsPanel(
         bookId: widget.book.id,
         controller: _controller,
+        compact: compact,
+        onClosePanel: onClosePanel,
       ),
       'style' => ReaderStylePanel(
         preferences: preferences ?? _preferences,
@@ -842,6 +926,22 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     );
   }
 
+  Future<void> _openTranslate() async {
+    final selection = _selection;
+    if (selection == null || selection.isEmpty) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final controller = _controller;
+    final language = controller is EpubReaderControls
+        ? (controller as EpubReaderControls).language
+        : null;
+    await showTranslateDialog(
+      context,
+      service: ref.read(translationServiceProvider),
+      selectionText: selection.text,
+      languageHint: language,
+    );
+  }
+
   Future<void> _editHighlight(Highlight highlight) async {
     final repository = ref.read(readerRepositoryProvider);
     await showHighlightSheet(
@@ -876,14 +976,46 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     await controls.goToPage(page);
   }
 
+  void _clearDesktopHoverHold() {
+    if (!mounted) return;
+    _desktopHoverHold = false;
+    if (_controlsVisible) _scheduleControlsHide();
+  }
+
+  bool _isPointerOverVisibleControls(Offset localPosition) {
+    final rootObject = _rootKey.currentContext?.findRenderObject();
+    if (rootObject is! RenderBox || !rootObject.hasSize) return false;
+    bool containsKey(GlobalKey key) {
+      final object = key.currentContext?.findRenderObject();
+      if (object is! RenderBox || !object.hasSize) return false;
+      final topLeft = rootObject.globalToLocal(
+        object.localToGlobal(Offset.zero),
+      );
+      return (topLeft & object.size).inflate(4).contains(localPosition);
+    }
+
+    return containsKey(_topBarKey) || containsKey(_bottomControlsKey);
+  }
+
   void _maybeRevealControls(BuildContext context, Offset localPosition) {
     if (!_progressLoaded || !_isDesktop(context)) return;
     final rootObject = _rootKey.currentContext?.findRenderObject();
     if (rootObject is! RenderBox || !rootObject.hasSize) return;
     final height = rootObject.size.height;
-    if (localPosition.dy <= _controlsRevealTopEdge ||
-        localPosition.dy >= height - _controlsRevealBottomEdge) {
+    final nearEdge =
+        localPosition.dy <= _controlsRevealTopEdge ||
+        localPosition.dy >= height - _controlsRevealBottomEdge;
+    final overControls =
+        _controlsVisible && _isPointerOverVisibleControls(localPosition);
+    if (nearEdge || overControls) {
+      _desktopHoverHold = true;
       _showControls();
+      return;
+    }
+    final wasHolding = _desktopHoverHold;
+    _desktopHoverHold = false;
+    if (wasHolding && _controlsVisible) {
+      _scheduleControlsHide();
     }
   }
 
@@ -1140,11 +1272,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 top: 0,
                 left: 0,
                 right: 0,
-                child: _ReaderTopBar(
-                  title: widget.book.title,
-                  book: widget.book,
-                  onBack: () => unawaited(_goBack()),
-                  actions: actions,
+                child: MouseRegion(
+                  onExit: (_) => _clearDesktopHoverHold(),
+                  child: KeyedSubtree(
+                    key: _topBarKey,
+                    child: _ReaderTopBar(
+                      title: widget.book.title,
+                      book: widget.book,
+                      onBack: () => unawaited(_goBack()),
+                      onCoverTap: () => unawaited(_openBookDetails()),
+                      actions: actions,
+                    ),
+                  ),
                 ),
               ),
             if (_controlsVisible && epubControls != null)
@@ -1152,19 +1291,25 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 left: 0,
                 right: sidePanelOpen ? sidePanelWidth : 0,
                 bottom: 0,
-                child: _EpubControlsBar(
-                  controls: epubControls,
-                  percent: percent,
-                  currentPage: _position?.page,
-                  pageCount: _position?.pageCount,
-                  dragFraction: _dragFraction,
-                  chapterFallback: widget.book.title,
-                  onDragChanged: (value) =>
-                      setState(() => _dragFraction = value),
-                  onDragEnd: (value) {
-                    setState(() => _dragFraction = null);
-                    unawaited(epubControls.goToFraction(value));
-                  },
+                child: MouseRegion(
+                  onExit: (_) => _clearDesktopHoverHold(),
+                  child: KeyedSubtree(
+                    key: _bottomControlsKey,
+                    child: _EpubControlsBar(
+                      controls: epubControls,
+                      percent: percent,
+                      currentPage: _position?.page,
+                      pageCount: _position?.pageCount,
+                      dragFraction: _dragFraction,
+                      chapterFallback: widget.book.title,
+                      onDragChanged: (value) =>
+                          setState(() => _dragFraction = value),
+                      onDragEnd: (value) {
+                        setState(() => _dragFraction = null);
+                        unawaited(epubControls.goToFraction(value));
+                      },
+                    ),
+                  ),
                 ),
               ),
             if (_controlsVisible && pdfControls != null)
@@ -1172,18 +1317,25 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 left: 0,
                 right: sidePanelOpen ? sidePanelWidth : 0,
                 bottom: 0,
-                child: _ReaderControlsBar(
-                  controls: pdfControls,
-                  currentPage: currentPage,
-                  pageCount: pageCount,
-                  percent: percent,
-                  dragPage: _dragPage,
-                  onDragChanged: (value) => setState(() => _dragPage = value),
-                  onDragEnd: (value) async {
-                    setState(() => _dragPage = null);
-                    await pdfControls.goToPage(value.round());
-                  },
-                  onJump: () => _openJumpDialog(pageCount, currentPage),
+                child: MouseRegion(
+                  onExit: (_) => _clearDesktopHoverHold(),
+                  child: KeyedSubtree(
+                    key: _bottomControlsKey,
+                    child: _ReaderControlsBar(
+                      controls: pdfControls,
+                      currentPage: currentPage,
+                      pageCount: pageCount,
+                      percent: percent,
+                      dragPage: _dragPage,
+                      onDragChanged: (value) =>
+                          setState(() => _dragPage = value),
+                      onDragEnd: (value) async {
+                        setState(() => _dragPage = null);
+                        await pdfControls.goToPage(value.round());
+                      },
+                      onJump: () => _openJumpDialog(pageCount, currentPage),
+                    ),
+                  ),
                 ),
               ),
             if (selection != null &&
@@ -1207,6 +1359,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       ),
                       onCopy: () => unawaited(_copySelection()),
                       onDictionary: () => unawaited(_openDictionary()),
+                      onTranslate: () => unawaited(_openTranslate()),
                     ),
                   ),
                 ),
@@ -1342,6 +1495,7 @@ class _ReaderTopBar extends StatelessWidget {
     required this.title,
     required this.onBack,
     this.book,
+    this.onCoverTap,
     this.actions = const [],
   });
 
@@ -1350,6 +1504,7 @@ class _ReaderTopBar extends StatelessWidget {
   final String title;
   final BookDetails? book;
   final VoidCallback onBack;
+  final VoidCallback? onCoverTap;
   final List<Widget> actions;
 
   @override
@@ -1357,8 +1512,7 @@ class _ReaderTopBar extends StatelessWidget {
     final theme = Theme.of(context);
     final outline = theme.colorScheme.outline;
     final book = this.book;
-    final showCover =
-        Theme.of(context).platform == TargetPlatform.android && book != null;
+    final isAndroid = theme.platform == TargetPlatform.android;
     return Container(
       key: const ValueKey('reader-top-bar'),
       height: height,
@@ -1380,26 +1534,52 @@ class _ReaderTopBar extends StatelessWidget {
             onPressed: onBack,
             icon: const Icon(Icons.arrow_back, size: 20),
           ),
-          if (showCover) ...[
+          if (book != null) ...[
             const SizedBox(width: AppSpacing.space4),
-            Semantics(
-              image: true,
-              label: '${book.title} cover',
-              child: SizedBox(
-                key: const ValueKey('reader-cover-thumbnail'),
-                width: 32,
-                height: 44,
-                child: ExcludeSemantics(
-                  child: BookCover(
-                    title: book.title,
-                    author: book.authorLine,
-                    coverPath: book.coverPath,
-                    seed: book.id,
+            Tooltip(
+              message: 'Book details',
+              child: Semantics(
+                button: true,
+                label: 'Open book details',
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const ValueKey('reader-cover-button'),
+                    onTap: onCoverTap,
+                    child: SizedBox(
+                      key: const ValueKey('reader-cover-thumbnail'),
+                      width: 32,
+                      height: 44,
+                      child: ExcludeSemantics(
+                        child: BookCover(
+                          title: book.title,
+                          author: book.authorLine,
+                          coverPath: book.coverPath,
+                          seed: book.id,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-            const Spacer(),
+            if (isAndroid)
+              const Spacer()
+            else ...[
+              const SizedBox(width: AppSpacing.space12),
+              Expanded(
+                child: Text(
+                  title,
+                  key: const ValueKey('reader-book-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.bookTitle.copyWith(
+                    fontSize: 18,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ],
           ] else ...[
             Container(
               width: AppBorders.width,
@@ -2123,6 +2303,7 @@ class _SelectionPopup extends StatefulWidget {
     required this.onColor,
     required this.onCopy,
     required this.onDictionary,
+    required this.onTranslate,
   });
 
   final ReaderSelection selection;
@@ -2130,6 +2311,7 @@ class _SelectionPopup extends StatefulWidget {
   final void Function(HighlightColor color, String? note) onColor;
   final VoidCallback onCopy;
   final VoidCallback onDictionary;
+  final VoidCallback onTranslate;
 
   @override
   State<_SelectionPopup> createState() => _SelectionPopupState();
@@ -2260,6 +2442,19 @@ class _SelectionPopupState extends State<_SelectionPopup> {
                       size: 19,
                       color: foreground,
                     ),
+                  ),
+                  const SizedBox(width: AppSpacing.space4),
+                  IconButton(
+                    key: const ValueKey('reader-translate-selection'),
+                    tooltip: 'Translate',
+                    onPressed: busy ? null : widget.onTranslate,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 38,
+                      minHeight: 40,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(Icons.translate, size: 19, color: foreground),
                   ),
                   const Spacer(),
                   for (final color in HighlightColor.values)

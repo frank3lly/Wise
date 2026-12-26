@@ -58,7 +58,7 @@ void main() {
       await pumpEventQueue();
       expect(session.matchCount, 2);
       expect(session.currentIndex, 0);
-      expect(bridge.goToSearchResultCalls, ['epubcfi(/6/8!/4/2)']);
+      expect(bridge.goToSearchResultCalls, isEmpty);
 
       bridge.emitEvent(
         EpubEngineSearchResults(
@@ -70,7 +70,10 @@ void main() {
       await pumpEventQueue();
       expect(session.matchCount, 3);
       expect(session.currentIndex, 0);
-      expect(bridge.goToSearchResultCalls, hasLength(1));
+      expect(bridge.goToSearchResultCalls, isEmpty);
+
+      await session.goToMatch();
+      expect(bridge.goToSearchResultCalls, ['epubcfi(/6/8!/4/2)']);
 
       bridge.emitEvent(
         const EpubEngineSearchComplete(
@@ -113,13 +116,10 @@ void main() {
     expect(session.currentIndex, 0);
     await session.goToPrevious();
     expect(session.currentIndex, 2);
-    expect(bridge.goToSearchResultCalls, [
-      'epubcfi(/6/8!/4/2)',
-      'epubcfi(/6/8!/4/4)',
-      'epubcfi(/6/8!/4/6)',
-      'epubcfi(/6/8!/4/2)',
-      'epubcfi(/6/8!/4/6)',
-    ]);
+    expect(bridge.goToSearchResultCalls, isEmpty);
+
+    await session.goToMatch();
+    expect(bridge.goToSearchResultCalls, ['epubcfi(/6/8!/4/6)']);
   });
 
   test('reports partial and unavailable text without crashing', () async {
@@ -241,7 +241,10 @@ void main() {
     await pumpEventQueue();
     expect(session.matchCount, 1);
     expect(session.currentIndex, 0);
-    expect(bridge.goToSearchResultCalls.last, 'epubcfi(/6/10!/4/2)');
+    expect(bridge.goToSearchResultCalls, isEmpty);
+
+    await session.goToMatch();
+    expect(bridge.goToSearchResultCalls, ['epubcfi(/6/10!/4/2)']);
   });
 
   test('dispose clears the engine search and releases the listener', () async {
