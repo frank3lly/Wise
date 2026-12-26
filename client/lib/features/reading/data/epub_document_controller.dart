@@ -19,6 +19,9 @@ import 'webview_epub_engine_bridge.dart';
 abstract interface class EpubReaderControls {
   bool get isReady;
 
+  /// The book's declared language from EPUB metadata, when available.
+  String? get language;
+
   bool get canGoNext;
 
   bool get canGoPrevious;
@@ -89,11 +92,15 @@ class EpubDocumentController extends ChangeNotifier
   ReaderSearchSession? _activeSearchSession;
   double? _fraction;
   String? _currentChapterLabel;
+  String? _language;
   Object? _lastError;
   bool _isReady = false;
   bool _disposed = false;
 
   EpubEngineBridge get bridge => _bridge;
+
+  @override
+  String? get language => _language;
 
   Object? get lastError => _lastError;
 
@@ -157,6 +164,7 @@ class EpubDocumentController extends ChangeNotifier
     switch (event) {
       case EpubEngineReady():
         _outline = [for (final entry in event.toc) _mapTocEntry(entry)];
+        _language = event.metadata.language;
         _isReady = true;
         _lastError = null;
         _notify();

@@ -850,7 +850,8 @@ void main() {
     );
     expect(tester.getRect(surface), normalBefore);
 
-    await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
+    final clearRect = tester.getRect(surface);
+    await tester.tapAt(Offset(clearRect.left + 20, clearRect.top + 20));
     await tester.pumpAndSettle();
     final center = tester.getRect(surface).center;
     await tester.tapAt(center);

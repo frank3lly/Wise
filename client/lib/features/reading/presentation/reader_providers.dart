@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../library/domain/book_details.dart';
 import '../../library/domain/book_format.dart';
 import '../application/reading_session_tracker.dart';
+import '../data/dictionary_service.dart';
 import '../data/epub_document_controller.dart';
 import '../data/pdf_reader_document_controller.dart';
 import '../data/reading_session_repository.dart';
@@ -55,6 +56,11 @@ final epubDocumentControllerBuilderProvider =
     Provider<EpubDocumentControllerBuilder>((ref) {
       return (filePath) => EpubDocumentController(filePath: filePath);
     });
+
+/// Looks up dictionary definitions for the selected reader text.
+final dictionaryServiceProvider = Provider<DictionaryService>((ref) {
+  return const WiktionaryDictionaryService();
+});
 
 /// The default format-aware document controller factory.
 final readerDocumentControllerFactoryProvider =

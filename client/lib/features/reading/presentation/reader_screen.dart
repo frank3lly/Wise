@@ -27,6 +27,7 @@ import '../domain/reader_selection.dart';
 import 'highlight_colors.dart';
 import 'reader_location_label.dart';
 import 'reader_providers.dart';
+import 'widgets/dictionary_lookup_dialog.dart';
 import 'widgets/highlight_sheet.dart';
 import 'widgets/reader_bookmarks_panel.dart';
 import 'widgets/reader_contents_panel.dart';
@@ -789,6 +790,22 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _showMessage('Copied');
   }
 
+  Future<void> _openDictionary() async {
+    final selection = _selection;
+    if (selection == null || selection.isEmpty) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final controller = _controller;
+    final language = controller is EpubReaderControls
+        ? (controller as EpubReaderControls).language
+        : null;
+    await showDictionaryLookupDialog(
+      context,
+      service: ref.read(dictionaryServiceProvider),
+      selectionText: selection.text,
+      languageHint: language,
+    );
+  }
+
   Future<void> _editHighlight(Highlight highlight) async {
     final repository = ref.read(readerRepositoryProvider);
     await showHighlightSheet(
@@ -1151,7 +1168,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                       _createHighlightFromSelection(color, note: note),
                     ),
                     onCopy: () => unawaited(_copySelection()),
-                    onClear: () => unawaited(_controller.clearSelection()),
+                    onDictionary: () => unawaited(_openDictionary()),
                   ),
                 ),
               ),
@@ -2018,14 +2035,14 @@ class _SelectionPopup extends StatefulWidget {
     required this.busy,
     required this.onColor,
     required this.onCopy,
-    required this.onClear,
+    required this.onDictionary,
   });
 
   final ReaderSelection selection;
   final bool busy;
   final void Function(HighlightColor color, String? note) onColor;
   final VoidCallback onCopy;
-  final VoidCallback onClear;
+  final VoidCallback onDictionary;
 
   @override
   State<_SelectionPopup> createState() => _SelectionPopupState();
@@ -2054,11 +2071,6 @@ class _SelectionPopupState extends State<_SelectionPopup> {
   void _chooseColor(HighlightColor color) {
     FocusManager.instance.primaryFocus?.unfocus();
     widget.onColor(color, _note);
-  }
-
-  void _clear() {
-    FocusManager.instance.primaryFocus?.unfocus();
-    widget.onClear();
   }
 
   @override
@@ -2133,48 +2145,42 @@ class _SelectionPopupState extends State<_SelectionPopup> {
               const SizedBox(height: AppSpacing.space8),
               Row(
                 children: [
-                  TextButton.icon(
-                    key: const ValueKey('reader-copy-selection'),
-                    onPressed: busy ? null : widget.onCopy,
-                    icon: const Icon(Icons.copy, size: 16),
-                    label: const Text('Copy'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: foreground,
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.space4,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: AppTypography.small,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.space4),
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        for (final color in HighlightColor.values)
-                          _SelectionColorButton(
-                            color: color,
-                            busy: busy,
-                            onTap: () => _chooseColor(color),
-                          ),
-                      ],
-                    ),
-                  ),
                   IconButton(
-                    key: const ValueKey('reader-clear-selection'),
-                    tooltip: 'Clear selection',
-                    onPressed: busy ? null : _clear,
+                    key: const ValueKey('reader-copy-selection'),
+                    tooltip: 'Copy',
+                    onPressed: busy ? null : widget.onCopy,
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
-                      minWidth: 36,
+                      minWidth: 38,
                       minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
-                    icon: Icon(Icons.close, size: 18, color: foreground),
+                    icon: Icon(Icons.copy, size: 18, color: foreground),
                   ),
+                  const SizedBox(width: AppSpacing.space4),
+                  IconButton(
+                    key: const ValueKey('reader-dictionary-selection'),
+                    tooltip: 'Dictionary',
+                    onPressed: busy ? null : widget.onDictionary,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 38,
+                      minHeight: 40,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      Icons.menu_book_outlined,
+                      size: 19,
+                      color: foreground,
+                    ),
+                  ),
+                  const Spacer(),
+                  for (final color in HighlightColor.values)
+                    _SelectionColorButton(
+                      color: color,
+                      busy: busy,
+                      onTap: () => _chooseColor(color),
+                    ),
                 ],
               ),
             ],

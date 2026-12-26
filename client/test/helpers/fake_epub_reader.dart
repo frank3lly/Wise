@@ -28,6 +28,7 @@ class FakeEpubDocumentController extends ChangeNotifier
     bool canGoNext = true,
     bool canGoPrevious = false,
     String? currentChapterLabel,
+    this.bookLanguage,
     List<ReaderOutlineEntry> outlineEntries = const [],
   }) : _isReady = isReady,
        _canGoNext = canGoNext,
@@ -46,6 +47,7 @@ class FakeEpubDocumentController extends ChangeNotifier
   bool _canGoNext;
   bool _canGoPrevious;
   String? _currentChapterLabel;
+  String? bookLanguage;
   List<ReaderOutlineEntry> outlineEntries;
   ReaderPosition? _position;
   ReaderSelection? _selection;
@@ -84,6 +86,9 @@ class FakeEpubDocumentController extends ChangeNotifier
 
   @override
   bool get isReady => _isReady;
+
+  @override
+  String? get language => bookLanguage;
 
   set isReady(bool value) {
     _isReady = value;

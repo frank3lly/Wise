@@ -13,6 +13,7 @@ import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
+import 'package:wise/features/reading/data/dictionary_service.dart';
 import 'package:wise/features/reading/domain/highlight.dart';
 import 'package:wise/features/reading/domain/reader_selection.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
@@ -21,6 +22,7 @@ import 'package:wise/features/reading/presentation/reader_screen.dart';
 import 'package:wise/features/reading/presentation/highlight_colors.dart';
 import 'package:wise/features/reading/presentation/widgets/reader_highlights_panel.dart';
 
+import '../../../helpers/fake_dictionary_service.dart';
 import '../../../helpers/fake_reader.dart';
 import '../../../helpers/reading_session_tracker_test_support.dart';
 import '../../../helpers/test_database.dart';
@@ -33,6 +35,7 @@ void main() {
   late BookRepository repository;
   late ReaderRepository readerRepository;
   late FakeReaderDocumentController fake;
+  late FakeDictionaryService dictionaryService;
   List<Highlight> renderedHighlights = [];
 
   setUp(() async {
@@ -43,6 +46,7 @@ void main() {
     repository = BookRepository(database, clock: clock.call);
     readerRepository = ReaderRepository(database, clock: clock.call);
     fake = FakeReaderDocumentController();
+    dictionaryService = FakeDictionaryService();
     renderedHighlights = [];
   });
 
@@ -128,6 +132,7 @@ void main() {
         readerDocumentControllerFactoryProvider.overrideWithValue(
           (book, filePath) => fake,
         ),
+        dictionaryServiceProvider.overrideWithValue(dictionaryService),
         readerSurfaceBuilderProvider.overrideWithValue(({
           required context,
           required controller,
@@ -180,6 +185,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> tapOutsidePopup(WidgetTester tester) async {
+    final rect = tester.getRect(
+      find.byKey(const ValueKey('fake-reader-surface')),
+    );
+    await tester.tapAt(Offset(rect.left + 20, rect.top + 20));
+    await tester.pumpAndSettle();
+  }
+
   test('maps the red highlight color and reads its wire value', () {
     expect(HighlightColor.fromWire('red'), HighlightColor.red);
     expect(highlightColorFor(HighlightColor.red), const Color(0xFFFF1744));
@@ -202,6 +215,12 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('reader-copy-selection')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-dictionary-selection')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('reader-clear-selection')), findsNothing);
+    expect(find.text('Copy'), findsNothing);
     expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
     expect(
       find.byKey(const ValueKey('reader-selection-note-field')),
@@ -283,8 +302,7 @@ void main() {
       ReaderSelection([selectionRange(page: 2, text: 'First line')]),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
-    await tester.pumpAndSettle();
+    await tapOutsidePopup(tester);
 
     expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
     expect(fake.clearSelectionCalls, 1);
@@ -347,10 +365,74 @@ void main() {
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
-    await tester.pumpAndSettle();
+    await tapOutsidePopup(tester);
     expect(fake.clearSelectionCalls, greaterThanOrEqualTo(1));
     expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
+  });
+
+  testWidgets('dictionary icon shows loading and definitions', (tester) async {
+    await seedBook();
+    final pending = Completer<DictionaryLookupResult>();
+    dictionaryService.handler = (selection, language) {
+      expect(selection, 'Copy this line');
+      expect(language, isNull);
+      return pending.future;
+    };
+    await pumpReader(tester);
+    fake.emitSelection(
+      ReaderSelection([selectionRange(page: 2, text: 'Copy this line')]),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reader-dictionary-selection')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('dictionary-loading')), findsOneWidget);
+
+    pending.complete(
+      const DictionaryLookupResult(
+        term: 'copy',
+        status: DictionaryLookupStatus.found,
+        languageName: 'English',
+        entries: [
+          DictionaryEntry(
+            partOfSpeech: 'Noun',
+            definitions: ['A text prepared for printing.'],
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dictionary-dialog')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dictionary-result')), findsOneWidget);
+    expect(find.text('copy'), findsOneWidget);
+    expect(find.text('ENGLISH'), findsOneWidget);
+    expect(find.text('NOUN'), findsOneWidget);
+    expect(find.text('A text prepared for printing.'), findsOneWidget);
+  });
+
+  testWidgets('dictionary offline state shows the connection message', (
+    tester,
+  ) async {
+    await seedBook();
+    dictionaryService.result = const DictionaryLookupResult(
+      term: 'word',
+      status: DictionaryLookupStatus.offline,
+    );
+    await pumpReader(tester);
+    fake.emitSelection(
+      ReaderSelection([selectionRange(page: 2, text: 'word')]),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reader-dictionary-selection')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('dictionary-offline')), findsOneWidget);
+    expect(find.byIcon(Icons.wifi_off_rounded), findsOneWidget);
+    expect(
+      find.text('To use this feature you need an internet connection.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('highlights panel lists, edits and deletes highlights', (

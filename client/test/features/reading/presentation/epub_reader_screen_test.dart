@@ -12,6 +12,7 @@ import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_details.dart';
 import 'package:wise/features/library/domain/book_format.dart';
+import 'package:wise/features/reading/data/dictionary_service.dart';
 import 'package:wise/features/reading/data/epub_document_controller.dart';
 import 'package:wise/features/reading/data/reader_preferences_repository.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
@@ -28,6 +29,7 @@ import 'package:wise/features/reading/presentation/reader_screen.dart';
 
 import 'package:wise/features/reading/application/reading_session_tracker.dart';
 
+import '../../../helpers/fake_dictionary_service.dart';
 import '../../../helpers/fake_epub_bridge.dart';
 import '../../../helpers/fake_epub_reader.dart';
 import '../../../helpers/fake_timers.dart';
@@ -42,6 +44,7 @@ void main() {
   late BookRepository repository;
   late ReaderRepository readerRepository;
   late FakeEpubDocumentController fakeEpub;
+  late FakeDictionaryService dictionaryService;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('wise_epub_reader_');
@@ -51,6 +54,7 @@ void main() {
     repository = BookRepository(database, clock: clock.call);
     readerRepository = ReaderRepository(database, clock: clock.call);
     fakeEpub = FakeEpubDocumentController();
+    dictionaryService = FakeDictionaryService();
   });
 
   tearDown(() async {
@@ -90,6 +94,7 @@ void main() {
     ReaderDocumentController Function(BookDetails, String)? controllerFactory,
     ReaderSurfaceBuilder? surfaceBuilder,
     ReadingSessionTrackerFactory? sessionTrackerFactory,
+    DictionaryService? dictionaryServiceOverride,
   }) {
     final router = GoRouter(
       initialLocation: '/reader/$bookId',
@@ -124,6 +129,9 @@ void main() {
         readerDocumentControllerFactoryProvider.overrideWithValue(
           controllerFactory ?? (book, filePath) => fakeEpub,
         ),
+        dictionaryServiceProvider.overrideWithValue(
+          dictionaryServiceOverride ?? dictionaryService,
+        ),
         readerSurfaceBuilderProvider.overrideWithValue(
           surfaceBuilder ??
               ({
@@ -153,6 +161,7 @@ void main() {
     ReaderDocumentController Function(BookDetails, String)? controllerFactory,
     ReaderSurfaceBuilder? surfaceBuilder,
     ReadingSessionTrackerFactory? sessionTrackerFactory,
+    DictionaryService? dictionaryServiceOverride,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
@@ -167,11 +176,20 @@ void main() {
         controllerFactory: controllerFactory,
         surfaceBuilder: surfaceBuilder,
         sessionTrackerFactory: sessionTrackerFactory,
+        dictionaryServiceOverride: dictionaryServiceOverride,
       ),
     );
     if (settle) {
       await tester.pumpAndSettle();
     }
+  }
+
+  Future<void> tapOutsidePopup(WidgetTester tester) async {
+    final rect = tester.getRect(
+      find.byKey(const ValueKey('fake-epub-surface')),
+    );
+    await tester.tapAt(Offset(rect.left + 20, rect.top + 20));
+    await tester.pumpAndSettle();
   }
 
   testWidgets('loads saved EPUB progress and restores after engine ready', (
@@ -989,8 +1007,12 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey('reader-clear-selection')),
+        find.byKey(const ValueKey('reader-dictionary-selection')),
         findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('reader-clear-selection')),
+        findsNothing,
       );
       expect(
         find.byKey(ValueKey('reader-highlight-${color.wireValue}')),
@@ -1048,8 +1070,7 @@ void main() {
     );
     expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
-    await tester.pumpAndSettle();
+    await tapOutsidePopup(tester);
 
     expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
     expect(fakeEpub.clearSelectionCalls, 1);
@@ -1085,10 +1106,42 @@ void main() {
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
-    await tester.pumpAndSettle();
+    await tapOutsidePopup(tester);
     expect(fakeEpub.clearSelectionCalls, 1);
     expect(find.byKey(const ValueKey('reader-selection-popup')), findsNothing);
+  });
+
+  testWidgets('EPUB dictionary lookup uses the book language hint', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true, bookLanguage: 'es');
+    dictionaryService.result = const DictionaryLookupResult(
+      term: 'hola',
+      status: DictionaryLookupStatus.found,
+      languageName: 'Spanish',
+      entries: [
+        DictionaryEntry(
+          partOfSpeech: 'Interjection',
+          definitions: ['hello, hi'],
+        ),
+      ],
+    );
+    await pumpReader(tester);
+    fakeEpub.emitSelection(epubSelection(text: 'hola'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reader-dictionary-selection')));
+    await tester.pumpAndSettle();
+
+    expect(dictionaryService.calls, [('hola', 'es')]);
+    expect(find.byKey(const ValueKey('dictionary-result')), findsOneWidget);
+    expect(find.text('SPANISH'), findsOneWidget);
+    expect(find.text('hello, hi'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-selection-popup')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('custom selection handles extend the EPUB range', (tester) async {
@@ -1445,8 +1498,7 @@ void main() {
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const ValueKey('reader-clear-selection')));
-      await tester.pumpAndSettle();
+      await tapOutsidePopup(tester);
       expect(
         find.byKey(const ValueKey('reader-selection-popup')),
         findsNothing,
