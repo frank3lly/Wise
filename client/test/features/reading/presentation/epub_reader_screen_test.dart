@@ -445,6 +445,33 @@ void main() {
     expect(find.text('25% read'), findsOneWidget);
   });
 
+  testWidgets('persists the EPUB total page count on first reading', (
+    tester,
+  ) async {
+    await seedEpub();
+    fakeEpub = FakeEpubDocumentController(isReady: true);
+    await pumpReader(tester);
+
+    fakeEpub.emitPosition(
+      locator: EpubLocator(cfi: 'epubcfi(/6/8!/4/2)', chapterIndex: 3),
+      percent: 0.25,
+      page: 12,
+      pageCount: 240,
+    );
+    await tester.pumpAndSettle();
+
+    expect((await repository.getBook('book'))!.pageCount, 240);
+
+    fakeEpub.emitPosition(
+      locator: EpubLocator(cfi: 'epubcfi(/6/10!/4/2)', chapterIndex: 4),
+      percent: 0.6,
+      page: 144,
+      pageCount: 999,
+    );
+    await tester.pumpAndSettle();
+    expect((await repository.getBook('book'))!.pageCount, 240);
+  });
+
   testWidgets('chapter label falls back to the book title or EPUB', (
     tester,
   ) async {
@@ -1282,6 +1309,57 @@ void main() {
     expect(last.$2, closeTo(110 + 40 / scaleX, 1));
     expect(last.$3, closeTo(50, 1));
   });
+
+  testWidgets(
+    'selection popup hides while dragging a handle and returns after',
+    (tester) async {
+      await seedEpub();
+      fakeEpub = FakeEpubDocumentController(isReady: true);
+      await pumpReader(tester, size: const Size(800, 900));
+      fakeEpub.emitSelection(
+        ReaderSelection(
+          [ReaderSelectionRange(locator: epubLocator(), text: 'Quote')],
+          layout: const ReaderSelectionLayout(
+            boxes: [
+              ReaderSelectionRect(left: 10, top: 20, width: 100, height: 30),
+            ],
+            start: ReaderSelectionPoint(x: 10, y: 50),
+            end: ReaderSelectionPoint(x: 110, y: 50),
+            viewportWidth: 400,
+            viewportHeight: 800,
+            customSelection: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reader-selection-popup')),
+        findsOneWidget,
+      );
+
+      final handle = find.byKey(const ValueKey('epub-selection-handle-end'));
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('reader-selection-popup')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('epub-selection-overlay')),
+        findsOneWidget,
+      );
+      await gesture.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(fakeEpub.adjustSelectionCalls, isNotEmpty);
+      expect(
+        find.byKey(const ValueKey('reader-selection-popup')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('selection popup is compact and anchored near the selection', (
     tester,

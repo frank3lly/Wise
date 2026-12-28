@@ -9,6 +9,7 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
 
   Uri bookUri = Uri.parse('http://127.0.0.1:4123/book/test-token');
   final List<String> openBookCalls = [];
+  final List<int?> openBookPageCounts = [];
   final List<String> goToCalls = [];
   final List<double> goToFractionCalls = [];
   final List<EpubReaderStyle> applyStyleCalls = [];
@@ -39,9 +40,10 @@ class FakeEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   }
 
   @override
-  Future<void> openBook(String bookUrl) async {
+  Future<void> openBook(String bookUrl, {int? pageCount}) async {
     if (failOpen) throw StateError('open failed');
     openBookCalls.add(bookUrl);
+    openBookPageCounts.add(pageCount);
   }
 
   @override

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dart_pdf_reader/dart_pdf_reader_io.dart';
@@ -69,9 +70,13 @@ class PdfrxCoverRenderer implements PdfCoverRenderer {
 class PdfBookMetadataExtractor implements BookMetadataExtractor {
   const PdfBookMetadataExtractor({
     this.coverRenderer = const PdfrxCoverRenderer(),
+    this.informationTimeout = const Duration(seconds: 15),
+    this.coverTimeout = const Duration(seconds: 25),
   });
 
   final PdfCoverRenderer coverRenderer;
+  final Duration informationTimeout;
+  final Duration coverTimeout;
 
   @override
   Future<ExtractedBookMetadata> extract({
@@ -85,7 +90,8 @@ class PdfBookMetadataExtractor implements BookMetadataExtractor {
     _PdfInformation? information;
     Object? informationError;
     try {
-      information = await _readInformation(filePath);
+      information = await _readInformation(filePath)
+          .timeout(informationTimeout);
     } catch (error) {
       informationError = error;
     }
@@ -93,7 +99,7 @@ class PdfBookMetadataExtractor implements BookMetadataExtractor {
     RenderedPdfCover? cover;
     Object? coverError;
     try {
-      cover = await coverRenderer.render(filePath);
+      cover = await coverRenderer.render(filePath).timeout(coverTimeout);
     } catch (error) {
       coverError = error;
     }
@@ -120,7 +126,11 @@ class PdfBookMetadataExtractor implements BookMetadataExtractor {
     );
   }
 
-  Future<_PdfInformation> _readInformation(String filePath) async {
+  Future<_PdfInformation> _readInformation(String filePath) {
+    return Isolate.run(() => _readPdfInformation(filePath));
+  }
+
+  Future<_PdfInformation> _readPdfInformation(String filePath) async {
     final file = await File(filePath).open();
     try {
       final document = await PDFParser(FileStream(file)).parse();
@@ -136,8 +146,19 @@ class PdfBookMetadataExtractor implements BookMetadataExtractor {
 
       int? pageCount;
       try {
-        final pages = await (await document.catalog).getPages();
-        pageCount = pages.pageCount;
+        // Read the page tree root's /Count directly. Traversing every page
+        // through dart_pdf_reader resolves each page object one at a time and
+        // is extremely slow on PDFs saved with many xref updates (for example
+        // "The Habit of Loving", 260 pages, 2,600+ xref sections).
+        final catalog = await document.catalog;
+        final pages = await document.resolve<PDFDictionary>(
+          catalog.dictionary[PDFNames.pages],
+        );
+        final count = pages?[PDFNames.count];
+        if (count is PDFNumber) {
+          final value = count.toInt();
+          if (value > 0) pageCount = value;
+        }
       } catch (_) {
         // The cover renderer can still provide the page count.
       }
@@ -159,7 +180,10 @@ class PdfBookMetadataExtractor implements BookMetadataExtractor {
     final hasPasswordError = errors.any(
       (error) => error is PdfPasswordException,
     );
-    final text = errors.map((error) => error.toString()).join(' ').toLowerCase();
+    final text = errors
+        .map((error) => error.toString())
+        .join(' ')
+        .toLowerCase();
     if (hasPasswordError ||
         text.contains('password') ||
         text.contains('encrypt')) {

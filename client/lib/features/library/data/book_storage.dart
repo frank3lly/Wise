@@ -102,7 +102,10 @@ class BookStorage {
   Future<String> promote(StagedBookFile staged) async {
     await booksDirectory.create(recursive: true);
     final finalFile = File(
-      p.join(booksDirectory.path, '${staged.sha256}.${staged.format.extension}'),
+      p.join(
+        booksDirectory.path,
+        '${staged.sha256}.${staged.format.extension}',
+      ),
     );
 
     if (await finalFile.exists()) {
@@ -138,9 +141,7 @@ class BookStorage {
 
   /// Resolves a relative database path inside the application support root.
   File resolve(String relativePath) {
-    return File(
-      p.joinAll([root.path, ...relativePath.split('/')]),
-    );
+    return File(p.joinAll([root.path, ...relativePath.split('/')]));
   }
 
   /// Converts an absolute file path to the relative form stored in SQLite.
@@ -151,6 +152,61 @@ class BookStorage {
 
   Future<bool> bookFileExists(String relativePath) {
     return resolve(relativePath).exists();
+  }
+
+  /// Renames a book file in place while keeping its format extension.
+  ///
+  /// Returns the new relative path. Throws a [FileSystemException] when the
+  /// source is missing or another book already uses the target name.
+  Future<String> renameBookFile({
+    required String relativePath,
+    required String baseName,
+  }) async {
+    final source = resolve(relativePath);
+    if (!source.existsSync()) {
+      throw FileSystemException('The book file is missing.', source.path);
+    }
+
+    final extension = p.extension(source.path);
+    final target = File(p.join(source.parent.path, '$baseName$extension'));
+    if (source.path == target.path) return relativePath;
+
+    if (target.existsSync()) {
+      final sameFile =
+          p.basename(source.path).toLowerCase() ==
+          p.basename(target.path).toLowerCase();
+      if (!sameFile) {
+        throw FileSystemException(
+          'A file with that name already exists.',
+          target.path,
+        );
+      }
+      // Case-only renames fail on case-insensitive file systems when the
+      // destination is considered to exist. Go through a temporary name.
+      final temporary = File(
+        p.join(
+          source.parent.path,
+          '.wise-rename-${DateTime.now().microsecondsSinceEpoch}-$extension',
+        ),
+      );
+      source.renameSync(temporary.path);
+      try {
+        temporary.renameSync(target.path);
+      } catch (_) {
+        if (temporary.existsSync()) {
+          try {
+            temporary.renameSync(source.path);
+          } catch (_) {
+            // Keep the original error; the temporary file remains recoverable.
+          }
+        }
+        rethrow;
+      }
+      return this.relativePath(target);
+    }
+
+    source.renameSync(target.path);
+    return this.relativePath(target);
   }
 
   /// Deletes a book file. Missing files are ignored.

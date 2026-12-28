@@ -316,6 +316,39 @@ class BookRepository {
     });
   }
 
+  /// Updates the local relative file path for an active book.
+  Future<void> updateFilePath(String id, String filePath) async {
+    final now = _clock();
+    await (_db.update(
+      _db.books,
+    )..where((book) => book.id.equals(id) & book.deletedAt.isNull())).write(
+      BooksCompanion(filePath: Value(filePath), updatedAt: Value(now)),
+    );
+  }
+
+  /// Stores a total page count once when the book does not have one yet.
+  ///
+  /// Returns true when the row was updated.
+  Future<bool> updatePageCountIfMissing(String id, int pageCount) async {
+    if (pageCount < 1) {
+      throw ArgumentError.value(pageCount, 'pageCount', 'Must be at least 1');
+    }
+    final now = _clock();
+    return _db.transaction(() async {
+      final current =
+          await (_db.select(_db.books)
+                ..where((book) => book.id.equals(id) & book.deletedAt.isNull()))
+              .getSingleOrNull();
+      if (current == null || current.pageCount != null) return false;
+      await (_db.update(
+        _db.books,
+      )..where((book) => book.id.equals(id) & book.deletedAt.isNull())).write(
+        BooksCompanion(pageCount: Value(pageCount), updatedAt: Value(now)),
+      );
+      return true;
+    });
+  }
+
   /// Stores a rating from 0 to 5, or null for unrated.
   Future<void> updateRating(String id, int? rating) async {
     if (rating != null && (rating < 0 || rating > 5)) {

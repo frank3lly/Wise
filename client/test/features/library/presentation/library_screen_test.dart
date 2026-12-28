@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -13,6 +14,7 @@ import 'package:wise/features/library/data/book_file_picker.dart';
 import 'package:wise/features/library/data/book_import_service.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
+import 'package:wise/features/library/data/incoming_book_service.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 import 'package:wise/features/library/domain/book_format.dart';
 import 'package:wise/features/library/domain/library_book.dart';
@@ -34,6 +36,7 @@ void main() {
   late FakeBookFilePicker picker;
   late FakeUiBookImportService importService;
   late ReaderRepository readerRepository;
+  late FakeIncomingBookSource incomingSource;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('wise_library_');
@@ -48,10 +51,12 @@ void main() {
       repository: repository,
     );
     readerRepository = ReaderRepository(database, clock: clock.call);
+    incomingSource = FakeIncomingBookSource();
   });
 
   tearDown(() async {
     importService.dispose();
+    incomingSource.dispose();
     await database.close();
     if (await root.exists()) {
       await root.delete(recursive: true);
@@ -100,6 +105,7 @@ void main() {
         bookStorageProvider.overrideWith((ref) => storage),
         bookImportServiceProvider.overrideWith((ref) async => importService),
         bookFilePickerProvider.overrideWithValue(picker),
+        incomingBookServiceProvider.overrideWithValue(incomingSource),
         readerRepositoryProvider.overrideWithValue(readerRepository),
       ],
       child: MaterialApp(
@@ -401,6 +407,29 @@ void main() {
     );
   });
 
+  testWidgets('imports files received from the Android share or open menu', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    final source = _sourceFile(root, 'Shared_Book.epub', [4, 5, 6]);
+    incomingSource.emit([
+      PickedBookFile(
+        displayName: 'Shared_Book.epub',
+        format: BookFormat.epub,
+        openRead: source.openRead,
+      ),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(importService.importFilesCalls, hasLength(1));
+    expect(
+      importService.importFilesCalls.single.single.displayName,
+      'Shared_Book.epub',
+    );
+    expect(find.textContaining('1 imported'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a failed import keeps the shelf usable', (tester) async {
     await addBook(id: 'one', title: 'One');
     await pumpScreen(tester);
@@ -606,6 +635,25 @@ class FakeUiBookImportService extends BookImportService {
   });
 
   int calls = 0;
+  final List<List<PickedBookFile>> importFilesCalls = [];
+
+  @override
+  Future<ImportReport> importFiles(List<PickedBookFile> files) async {
+    importFilesCalls.add(List.of(files));
+    final file = files.first;
+    return ImportReport(
+      imported: [
+        LibraryBook(
+          id: 'incoming-${file.displayName.hashCode}',
+          title: titleFromFileName(file.displayName),
+          authors: const [],
+          format: file.format,
+          status: ReadingStatus.toRead,
+          importedAt: DateTime.now().toUtc(),
+        ),
+      ],
+    );
+  }
 
   @override
   Future<ImportReport> pickAndImport() async {
@@ -644,5 +692,25 @@ class FakeUiBookImportService extends BookImportService {
     );
     final book = await repository.findActiveByFileIdentity(hash, format);
     return ImportReport(imported: [book!]);
+  }
+}
+
+class FakeIncomingBookSource implements IncomingBookSource {
+  final StreamController<List<PickedBookFile>> _files =
+      StreamController<List<PickedBookFile>>.broadcast();
+
+  @override
+  Stream<List<PickedBookFile>> get files => _files.stream;
+
+  @override
+  Future<void> refresh() async {}
+
+  void emit(List<PickedBookFile> files) {
+    _files.add(files);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_files.close());
   }
 }

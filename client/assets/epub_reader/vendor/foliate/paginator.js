@@ -449,6 +449,8 @@ export class Paginator extends HTMLElement {
     #touchState
     #touchScrolled
     #lastVisibleRange
+    #selectionScrolling = false
+    #lastSelectionRelocate = 0
     constructor() {
         super()
         this.#root.innerHTML = `<style>
@@ -745,6 +747,9 @@ export class Paginator extends HTMLElement {
     }
     get scrolled() {
         return this.getAttribute('flow') === 'scrolled'
+    }
+    get selectionScrolling() {
+        return this.#selectionScrolling
     }
     get scrollProp() {
         const { scrolled } = this
@@ -1061,22 +1066,62 @@ export class Paginator extends HTMLElement {
     resetNavigation() {
         this.#locked = false
     }
-    async scrollForSelection(dir) {
-        if (this.#locked || this.scrolled || !dir) return false
-        const totalPages = Math.max(1, this.pages - 2)
-        const currentPage = Math.max(1, Math.min(totalPages, this.page))
-        const targetPage = currentPage + dir
-        if (targetPage < 1 || targetPage > totalPages) return false
-        this.#locked = true
-        try {
-            await this.#scrollToPage(targetPage, 'page', false)
-            return true
-        } catch (error) {
-            console.warn('Selection page scroll failed', error)
+    async setSelectionScrollMode(enabled) {
+        const next = Boolean(enabled)
+        if (next === this.#selectionScrolling) return false
+        if (!this.#view) {
+            this.#selectionScrolling = next
             return false
-        } finally {
-            this.#locked = false
         }
+        if (next) {
+            const visible = this.#lastVisibleRange ?? this.#anchor
+            this.#anchor = this.#normalizeAnchor(visible)
+            this.#selectionScrolling = true
+            if (!this.scrolled) this.setAttribute('flow', 'scrolled')
+        } else {
+            let visible = this.#anchor
+            try {
+                visible = this.#getVisibleRange()
+            } catch {
+                // Keep the previous anchor if the visible range is unavailable.
+            }
+            this.#anchor = this.#normalizeAnchor(visible)
+            this.#selectionScrolling = false
+            if (this.scrolled) this.removeAttribute('flow')
+        }
+        return true
+    }
+    async scrollForSelection(dir, distance = 0) {
+        if (!dir || !this.scrolled) return false
+        const element = this.#container
+        const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight)
+        const current = element.scrollTop
+        const step = distance > 0
+            ? distance
+            : Math.max(48, element.clientHeight * 0.3)
+        const next = Math.max(0, Math.min(maxScroll, current + dir * step))
+        if (Math.abs(next - current) < 0.25) return false
+        element.scrollTop = next
+        const range = this.#getVisibleRange()
+        this.#lastVisibleRange = range
+        this.#anchor = this.#normalizeAnchor(range)
+        const now = globalThis.performance?.now?.() ?? Date.now()
+        if (now - this.#lastSelectionRelocate >= 120) {
+            this.#lastSelectionRelocate = now
+            const viewSize = this.viewSize
+            const fraction = viewSize > 0
+                ? Math.max(0, Math.min(1, this.start / viewSize))
+                : 0
+            this.dispatchEvent(new CustomEvent('relocate', {
+                detail: {
+                    reason: 'selection',
+                    range,
+                    index: this.#index,
+                    fraction,
+                },
+            }))
+        }
+        return true
     }
     async goTo(target) {
         if (this.#locked) return

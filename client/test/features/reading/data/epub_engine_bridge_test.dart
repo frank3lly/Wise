@@ -23,6 +23,43 @@ void main() {
       expect(source, contains("sepia: '1'"));
     });
 
+    test('multi-page selection extends by scrolling text, not page flips', () {
+      final bridge = File('assets/epub_reader/bridge.js').readAsStringSync();
+      final paginator = File('assets/epub_reader/vendor/foliate/paginator.js')
+          .readAsStringSync();
+
+      expect(bridge, contains('ensureSelectionScrollFlow'));
+      expect(bridge, contains('startSelectionAutoScroll'));
+      expect(bridge, contains('scrollForSelection'));
+      expect(bridge, isNot(contains('scrollSelectionPage')));
+      expect(paginator, contains('setSelectionScrollMode'));
+      expect(paginator, contains('get selectionScrolling()'));
+      expect(
+        paginator,
+        isNot(contains("await this.#scrollToPage(targetPage, 'page', false)")),
+      );
+    });
+
+    test('bridge keeps the first EPUB page estimate across restores', () {
+      final bridge = File('assets/epub_reader/bridge.js').readAsStringSync();
+      final webviewBridge = File(
+        'lib/features/reading/data/webview_epub_engine_bridge.dart',
+      ).readAsStringSync();
+      expect(webviewBridge, contains("'pageCount': _lastOpenPageCount"));
+      expect(bridge, contains('requestedPageCount'));
+      expect(bridge, contains('&& estimatedBookPageCount == null'));
+      final applyStyle = bridge.substring(
+        bridge.indexOf('async function applyStyle'),
+        bridge.indexOf('function resolveSearchPageEstimate'),
+      );
+      expect(applyStyle, isNot(contains('estimatedBookPageCount = null')));
+      final resize = bridge.substring(
+        bridge.indexOf("window.addEventListener('resize'"),
+        bridge.indexOf("window.addEventListener('beforeunload'"),
+      );
+      expect(resize, isNot(contains('estimatedBookPageCount = null')));
+    });
+
     test('encodes command scripts with a JSON string payload', () {
       final script = EpubBridgeProtocol.commandScript({
         'type': 'goTo',

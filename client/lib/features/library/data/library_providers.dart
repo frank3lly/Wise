@@ -5,8 +5,11 @@ import 'book_file_picker.dart';
 import 'book_import_service.dart';
 import 'book_repository.dart';
 import 'book_storage.dart';
+import 'epub_chapter_label_resolver.dart';
+import 'incoming_book_service.dart';
 import 'library_management_service.dart';
 import '../domain/book_details.dart';
+import '../domain/book_format.dart';
 import '../domain/library_book.dart';
 import '../domain/library_query.dart';
 import '../domain/library_sort.dart';
@@ -34,6 +37,13 @@ final bookImportServiceProvider = FutureProvider<BookImportService>((
     storage: storage,
     repository: ref.watch(bookRepositoryProvider),
   );
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+/// Native share / Open with intake for incoming book files.
+final incomingBookServiceProvider = Provider<IncomingBookSource>((ref) {
+  final service = IncomingBookService();
   ref.onDispose(service.dispose);
   return service;
 });
@@ -127,6 +137,17 @@ final bookDetailsProvider = FutureProvider.family<BookDetails?, String>((
 ) {
   return ref.watch(bookRepositoryProvider).getBook(bookId);
 });
+
+/// Actual TOC chapter labels keyed by EPUB spine index for a book.
+final bookChapterLabelsProvider =
+    FutureProvider.family<Map<int, String>, String>((ref, bookId) async {
+      final details = await ref.watch(bookDetailsProvider(bookId).future);
+      if (details == null || details.format != BookFormat.epub) return const {};
+      final storage = await ref.watch(bookStorageProvider.future);
+      final file = storage.resolve(details.filePath);
+      if (!await file.exists()) return const {};
+      return const EpubChapterLabelResolver().resolve(file.path);
+    });
 
 /// The active book with the latest opened timestamp, if any.
 final lastOpenedBookProvider = StreamProvider<LibraryBook?>((ref) {

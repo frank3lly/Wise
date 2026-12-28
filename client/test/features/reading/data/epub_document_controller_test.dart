@@ -66,6 +66,18 @@ void main() {
     expect(outline.single.children[1].canJump, isFalse);
   });
 
+  test('passes the stored page count when opening the book', () async {
+    controller = EpubDocumentController(
+      filePath: 'books/book.epub',
+      bridge: bridge,
+      initialPageCount: 240,
+    );
+    await pumpEventQueue();
+
+    expect(bridge.openBookPageCounts, [240]);
+    expect(bridge.openBookCalls, [bridge.bookUri.toString()]);
+  });
+
   test('returns an empty outline when the book has no TOC', () async {
     controller = makeController();
     await pumpEventQueue();

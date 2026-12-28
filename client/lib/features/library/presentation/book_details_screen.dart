@@ -10,8 +10,10 @@ import '../../reading/domain/reading_progress.dart';
 import '../../reading/presentation/highlight_colors.dart';
 import '../../reading/presentation/reader_location_label.dart';
 import '../data/book_repository.dart';
+import '../data/library_management_service.dart';
 import '../data/library_providers.dart';
 import '../domain/book_details.dart';
+import '../domain/book_file_name.dart';
 import '../domain/reading_status.dart';
 import 'widgets/book_cover.dart';
 import 'widgets/reading_status_button.dart';
@@ -126,6 +128,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
   bool _savingStatus = false;
   bool _savingRating = false;
   bool _removing = false;
+  bool _renamingFile = false;
 
   Future<void> _changeStatus(ReadingStatus status) async {
     if (_savingStatus || status == widget.book.status) return;
@@ -157,6 +160,40 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
       }
     } finally {
       if (mounted) setState(() => _savingRating = false);
+    }
+  }
+
+  Future<void> _renameFile() async {
+    if (_renamingFile) return;
+    final suggested = suggestedBookFileBaseName(
+      widget.book.title,
+      widget.book.format,
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) =>
+          _RenameFileDialog(book: widget.book, initialName: suggested),
+    );
+    if (name == null || !mounted) return;
+
+    setState(() => _renamingFile = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final service = await ref.read(libraryManagementServiceProvider.future);
+      await service.renameFile(widget.book, name);
+      if (!mounted) return;
+      ref.invalidate(bookDetailsProvider(widget.book.id));
+      messenger.showSnackBar(
+        const SnackBar(content: Text('File name changed.')),
+      );
+    } on BookManagementException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('The file could not be renamed.')),
+      );
+    } finally {
+      if (mounted) setState(() => _renamingFile = false);
     }
   }
 
@@ -232,6 +269,9 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
     final highlights =
         ref.watch(readerHighlightsProvider(book.id)).asData?.value ??
         const <Highlight>[];
+    final chapterLabels =
+        ref.watch(bookChapterLabelsProvider(book.id)).asData?.value ??
+        const <int, String>{};
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -303,7 +343,10 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
               onChanged: _changeRating,
             ),
             const SizedBox(height: AppSpacing.space24),
-            _HighlightsPreview(highlights: highlights),
+            _HighlightsPreview(
+              highlights: highlights,
+              chapterLabels: chapterLabels,
+            ),
             if (book.description != null &&
                 book.description!.trim().isNotEmpty) ...[
               const SizedBox(height: AppSpacing.space24),
@@ -321,25 +364,70 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
               ),
             ],
             const SizedBox(height: AppSpacing.space24),
-            OutlinedButton.icon(
-              key: const ValueKey('remove-book'),
-              onPressed: _removing ? null : _remove,
-              icon: const Icon(Icons.delete_outline, size: 16),
-              label: Text(_removing ? 'Removing…' : 'Remove book'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: foreground,
-                side: BorderSide(
-                  color: theme.colorScheme.outline,
-                  width: AppBorders.width,
-                ),
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.all(
-                    Radius.circular(AppRadii.none),
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('change-file-name'),
+                    onPressed: _renamingFile ? null : _renameFile,
+                    icon: const Icon(Icons.drive_file_rename_outline, size: 16),
+                    label: Text(
+                      _renamingFile ? 'Renaming…' : 'Change file name',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: foreground,
+                      side: BorderSide(
+                        color: theme.colorScheme.outline,
+                        width: AppBorders.width,
+                      ),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.all(
+                          Radius.circular(AppRadii.none),
+                        ),
+                      ),
+                      minimumSize: const Size(48, 44),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.space4,
+                      ),
+                      textStyle: AppTypography.small,
+                    ),
                   ),
                 ),
-                minimumSize: const Size(48, 44),
-                textStyle: AppTypography.small,
-              ),
+                const SizedBox(width: AppSpacing.space8),
+                Expanded(
+                  flex: 2,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('remove-book'),
+                    onPressed: _removing ? null : _remove,
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: Text(
+                      _removing ? 'Removing…' : 'Remove book',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: foreground,
+                      side: BorderSide(
+                        color: theme.colorScheme.outline,
+                        width: AppBorders.width,
+                      ),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.all(
+                          Radius.circular(AppRadii.none),
+                        ),
+                      ),
+                      minimumSize: const Size(48, 44),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.space4,
+                      ),
+                      textStyle: AppTypography.small,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         );
@@ -634,9 +722,22 @@ class _RatingControl extends StatelessWidget {
 }
 
 class _HighlightsPreview extends StatelessWidget {
-  const _HighlightsPreview({required this.highlights});
+  const _HighlightsPreview({
+    required this.highlights,
+    required this.chapterLabels,
+  });
 
   final List<Highlight> highlights;
+  final Map<int, String> chapterLabels;
+
+  String _locationLabel(Highlight highlight) {
+    final locator = highlight.locator;
+    if (locator is EpubLocator) {
+      final label = chapterLabels[locator.chapterIndex]?.trim();
+      if (label != null && label.isNotEmpty) return label;
+    }
+    return readerLocationLabel(locator);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -713,13 +814,98 @@ class _HighlightsPreview extends StatelessWidget {
                     ],
                     const SizedBox(height: AppSpacing.space4),
                     Text(
-                      readerLocationLabel(highlights[index].locator),
+                      _locationLabel(highlights[index]),
                       style: AppTypography.meta.copyWith(color: muted),
                     ),
                   ],
                 ),
               ),
             ),
+      ],
+    );
+  }
+}
+
+class _RenameFileDialog extends StatefulWidget {
+  const _RenameFileDialog({required this.book, required this.initialName});
+
+  final BookDetails book;
+  final String initialName;
+
+  @override
+  State<_RenameFileDialog> createState() => _RenameFileDialogState();
+}
+
+class _RenameFileDialogState extends State<_RenameFileDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final error = validateBookFileBaseName(
+      _controller.text,
+      widget.book.format,
+    );
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.of(context)
+        .pop(normalizeBookFileBaseName(_controller.text, widget.book.format));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const ValueKey('rename-file-dialog'),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+      ),
+      title: const Text('Change file name'),
+      content: SizedBox(
+        width: 320,
+        child: TextField(
+          key: const ValueKey('rename-file-field'),
+          controller: _controller,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          decoration: InputDecoration(
+            labelText: 'File name',
+            suffixText: '.${widget.book.format.extension}',
+            errorText: _error,
+            errorMaxLines: 2,
+            border: const OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('rename-file-cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          key: const ValueKey('rename-file-confirm'),
+          onPressed: _submit,
+          child: const Text('Rename'),
+        ),
       ],
     );
   }

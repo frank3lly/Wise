@@ -50,12 +50,16 @@ typedef ReaderSurfaceBuilder = Widget Function({
 
 /// Builds the EPUB document controller for one file. Tests override this.
 typedef EpubDocumentControllerBuilder = EpubDocumentController Function(
-  String filePath,
-);
+  String filePath, {
+  int? pageCount,
+});
 
 final epubDocumentControllerBuilderProvider =
     Provider<EpubDocumentControllerBuilder>((ref) {
-      return (filePath) => EpubDocumentController(filePath: filePath);
+      return (filePath, {pageCount}) => EpubDocumentController(
+        filePath: filePath,
+        initialPageCount: pageCount,
+      );
     });
 
 /// Looks up dictionary definitions for the selected reader text.
@@ -74,7 +78,7 @@ final readerDocumentControllerFactoryProvider =
       final epubBuilder = ref.watch(epubDocumentControllerBuilderProvider);
       return (book, filePath) => switch (book.format) {
         BookFormat.pdf => PdfReaderDocumentController(filePath: filePath),
-        BookFormat.epub => epubBuilder(filePath),
+        BookFormat.epub => epubBuilder(filePath, pageCount: book.pageCount),
       };
     });
 

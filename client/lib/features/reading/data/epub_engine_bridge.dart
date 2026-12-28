@@ -309,7 +309,7 @@ abstract interface class EpubBookUrlProvider {
 abstract interface class EpubEngineBridge {
   Stream<EpubEngineEvent> get events;
 
-  Future<void> openBook(String bookUrl);
+  Future<void> openBook(String bookUrl, {int? pageCount});
 
   Future<void> goTo(String target);
 
