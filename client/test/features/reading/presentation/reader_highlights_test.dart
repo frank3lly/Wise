@@ -225,6 +225,27 @@ void main() {
       find.byKey(const ValueKey('reader-dictionary-selection')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-copy-selection')),
+        matching: find.byIcon(Icons.copy),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-dictionary-selection')),
+        matching: find.byIcon(Icons.menu_book_outlined),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-translate-selection')),
+        matching: find.byIcon(Icons.translate),
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('reader-clear-selection')), findsNothing);
     expect(find.text('Copy'), findsNothing);
     expect(find.byKey(const ValueKey('highlight-sheet')), findsNothing);

@@ -47,11 +47,7 @@ const List<ReaderPanelTabInfo> _baseReaderPanelTabs = [
     label: 'Contents',
     icon: WiseIcons.contents,
   ),
-  ReaderPanelTabInfo(
-    id: 'search',
-    label: 'Search',
-    icon: WiseIcons.search,
-  ),
+  ReaderPanelTabInfo(id: 'search', label: 'Search', icon: WiseIcons.search),
   ReaderPanelTabInfo(
     id: 'bookmarks',
     label: 'Bookmarks',
@@ -1998,7 +1994,10 @@ class _ReaderControlsBar extends StatelessWidget {
                                 SizedBox(
                                   width: 20,
                                   child: controls.fitMode == mode
-                                      ? const WiseIcon(WiseIcons.check, size: 16)
+                                      ? const WiseIcon(
+                                          WiseIcons.check,
+                                          size: 16,
+                                        )
                                       : null,
                                 ),
                                 const SizedBox(width: AppSpacing.space8),
@@ -2469,7 +2468,7 @@ class _SelectionPopupState extends State<_SelectionPopup> {
                       minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
-                    icon: WiseIcon(WiseIcons.copy, size: 18, color: foreground),
+                    icon: Icon(Icons.copy, size: 18, color: foreground),
                   ),
                   const SizedBox(width: AppSpacing.space4),
                   IconButton(
@@ -2482,8 +2481,8 @@ class _SelectionPopupState extends State<_SelectionPopup> {
                       minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
-                    icon: WiseIcon(
-                      WiseIcons.reading,
+                    icon: Icon(
+                      Icons.menu_book_outlined,
                       size: 19,
                       color: foreground,
                     ),
@@ -2499,7 +2498,7 @@ class _SelectionPopupState extends State<_SelectionPopup> {
                       minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
-                    icon: WiseIcon(WiseIcons.translate, size: 19, color: foreground),
+                    icon: Icon(Icons.translate, size: 19, color: foreground),
                   ),
                   const Spacer(),
                   for (final color in HighlightColor.values)
