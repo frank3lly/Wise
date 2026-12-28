@@ -210,7 +210,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   Timer? _controlsHideTimer;
   bool _compactPanelOpen = false;
   bool _savingHighlight = false;
+  bool _adjustingSelection = false;
   bool _finishedMarked = false;
+  bool _pageCountSettled = false;
+  bool _savingPageCount = false;
   int? _pageTapPointer;
   Offset? _pageTapStart;
   Duration? _pageTapStartedAt;
@@ -562,6 +565,32 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _recordActivity();
     setState(() => _position = position);
     unawaited(_markFinishedIfNeeded(position));
+    unawaited(_saveEpubPageCountIfNeeded(position));
+  }
+
+  Future<void> _saveEpubPageCountIfNeeded(ReaderPosition position) async {
+    if (widget.book.format != BookFormat.epub) return;
+    if (_pageCountSettled || widget.book.pageCount != null) {
+      _pageCountSettled = true;
+      return;
+    }
+    final count = position.pageCount;
+    if (count == null || count < 1) return;
+    if (_savingPageCount) return;
+    _savingPageCount = true;
+    try {
+      final updated = await ref
+          .read(bookRepositoryProvider)
+          .updatePageCountIfMissing(widget.book.id, count);
+      _pageCountSettled = true;
+      if (updated && mounted) {
+        ref.invalidate(bookDetailsProvider(widget.book.id));
+      }
+    } catch (_) {
+      // A failed page-count persistence must never interrupt reading.
+    } finally {
+      _savingPageCount = false;
+    }
   }
 
   bool _isCompletedPosition(ReaderPosition position) {
@@ -602,6 +631,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     setState(() {
       _selection = selection;
       if (selection == null || selection.isEmpty) {
+        _adjustingSelection = false;
         _selectionAnchor = null;
       } else if (selection.layout == null) {
         _selectionAnchor = _lastPointerPosition;
@@ -1225,6 +1255,12 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                             allowPageTurn: allowPageTurn,
                           ),
                         ),
+                        onAdjustingChanged: (adjusting) {
+                          if (_adjustingSelection == adjusting || !mounted) {
+                            return;
+                          }
+                          setState(() => _adjustingSelection = adjusting);
+                        },
                       ),
                     ),
                 ],
@@ -1336,7 +1372,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                   ),
                 ),
               ),
-            if (selection != null &&
+            if (!_adjustingSelection &&
+                selection != null &&
                 selection.isNotEmpty &&
                 popupAnchor != null &&
                 popupBounds != null)
@@ -2105,6 +2142,7 @@ class _EpubSelectionOverlay extends StatefulWidget {
     super.key,
     required this.layout,
     required this.onAdjust,
+    required this.onAdjustingChanged,
   });
 
   final ReaderSelectionLayout layout;
@@ -2114,6 +2152,7 @@ class _EpubSelectionOverlay extends StatefulWidget {
     bool allowPageTurn,
   )
   onAdjust;
+  final ValueChanged<bool> onAdjustingChanged;
 
   @override
   State<_EpubSelectionOverlay> createState() => _EpubSelectionOverlayState();
@@ -2182,12 +2221,20 @@ class _EpubSelectionOverlayState extends State<_EpubSelectionOverlay> {
               child: Listener(
                 key: ValueKey('epub-selection-handle-${which.name}'),
                 behavior: HitTestBehavior.opaque,
-                onPointerDown: (event) =>
-                    _adjust(which, event.position, allowPageTurn: false),
+                onPointerDown: (event) {
+                  widget.onAdjustingChanged(true);
+                  _adjust(which, event.position, allowPageTurn: false);
+                },
                 onPointerMove: (event) =>
                     _adjust(which, event.position, allowPageTurn: true),
-                onPointerUp: (event) =>
-                    _adjust(which, event.position, allowPageTurn: false),
+                onPointerUp: (event) {
+                  _adjust(which, event.position, allowPageTurn: false);
+                  widget.onAdjustingChanged(false);
+                },
+                onPointerCancel: (event) {
+                  _adjust(which, event.position, allowPageTurn: false);
+                  widget.onAdjustingChanged(false);
+                },
                 child: Center(
                   child: Container(
                     width: 24,

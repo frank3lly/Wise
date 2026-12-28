@@ -39,6 +39,7 @@ class WebViewEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   InAppWebViewController? _webController;
   Future<Uri>? _preparing;
   String? _lastOpenBookUrl;
+  int? _lastOpenPageCount;
   bool _pageReady = false;
   bool _handlerAttached = false;
   bool _disposed = false;
@@ -117,7 +118,11 @@ class WebViewEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
     if (url != null) {
       _pendingCommands.insert(
         0,
-        _PendingCommand(<String, Object?>{'type': 'open', 'bookUrl': url}),
+        _PendingCommand(<String, Object?>{
+          'type': 'open',
+          'bookUrl': url,
+          if (_lastOpenPageCount != null) 'pageCount': _lastOpenPageCount,
+        }),
       );
     }
   }
@@ -186,9 +191,14 @@ class WebViewEpubEngineBridge implements EpubEngineBridge, EpubBookUrlProvider {
   }
 
   @override
-  Future<void> openBook(String bookUrl) {
+  Future<void> openBook(String bookUrl, {int? pageCount}) {
     _lastOpenBookUrl = bookUrl;
-    return _sendCommand({'type': 'open', 'bookUrl': bookUrl});
+    _lastOpenPageCount = pageCount != null && pageCount >= 1 ? pageCount : null;
+    return _sendCommand({
+      'type': 'open',
+      'bookUrl': bookUrl,
+      if (_lastOpenPageCount != null) 'pageCount': _lastOpenPageCount,
+    });
   }
 
   @override

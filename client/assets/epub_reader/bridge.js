@@ -141,9 +141,8 @@ let customSelection = null
 let desktopSelectionDrag = null
 let lastPointerEdgeState = null
 let chapterLabelCache = new Map()
-
-const SELECTION_EDGE_TOUCH = 20
-const SELECTION_EDGE_DESKTOP = 6
+let selectionAutoScroll = null
+let desktopSelectionAutoScroll = null
 
 function emit(type, payload = {}) {
     const message = { type, ...payload }
@@ -479,6 +478,7 @@ function sameSelection(a, b) {
 }
 
 function clearSelectionState(emitEvent = true) {
+    stopSelectionAutoScroll()
     const previous = lastSelection
     const hadSelection = previous.text !== ''
         || previous.cfiRange != null
@@ -611,6 +611,7 @@ function emitCustomSelection(force = false) {
 }
 
 function setCustomSelection(doc, sectionIndex, range) {
+    stopSelectionAutoScroll()
     customSelection = {
         doc,
         sectionIndex,
@@ -623,11 +624,48 @@ function setCustomSelection(doc, sectionIndex, range) {
     emitCustomSelection(true)
 }
 
-async function scrollSelectionPage(direction) {
+function stopSelectionAutoScroll() {
+    if (selectionAutoScroll?.timer != null) {
+        clearTimeout(selectionAutoScroll.timer)
+    }
+    selectionAutoScroll = null
+}
+
+function stopDesktopSelectionAutoScroll() {
+    if (desktopSelectionAutoScroll?.timer != null) {
+        clearTimeout(desktopSelectionAutoScroll.timer)
+    }
+    desktopSelectionAutoScroll = null
+}
+
+async function ensureSelectionScrollFlow() {
+    const renderer = view?.renderer
+    if (!renderer?.setSelectionScrollMode) return false
+    if (renderer.selectionScrolling) return true
+    try {
+        return await renderer.setSelectionScrollMode(true)
+    } catch {
+        return false
+    }
+}
+
+async function leaveSelectionScrollFlow() {
+    stopSelectionAutoScroll()
+    stopDesktopSelectionAutoScroll()
+    const renderer = view?.renderer
+    if (!renderer?.setSelectionScrollMode || !renderer.selectionScrolling) return
+    try {
+        await renderer.setSelectionScrollMode(false)
+    } catch {
+        // A closing view may already be gone.
+    }
+}
+
+async function scrollSelectionStep(direction, distance = 0) {
     const renderer = view?.renderer
     if (!renderer?.scrollForSelection) return false
     try {
-        return await renderer.scrollForSelection(direction)
+        return await renderer.scrollForSelection(direction, distance)
     } catch {
         return false
     }
@@ -660,7 +698,9 @@ function forwardPointerEdge(event, doc = null) {
 
 function clearCustomSelection(emitEvent = true) {
     customSelection = null
+    stopSelectionAutoScroll()
     if (emitEvent) clearSelectionState(true)
+    void leaveSelectionScrollFlow()
 }
 
 function comparePoints(doc, nodeA, offsetA, nodeB, offsetB) {
@@ -688,32 +728,98 @@ function careRangeAtPoint(doc, x, y) {
     return null
 }
 
-function maintainEdgePush(state, dx, dy, atNextX, atNextY, atPrevX, atPrevY) {
-    state.pushX = atNextX
-        ? Math.max(0, (state.pushX ?? 0) + dx)
-        : atPrevX
-            ? Math.min(0, (state.pushX ?? 0) + dx)
-            : 0
-    state.pushY = atNextY
-        ? Math.max(0, (state.pushY ?? 0) + dy)
-        : atPrevY
-            ? Math.min(0, (state.pushY ?? 0) + dy)
-            : 0
-    const atEdge = atNextX || atNextY || atPrevX || atPrevY
-    if (!atEdge) state.edgeLatch = null
-    const nextMagnitude = Math.max(
-        atNextX ? state.pushX : 0,
-        atNextY ? state.pushY : 0,
-    )
-    const prevMagnitude = Math.max(
-        atPrevX ? -state.pushX : 0,
-        atPrevY ? -state.pushY : 0,
-    )
-    const threshold = 1.5
-    if (nextMagnitude > threshold || prevMagnitude > threshold) {
-        return nextMagnitude >= prevMagnitude ? 1 : -1
+function updateCustomSelectionFromPointer(handle, x, y, emit = true) {
+    if (!customSelection) return false
+    const { doc } = customSelection
+    const frameElement = doc?.defaultView?.frameElement
+    if (!frameElement) return false
+    let frameRect
+    try {
+        frameRect = frameElement.getBoundingClientRect()
+    } catch {
+        return false
     }
-    return 0
+    const frameWidth = frameElement.clientWidth || window.innerWidth
+    const frameHeight = frameElement.clientHeight || window.innerHeight
+    const localX = Math.max(0, Math.min(frameWidth - 1, x - frameRect.left))
+    const localY = Math.max(0, Math.min(frameHeight - 1, y - frameRect.top))
+    const caret = careRangeAtPoint(doc, localX, localY)
+    if (!caret) return false
+    const old = customSelection.range
+    const next = doc.createRange()
+    if (handle === 'start') {
+        if (comparePoints(
+            doc,
+            caret.startContainer,
+            caret.startOffset,
+            old.endContainer,
+            old.endOffset,
+        ) > 0) return false
+        next.setStart(caret.startContainer, caret.startOffset)
+        next.setEnd(old.endContainer, old.endOffset)
+    } else {
+        if (comparePoints(
+            doc,
+            caret.startContainer,
+            caret.startOffset,
+            old.startContainer,
+            old.startOffset,
+        ) < 0) return false
+        next.setStart(old.startContainer, old.startOffset)
+        next.setEnd(caret.startContainer, caret.startOffset)
+    }
+    if (next.collapsed) return false
+    customSelection.range = next
+    if (emit) emitCustomSelection(true)
+    return true
+}
+
+function startSelectionAutoScroll(handle, direction) {
+    if (!customSelection) return
+    if (selectionAutoScroll
+        && selectionAutoScroll.handle === handle
+        && selectionAutoScroll.direction === direction) {
+        return
+    }
+    stopSelectionAutoScroll()
+    const state = {
+        handle,
+        direction,
+        timer: null,
+        lastTime: performance.now(),
+        lastEmit: 0,
+    }
+    selectionAutoScroll = state
+    const step = async () => {
+        if (!customSelection || selectionAutoScroll !== state) return
+        const now = performance.now()
+        const dt = Math.min(64, Math.max(0, now - state.lastTime))
+        state.lastTime = now
+        const pointer = customSelection.lastPointer
+        if (!pointer) {
+            stopSelectionAutoScroll()
+            return
+        }
+        const moved = await scrollSelectionStep(
+            state.direction,
+            Math.max(0.5, 380 * dt / 1000),
+        )
+        if (!customSelection || selectionAutoScroll !== state) return
+        if (!moved) {
+            stopSelectionAutoScroll()
+            return
+        }
+        const emit = now - state.lastEmit >= 32
+        if (emit) state.lastEmit = now
+        updateCustomSelectionFromPointer(
+            state.handle,
+            pointer.x,
+            pointer.y,
+            emit,
+        )
+        state.timer = setTimeout(step, 16)
+    }
+    state.timer = setTimeout(step, 16)
 }
 
 async function adjustCustomSelection(
@@ -725,80 +831,29 @@ async function adjustCustomSelection(
     if (!customSelection) return
     if (handle !== 'start' && handle !== 'end') return
     if (!Number.isFinite(x) || !Number.isFinite(y)) return
-    const width = window.innerWidth
     const height = window.innerHeight
-    const previous = customSelection.lastPointer
-    const dx = previous ? x - previous.x : 0
-    const dy = previous ? y - previous.y : 0
-    customSelection.lastPointer = { x, y }
+    const pointer = { x, y }
+    customSelection.lastPointer = pointer
     if (!allowPageTurn) {
-        customSelection.edgeLatch = null
-        customSelection.pushX = 0
-        customSelection.pushY = 0
-    } else {
-        const atNextX = handle === 'end' && x >= width - SELECTION_EDGE_TOUCH
-        const atNextY = handle === 'end' && y >= height - SELECTION_EDGE_TOUCH
-        const atPrevX = handle === 'start' && x <= SELECTION_EDGE_TOUCH
-        const atPrevY = handle === 'start' && y <= SELECTION_EDGE_TOUCH
-        const direction = maintainEdgePush(
-            customSelection,
-            dx,
-            dy,
-            atNextX,
-            atNextY,
-            atPrevX,
-            atPrevY,
-        )
-        if (direction !== 0) {
-            const latch = direction > 0 ? 'next' : 'prev'
-            if (customSelection.edgeLatch !== latch) {
-                customSelection.edgeLatch = latch
-                await scrollSelectionPage(direction)
-                if (!customSelection) return
-            }
-        }
-    }
-    const { doc } = customSelection
-    const frameElement = doc?.defaultView?.frameElement
-    if (!frameElement) return
-    let frameRect
-    try {
-        frameRect = frameElement.getBoundingClientRect()
-    } catch {
+        stopSelectionAutoScroll()
+        updateCustomSelectionFromPointer(handle, x, y, true)
         return
     }
-    const frameWidth = frameElement.clientWidth || width
-    const frameHeight = frameElement.clientHeight || height
-    const localX = Math.max(0, Math.min(frameWidth - 1, x - frameRect.left))
-    const localY = Math.max(0, Math.min(frameHeight - 1, y - frameRect.top))
-    const caret = careRangeAtPoint(doc, localX, localY)
-    if (!caret) return
-    const old = customSelection.range
-    const next = doc.createRange()
-    if (handle === 'start') {
-        if (comparePoints(
-            doc,
-            caret.startContainer,
-            caret.startOffset,
-            old.endContainer,
-            old.endOffset,
-        ) > 0) return
-        next.setStart(caret.startContainer, caret.startOffset)
-        next.setEnd(old.endContainer, old.endOffset)
-    } else {
-        if (comparePoints(
-            doc,
-            caret.startContainer,
-            caret.startOffset,
-            old.startContainer,
-            old.startOffset,
-        ) < 0) return
-        next.setStart(old.startContainer, old.startOffset)
-        next.setEnd(caret.startContainer, caret.startOffset)
+    const scrollEdge = Math.max(28, Math.min(56, height * 0.06))
+    const direction = handle === 'end' && y >= height - scrollEdge
+        ? 1
+        : handle === 'start' && y <= scrollEdge
+            ? -1
+            : 0
+    if (direction === 0) {
+        stopSelectionAutoScroll()
+        updateCustomSelectionFromPointer(handle, x, y, true)
+        return
     }
-    if (next.collapsed) return
-    customSelection.range = next
-    emitCustomSelection(true)
+    await ensureSelectionScrollFlow()
+    if (!customSelection || customSelection.lastPointer !== pointer) return
+    startSelectionAutoScroll(handle, direction)
+    updateCustomSelectionFromPointer(handle, x, y, true)
 }
 
 function updateDesktopSelection(doc, sectionIndex, startNode, startOffset, endNode, endOffset) {
@@ -812,12 +867,120 @@ function updateDesktopSelection(doc, sectionIndex, startNode, startOffset, endNo
     handleSelectionChange(doc, sectionIndex)
 }
 
-async function handleDesktopSelectionMove(drag, event) {
+function applyDesktopSelectionFromPointer(drag, direction) {
     const { doc, sectionIndex } = drag
-    if (drag.busy || desktopSelectionDrag !== drag) return
     const selection = doc.getSelection()
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        drag.latch = null
+        return false
+    }
+    const frameElement = doc.defaultView?.frameElement
+    if (!frameElement) return false
+    let frameRect
+    try {
+        frameRect = frameElement.getBoundingClientRect()
+    } catch {
+        return false
+    }
+    const frameWidth = frameElement.clientWidth || window.innerWidth
+    const frameHeight = frameElement.clientHeight || window.innerHeight
+    const localX = Math.max(
+        0,
+        Math.min(frameWidth - 1, drag.outerX - frameRect.left),
+    )
+    const localY = Math.max(
+        0,
+        Math.min(frameHeight - 1, drag.outerY - frameRect.top),
+    )
+    const caret = careRangeAtPoint(doc, localX, localY)
+    if (!caret) return false
+    const range = selection.getRangeAt(0)
+    const anchorNode = direction > 0
+        ? range.startContainer : range.endContainer
+    const anchorOffset = direction > 0
+        ? range.startOffset : range.endOffset
+    if (direction > 0) {
+        if (comparePoints(
+            doc,
+            caret.startContainer,
+            caret.startOffset,
+            anchorNode,
+            anchorOffset,
+        ) < 0) return false
+        updateDesktopSelection(
+            doc,
+            sectionIndex,
+            anchorNode,
+            anchorOffset,
+            caret.startContainer,
+            caret.startOffset,
+        )
+    } else {
+        if (comparePoints(
+            doc,
+            caret.startContainer,
+            caret.startOffset,
+            anchorNode,
+            anchorOffset,
+        ) > 0) return false
+        updateDesktopSelection(
+            doc,
+            sectionIndex,
+            caret.startContainer,
+            caret.startOffset,
+            anchorNode,
+            anchorOffset,
+        )
+    }
+    return true
+}
+
+function startDesktopSelectionAutoScroll(drag, direction) {
+    if (desktopSelectionAutoScroll?.drag === drag
+        && desktopSelectionAutoScroll.direction === direction) {
+        return
+    }
+    stopDesktopSelectionAutoScroll()
+    const state = {
+        drag,
+        direction,
+        timer: null,
+        lastTime: performance.now(),
+        lastEmit: 0,
+    }
+    desktopSelectionAutoScroll = state
+    const step = async () => {
+        if (desktopSelectionDrag !== drag || desktopSelectionAutoScroll !== state) {
+            return
+        }
+        const now = performance.now()
+        const dt = Math.min(64, Math.max(0, now - state.lastTime))
+        state.lastTime = now
+        const moved = await scrollSelectionStep(
+            state.direction,
+            Math.max(0.5, 380 * dt / 1000),
+        )
+        if (desktopSelectionDrag !== drag || desktopSelectionAutoScroll !== state) {
+            return
+        }
+        if (!moved) {
+            stopDesktopSelectionAutoScroll()
+            return
+        }
+        if (now - state.lastEmit >= 32) {
+            state.lastEmit = now
+            applyDesktopSelectionFromPointer(drag, state.direction)
+        }
+        state.timer = setTimeout(step, 16)
+    }
+    state.timer = setTimeout(step, 16)
+}
+
+async function handleDesktopSelectionMove(drag, event) {
+    if (desktopSelectionDrag !== drag) return
+    const { doc } = drag
+    const selection = doc.getSelection()
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        stopDesktopSelectionAutoScroll()
         return
     }
     const frameElement = doc.defaultView?.frameElement
@@ -825,85 +988,21 @@ async function handleDesktopSelectionMove(drag, event) {
     const frameRect = frameElement.getBoundingClientRect()
     const outerX = frameRect.left + event.clientX
     const outerY = frameRect.top + event.clientY
-    const width = window.innerWidth
+    drag.outerX = outerX
+    drag.outerY = outerY
     const height = window.innerHeight
-    const previousX = drag.lastOuterX ?? outerX
-    const previousY = drag.lastOuterY ?? outerY
-    const dx = outerX - previousX
-    const dy = outerY - previousY
-    drag.lastOuterX = outerX
-    drag.lastOuterY = outerY
-    const direction = maintainEdgePush(
-        drag,
-        dx,
-        dy,
-        outerX >= width - SELECTION_EDGE_DESKTOP,
-        outerY >= height - SELECTION_EDGE_DESKTOP,
-        outerX <= SELECTION_EDGE_DESKTOP,
-        outerY <= SELECTION_EDGE_DESKTOP,
-    )
-    if (direction === 0) return
-    const latch = direction > 0 ? 'next' : 'prev'
-    if (drag.latch === latch) return
-    drag.latch = latch
-    drag.busy = true
-    try {
-        const range = selection.getRangeAt(0)
-        const anchorNode = direction > 0
-            ? range.startContainer : range.endContainer
-        const anchorOffset = direction > 0
-            ? range.startOffset : range.endOffset
-        const moved = await scrollSelectionPage(direction)
-        if (!moved || desktopSelectionDrag !== drag) return
-        const newFrameRect = frameElement.getBoundingClientRect()
-        const frameWidth = frameElement.clientWidth || width
-        const frameHeight = frameElement.clientHeight || height
-        const localX = Math.max(
-            0,
-            Math.min(frameWidth - 1, outerX - newFrameRect.left),
-        )
-        const localY = Math.max(
-            0,
-            Math.min(frameHeight - 1, outerY - newFrameRect.top),
-        )
-        const caret = careRangeAtPoint(doc, localX, localY)
-        if (!caret) return
-        if (direction > 0) {
-            if (comparePoints(
-                doc,
-                caret.startContainer,
-                caret.startOffset,
-                anchorNode,
-                anchorOffset,
-            ) < 0) return
-            updateDesktopSelection(
-                doc,
-                sectionIndex,
-                anchorNode,
-                anchorOffset,
-                caret.startContainer,
-                caret.startOffset,
-            )
-        } else {
-            if (comparePoints(
-                doc,
-                caret.startContainer,
-                caret.startOffset,
-                anchorNode,
-                anchorOffset,
-            ) > 0) return
-            updateDesktopSelection(
-                doc,
-                sectionIndex,
-                caret.startContainer,
-                caret.startOffset,
-                anchorNode,
-                anchorOffset,
-            )
-        }
-    } finally {
-        drag.busy = false
+    const scrollEdge = Math.max(24, Math.min(48, height * 0.05))
+    const direction = outerY >= height - scrollEdge
+        ? 1
+        : outerY <= scrollEdge ? -1 : 0
+    if (direction === 0) {
+        stopDesktopSelectionAutoScroll()
+        return
     }
+    await ensureSelectionScrollFlow()
+    if (desktopSelectionDrag !== drag) return
+    startDesktopSelectionAutoScroll(drag, direction)
+    applyDesktopSelectionFromPointer(drag, direction)
 }
 
 function attachDesktopSelectionHandlers(doc, sectionIndex) {
@@ -911,6 +1010,7 @@ function attachDesktopSelectionHandlers(doc, sectionIndex) {
     doc.addEventListener('pointerdown', event => {
         if (event.pointerType && event.pointerType !== 'mouse') return
         if (event.button !== 0) return
+        stopDesktopSelectionAutoScroll()
         let outerX = event.clientX
         let outerY = event.clientY
         try {
@@ -927,12 +1027,8 @@ function attachDesktopSelectionHandlers(doc, sectionIndex) {
             doc,
             sectionIndex,
             pointerId: event.pointerId,
-            latch: null,
-            busy: false,
-            pushX: 0,
-            pushY: 0,
-            lastOuterX: outerX,
-            lastOuterY: outerY,
+            outerX,
+            outerY,
         }
     })
     doc.addEventListener('pointermove', event => {
@@ -949,6 +1045,7 @@ function attachDesktopSelectionHandlers(doc, sectionIndex) {
             && desktopSelectionDrag.doc === doc
             && desktopSelectionDrag.pointerId === event.pointerId
         ) {
+            stopDesktopSelectionAutoScroll()
             desktopSelectionDrag = null
         }
     }
@@ -999,16 +1096,25 @@ function handleSelectionChange(doc, sectionIndex) {
     if (next.rejected) {
         clearSelectionState(true)
         emit('selectionRejected', { message: next.rejected })
+        void leaveSelectionScrollFlow()
         return
     }
     if (sameSelection(next, lastSelection)) return
     lastSelection = next
     emit('selection', next)
+    if (!next.text && !next.cfi && !next.cfiRange) {
+        void leaveSelectionScrollFlow()
+    }
 }
 
-function clearActiveSelection() {
+async function clearActiveSelection() {
+    stopSelectionAutoScroll()
+    stopDesktopSelectionAutoScroll()
+    desktopSelectionDrag = null
     if (customSelection) {
-        clearCustomSelection(true)
+        customSelection = null
+        clearSelectionState(true)
+        await leaveSelectionScrollFlow()
         return
     }
     if (lastSelection.text || lastSelection.cfi || lastSelection.cfiRange) {
@@ -1021,6 +1127,7 @@ function clearActiveSelection() {
         }
         clearSelectionState(true)
     }
+    await leaveSelectionScrollFlow()
 }
 
 function handleRelocate(event) {
@@ -1064,9 +1171,7 @@ function handleRelocate(event) {
     const shouldEstimateBookPages =
         hasLocalPages
         && localPageCount >= 2
-        && (estimatedBookPageCount == null
-            || bookPageEstimateSection === sectionIndex
-                && bookPageEstimateLocalCount !== localPageCount)
+        && estimatedBookPageCount == null
     if (shouldEstimateBookPages) {
         try {
             const fractions = view?.getSectionFractions?.() ?? []
@@ -1099,6 +1204,12 @@ function handleRelocate(event) {
                 )
                 : Math.max(1, Math.min(pageCount, localPage))
         }
+    } else if (estimatedBookPageCount != null) {
+        pageCount = estimatedBookPageCount
+        page = Math.max(
+            1,
+            Math.min(pageCount, Math.ceil(safeFraction * pageCount) || 1),
+        )
     }
     emit('relocated', {
         cfi,
@@ -1200,6 +1311,8 @@ function tearDownView() {
     activeSearchQuery = null
     annotations = new Map()
     annotationsByRange = new Map()
+    stopSelectionAutoScroll()
+    stopDesktopSelectionAutoScroll()
     customSelection = null
     desktopSelectionDrag = null
     lastPointerEdgeState = null
@@ -1225,6 +1338,11 @@ async function openBook(command) {
     const container = document.getElementById('view-container')
     if (!container) throw new Error('The bridge view container is missing.')
 
+    const requestedPageCount = Number(command?.pageCount)
+    if (Number.isInteger(requestedPageCount) && requestedPageCount >= 1) {
+        estimatedBookPageCount = requestedPageCount
+    }
+
     const nextBook = await makeBook(url.href)
     installBookSecurity(nextBook)
 
@@ -1249,7 +1367,7 @@ async function goTo(target) {
     if (typeof target !== 'string' || !target) {
         throw new Error('goTo requires a CFI or href target.')
     }
-    clearActiveSelection()
+    await clearActiveSelection()
     const resolved = view.resolveNavigation(target)
     if (!resolved) throw new Error('The EPUB target could not be resolved.')
     await view.goTo(target)
@@ -1259,10 +1377,8 @@ async function applyStyle(command) {
     const style = normalizeStyle(command?.style ?? command)
     currentStyle = style
     if (!view) return
-    clearActiveSelection()
-    estimatedBookPageCount = null
-    bookPageEstimateSection = null
-    bookPageEstimateLocalCount = null
+    await clearActiveSelection()
+    // Keep the total page count stable when typography or layout changes.
     // Use the collapsed, whitespace-trimmed CFI from the last relocation.
     // The engine's range CFI can begin on the trailing whitespace of the
     // previous page, which lands several pages away when the layout changes.
@@ -1644,12 +1760,12 @@ async function handleCommand(rawCommand) {
             return
         case 'next':
             if (!view) throw new Error('The EPUB book is not open.')
-            clearActiveSelection()
+            await clearActiveSelection()
             await runNavigation('next', () => view.next())
             return
         case 'previous':
             if (!view) throw new Error('The EPUB book is not open.')
-            clearActiveSelection()
+            await clearActiveSelection()
             await runNavigation('previous', () => view.prev())
             return
         case 'goToFraction': {
@@ -1658,7 +1774,7 @@ async function handleCommand(rawCommand) {
             if (!Number.isFinite(fraction)) {
                 throw new Error('goToFraction requires a finite fraction.')
             }
-            clearActiveSelection()
+            await clearActiveSelection()
             await runNavigation('goToFraction', () =>
                 view.goToFraction(Math.max(0, Math.min(1, fraction))))
             return
@@ -1675,6 +1791,7 @@ async function handleCommand(rawCommand) {
             if (customSelection) clearCustomSelection(false)
             if (view) view.deselect()
             clearSelectionState(true)
+            await leaveSelectionScrollFlow()
             return
         case 'resolveChapterLabels':
             await resolveChapterLabels(command)
@@ -1734,14 +1851,12 @@ window.wiseEpubBridge = { receive }
 
 document.addEventListener('pointermove', event => forwardPointerEdge(event), { passive: true })
 window.addEventListener('pointerup', () => {
+    stopDesktopSelectionAutoScroll()
     desktopSelectionDrag = null
 })
 
 let selectionResizeTimer = null
 window.addEventListener('resize', () => {
-    estimatedBookPageCount = null
-    bookPageEstimateSection = null
-    bookPageEstimateLocalCount = null
     if (!customSelection) return
     if (selectionResizeTimer != null) clearTimeout(selectionResizeTimer)
     selectionResizeTimer = setTimeout(() => {

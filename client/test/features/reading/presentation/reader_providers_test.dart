@@ -37,10 +37,14 @@ void main() {
     EpubDocumentController? epubController;
     final container = ProviderContainer(
       overrides: [
-        epubDocumentControllerBuilderProvider.overrideWithValue((filePath) {
+        epubDocumentControllerBuilderProvider.overrideWithValue((
+          filePath, {
+          pageCount,
+        }) {
           epubController = EpubDocumentController(
             filePath: filePath,
             bridge: bridge,
+            initialPageCount: pageCount,
           );
           return epubController!;
         }),

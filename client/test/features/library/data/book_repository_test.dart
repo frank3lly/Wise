@@ -245,6 +245,17 @@ void main() {
     await repository.markFinished('missing');
   });
 
+  test('stores a missing page count once and keeps it stable', () async {
+    await addBook(id: 'epub', title: 'EPUB', format: BookFormat.epub);
+
+    expect(await repository.updatePageCountIfMissing('epub', 240), isTrue);
+    expect((await repository.getBook('epub'))!.pageCount, 240);
+    clock.advance();
+    expect(await repository.updatePageCountIfMissing('epub', 300), isFalse);
+    expect((await repository.getBook('epub'))!.pageCount, 240);
+    expect(await repository.updatePageCountIfMissing('missing', 10), isFalse);
+  });
+
   test('rating changes persist and update the timestamp', () async {
     await addBook(id: 'one', title: 'One');
 

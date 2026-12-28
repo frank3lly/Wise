@@ -95,7 +95,7 @@ void main() {
     return 'covers/$id.png';
   }
 
-  Widget app() {
+  Widget app({Map<int, String>? chapterLabels}) {
     return ProviderScope(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
@@ -103,6 +103,10 @@ void main() {
         bookStorageProvider.overrideWith((ref) => storage),
         bookFilePickerProvider.overrideWithValue(picker),
         readerRepositoryProvider.overrideWithValue(readerRepository),
+        if (chapterLabels != null)
+          bookChapterLabelsProvider.overrideWith(
+            (ref, bookId) async => chapterLabels,
+          ),
       ],
       child: const WiseApp(),
     );
@@ -111,12 +115,13 @@ void main() {
   Future<void> pumpApp(
     WidgetTester tester, {
     Size size = const Size(360, 900),
+    Map<int, String>? chapterLabels,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(app());
+    await tester.pumpWidget(app(chapterLabels: chapterLabels));
     await tester.pumpAndSettle();
   }
 
@@ -456,6 +461,116 @@ void main() {
     expect(rows.single.deletedAt, isNotNull);
     expect(storage.resolve(bookFile).existsSync(), isTrue);
     expect(storage.resolve(cover).existsSync(), isFalse);
+  });
+
+  testWidgets('changes the local file name next to Remove book', (
+    tester,
+  ) async {
+    writeBookFile('books/quiet.pdf');
+    await seedBook(id: 'quiet', title: 'The Quiet Slope');
+
+    await pumpApp(tester);
+    await openFirstBook(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('change-file-name')));
+    await tester.tap(find.byKey(const ValueKey('change-file-name')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('rename-file-dialog')), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('rename-file-field')),
+    );
+    expect(field.controller!.text, 'The Quiet Slope');
+
+    await tester.enterText(
+      find.byKey(const ValueKey('rename-file-field')),
+      'Quiet Slope Copy',
+    );
+    await tester.tap(find.byKey(const ValueKey('rename-file-confirm')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final book = await repository.getBook('quiet');
+    expect(find.byKey(const ValueKey('rename-file-dialog')), findsNothing);
+    expect(book!.filePath, 'books/Quiet Slope Copy.pdf');
+    expect(storage.resolve('books/quiet.pdf').existsSync(), isFalse);
+    expect(storage.resolve('books/Quiet Slope Copy.pdf').existsSync(), isTrue);
+    expect(find.text('File name changed.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('shows validation and collision errors in the rename flow', (
+    tester,
+  ) async {
+    writeBookFile('books/quiet.pdf');
+    await seedBook(id: 'quiet', title: 'The Quiet Slope');
+    writeBookFile('books/Existing.pdf');
+
+    await pumpApp(tester);
+    await openFirstBook(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('change-file-name')));
+    await tester.tap(find.byKey(const ValueKey('change-file-name')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('rename-file-field')),
+      'bad/name',
+    );
+    await tester.tap(find.byKey(const ValueKey('rename-file-confirm')));
+    await tester.pump();
+    expect(find.textContaining('cannot contain slashes'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rename-file-dialog')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('rename-file-field')),
+      'Existing',
+    );
+    await tester.tap(find.byKey(const ValueKey('rename-file-confirm')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('already exists'), findsOneWidget);
+    expect((await repository.getBook('quiet'))!.filePath, 'books/quiet.pdf');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('highlights preview shows the actual EPUB chapter label', (
+    tester,
+  ) async {
+    writeBookFile('books/chapter.epub');
+    await seedBook(
+      id: 'chapter',
+      title: 'The Quiet Slope',
+      format: BookFormat.epub,
+    );
+    await readerRepository.addHighlights(
+      bookId: 'chapter',
+      drafts: [
+        HighlightDraft(
+          locator: EpubLocator(
+            cfi: 'epubcfi(/6/8!/4/2)',
+            cfiRange: 'epubcfi(/6/8!/4/2,/1:0,/1:8)',
+            chapterIndex: 3,
+          ),
+          color: HighlightColor.blue,
+          text: 'An orchard line',
+        ),
+      ],
+    );
+
+    await pumpApp(tester, chapterLabels: const {3: 'Chapter 4: The Orchard'});
+    await openFirstBook(tester);
+
+    expect(find.text('Chapter 4: The Orchard'), findsOneWidget);
+    expect(find.text('Chapter 4'), findsNothing);
   });
 
   testWidgets('an unknown identifier shows the not-found state', (

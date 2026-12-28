@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../design/tokens.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_scaffold.dart';
+import '../data/book_file_picker.dart';
 import '../data/book_import_service.dart';
 import '../data/book_repository.dart';
 import '../data/library_providers.dart';
@@ -34,6 +35,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   double _shelfGestureDy = 0;
   bool _lastShelfGestureUpward = false;
   Timer? _importReportTimer;
+  StreamSubscription<List<PickedBookFile>>? _incomingSubscription;
+  final List<List<PickedBookFile>> _incomingQueue = [];
 
   @override
   void initState() {
@@ -42,6 +45,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     _searchController = TextEditingController(
       text: ref.read(libraryQueryProvider).search,
     );
+    final incoming = ref.read(incomingBookServiceProvider);
+    _incomingSubscription = incoming.files.listen(_queueIncoming);
+    unawaited(incoming.refresh());
     unawaited(_syncAutomaticStatuses());
   }
 
@@ -49,8 +55,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _importReportTimer?.cancel();
+    unawaited(_incomingSubscription?.cancel());
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _queueIncoming(List<PickedBookFile> files) {
+    if (files.isEmpty) return;
+    _incomingQueue.add(files);
+    unawaited(_processIncomingQueue());
+  }
+
+  Future<void> _processIncomingQueue() async {
+    if (_importRunning || _incomingQueue.isEmpty || !mounted) return;
+    final files = _incomingQueue.removeAt(0);
+    await _runImport((service) => service.importFiles(files));
   }
 
   @override
@@ -70,13 +89,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   Future<void> _startImport() async {
     if (_importRunning) return;
+    await _runImport((service) => service.pickAndImport());
+  }
+
+  Future<void> _runImport(
+    Future<ImportReport> Function(BookImportService service) action,
+  ) async {
+    if (_importRunning) return;
     _importRunning = true;
     final reports = ref.read(importReportProvider.notifier);
     reports.clear();
     try {
-      final service = ref.read(bookImportServiceProvider).asData?.value;
-      if (service == null) return;
-      final report = await service.pickAndImport();
+      final service = await ref.read(bookImportServiceProvider.future);
+      final report = await action(service);
       if (report.isEmpty) return;
       reports.setReport(report);
     } catch (_) {
@@ -89,6 +114,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       );
     } finally {
       _importRunning = false;
+      if (_incomingQueue.isNotEmpty && mounted) {
+        unawaited(_processIncomingQueue());
+      }
     }
   }
 

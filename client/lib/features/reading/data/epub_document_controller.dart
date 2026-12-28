@@ -71,6 +71,7 @@ class EpubDocumentController extends ChangeNotifier
     required this.filePath,
     EpubEngineBridge? bridge,
     this.bookUrl,
+    this.initialPageCount,
   }) : _bridge = bridge ?? WebViewEpubEngineBridge(filePath: filePath) {
     _eventsSubscription = _bridge.events.listen(_handleEvent, onError: (_) {});
     unawaited(_openEngine());
@@ -79,6 +80,7 @@ class EpubDocumentController extends ChangeNotifier
   final String filePath;
   final EpubEngineBridge _bridge;
   final String? bookUrl;
+  final int? initialPageCount;
 
   StreamSubscription<EpubEngineEvent>? _eventsSubscription;
   final StreamController<ReaderPosition> _positionController =
@@ -172,7 +174,11 @@ class EpubDocumentController extends ChangeNotifier
         url ??= prepared.toString();
       }
       if (_disposed || url == null || url.isEmpty) return;
-      await bridge.openBook(url);
+      final pageCount = initialPageCount;
+      await bridge.openBook(
+        url,
+        pageCount: pageCount != null && pageCount >= 1 ? pageCount : null,
+      );
     } catch (_) {
       // The surface reports host failures; the controller must not throw.
     }
