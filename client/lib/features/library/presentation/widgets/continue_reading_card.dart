@@ -94,37 +94,28 @@ class _ContinueReadingBody extends StatelessWidget {
         final padding = EdgeInsets.all(
           wide ? AppSpacing.space12 : AppSpacing.space8,
         );
-        final coverWidth = wide ? 72.0 : 40.0;
-        final metaStyle = AppTypography.meta.copyWith(
-          color: muted,
-          fontSize: wide ? 10 : 9,
-          letterSpacing: wide ? 1.2 : 0.7,
-          height: 1.2,
-        );
+        final coverWidth = wide ? 64.0 : 40.0;
         final titleStyle = AppTypography.bookTitle.copyWith(
-          fontSize: wide ? 22 : 16,
+          fontSize: wide ? 21 : 16,
           height: wide ? 1.2 : 1.12,
           color: foreground,
         );
-        final authorStyle = (wide ? AppTypography.small : AppTypography.meta)
-            .copyWith(
-              color: muted,
-              fontSize: wide ? 12 : 9,
-              letterSpacing: wide ? 1.0 : 0.3,
-              height: 1.2,
-            );
         final detailStyle = (wide ? AppTypography.small : AppTypography.meta)
             .copyWith(
               color: muted,
-              fontSize: wide ? 12 : 10,
+              fontSize: wide ? 11 : 9,
               letterSpacing: wide ? 0.4 : 0.2,
+              height: 1.2,
             );
         final percentStyle = (wide ? AppTypography.small : AppTypography.meta)
             .copyWith(
               color: foreground,
               fontSize: wide ? 12 : 10,
               letterSpacing: wide ? 0.4 : 0.2,
+              height: 1.2,
             );
+        final barWidth = wide ? 200.0 : 130.0;
+        final barHeight = wide ? 18.0 : 15.0;
 
         return Padding(
           padding: padding,
@@ -150,57 +141,69 @@ class _ContinueReadingBody extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'CONTINUE READING / $percentLabel',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: metaStyle,
-                    ),
-                    SizedBox(height: wide ? 6 : 2),
-                    Text(
                       book.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: titleStyle,
                     ),
-                    const SizedBox(height: 1),
-                    Text(
-                      book.authorLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: authorStyle,
-                    ),
-                    SizedBox(height: wide ? AppSpacing.space8 : 4),
-                    SlopeProgressBar(
-                      key: ValueKey('$keyPrefix-progress-bar'),
-                      progress: percent,
-                      height: wide ? 18 : 10,
-                    ),
-                    SizedBox(height: wide ? AppSpacing.space8 : 3),
+                    SizedBox(height: wide ? 8 : 6),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text(
-                          percentLabel,
-                          key: ValueKey('$keyPrefix-progress-percent'),
-                          style: percentStyle,
-                        ),
-                        const SizedBox(width: AppSpacing.space8),
                         Expanded(
-                          child: pageLine != null
-                              ? Text(
-                                  pageLine,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: detailStyle,
-                                )
-                              : isEpub
-                              ? Text(
-                                  book.format.label,
-                                  key: ValueKey('$keyPrefix-format-label'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: detailStyle,
-                                )
-                              : const SizedBox.shrink(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: barWidth,
+                                      ),
+                                      child: SizedBox(
+                                        height: barHeight,
+                                        child: SlopeProgressBar(
+                                          key: ValueKey(
+                                            '$keyPrefix-progress-bar',
+                                          ),
+                                          progress: percent,
+                                          height: barHeight,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.space8),
+                                  Text(
+                                    percentLabel,
+                                    key: ValueKey(
+                                      '$keyPrefix-progress-percent',
+                                    ),
+                                    style: percentStyle,
+                                  ),
+                                ],
+                              ),
+                              if (pageLine != null || isEpub) ...[
+                                const SizedBox(height: 2),
+                                if (pageLine != null)
+                                  Text(
+                                    pageLine,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: detailStyle,
+                                  )
+                                else
+                                  Text(
+                                    book.format.label,
+                                    key: ValueKey('$keyPrefix-format-label'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: detailStyle,
+                                  ),
+                              ],
+                            ],
+                          ),
                         ),
                         const SizedBox(width: AppSpacing.space8),
                         FilledButton.icon(
@@ -318,7 +321,7 @@ class CompactContinueReadingCard extends ConsumerWidget {
                           child: SlopeProgressBar(
                             key: ValueKey('$keyPrefix-progress-bar'),
                             progress: percent,
-                            height: 10,
+                            height: 14,
                           ),
                         ),
                         const SizedBox(width: 6),

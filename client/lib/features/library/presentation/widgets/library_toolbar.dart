@@ -168,7 +168,7 @@ class _LibraryToolbarState extends State<LibraryToolbar>
     const filterHeight = 36.0;
     const filterTop = controlHeight + gap;
     const heroTop = filterTop + filterHeight + gap;
-    const expandedHeroHeight = 128.0;
+    const expandedHeroHeight = 104.0;
     const collapsedHeroInset = collapsedSearchWidth + gap + sortWidth + gap;
 
     final theme = Theme.of(context);
@@ -510,7 +510,7 @@ class _FilterButton extends StatelessWidget {
         ? theme.colorScheme.onSurface
         : theme.colorScheme.onSurfaceVariant;
     final size = compact ? 36.0 : 40.0;
-    final iconSize = compact ? 19.0 : 20.0;
+    final iconSize = compact ? 23.0 : 24.0;
     final label = filter.label.toUpperCase();
 
     return Tooltip(
@@ -631,12 +631,49 @@ class _SortControl extends StatelessWidget {
     };
   }
 
+  List<PopupMenuEntry<LibrarySort>> _menuItems(Color foreground, Color muted) {
+    return [
+      for (final value in LibrarySort.values)
+        PopupMenuItem<LibrarySort>(
+          value: value,
+          height: 48,
+          child: Text(
+            _labelFor(value),
+            style: AppTypography.small.copyWith(
+              color: value == sort ? foreground : muted,
+              fontWeight: value == sort ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final outline = theme.colorScheme.outline;
     final foreground = theme.colorScheme.onSurface;
     final muted = theme.colorScheme.onSurfaceVariant;
+
+    if (compact) {
+      return PopupMenuButton<LibrarySort>(
+        key: const ValueKey('library-sort-menu'),
+        tooltip: 'Sort library',
+        onSelected: onChanged,
+        color: theme.scaffoldBackgroundColor,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
+        ),
+        itemBuilder: (context) => _menuItems(foreground, muted),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(
+            child: WiseIcon(WiseIcons.sort, size: 20, color: foreground),
+          ),
+        ),
+      );
+    }
 
     return PopupMenuButton<LibrarySort>(
       key: const ValueKey('library-sort-menu'),
@@ -646,48 +683,25 @@ class _SortControl extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.all(Radius.circular(AppRadii.none)),
       ),
-      itemBuilder: (context) => [
-        for (final value in LibrarySort.values)
-          PopupMenuItem<LibrarySort>(
-            value: value,
-            height: 48,
-            child: Text(
-              _labelFor(value),
-              style: AppTypography.small.copyWith(
-                color: value == sort ? foreground : muted,
-                fontWeight: value == sort ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-      ],
+      itemBuilder: (context) => _menuItems(foreground, muted),
       child: Container(
-        constraints: BoxConstraints(
-          minWidth: compact ? 44 : 0,
-          minHeight: compact ? 44 : 48,
-        ),
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? AppSpacing.space8 : AppSpacing.space12,
-        ),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space12),
         decoration: BoxDecoration(
           border: Border.all(color: outline, width: AppBorders.width),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (compact)
-              WiseIcon(WiseIcons.sort, size: 18, color: foreground)
-            else ...[
-              Text(
-                'Sort: ${_labelFor(sort)}',
-                style: AppTypography.meta.copyWith(
-                  color: foreground,
-                  letterSpacing: 1.0,
-                ),
+            Text(
+              'Sort: ${_labelFor(sort)}',
+              style: AppTypography.meta.copyWith(
+                color: foreground,
+                letterSpacing: 1.0,
               ),
-              const SizedBox(width: AppSpacing.space4),
-            ],
-            if (!compact)
-              WiseIcon(WiseIcons.chevronDown, size: 16, color: muted),
+            ),
+            const SizedBox(width: AppSpacing.space4),
+            WiseIcon(WiseIcons.chevronDown, size: 16, color: muted),
           ],
         ),
       ),

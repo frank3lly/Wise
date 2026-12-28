@@ -7,6 +7,7 @@ import 'package:wise/app/app.dart';
 import 'package:wise/app/router.dart';
 import 'package:wise/core/database/app_database.dart';
 import 'package:wise/core/database/database_providers.dart';
+import 'package:wise/design/wise_icons.dart';
 import 'package:wise/features/library/data/book_file_picker.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
@@ -334,6 +335,33 @@ void main() {
     expect(book.finishedAt, isNull);
     expect(book.startedAt, startedAt);
   });
+
+  testWidgets(
+    'details status controls use icons matching the library filters',
+    (tester) async {
+      await seedBook(id: 'book', title: 'Status Book');
+      await pumpApp(tester);
+      await openFirstBook(tester);
+
+      const expected = <String, WiseIcons>{
+        'to_read': WiseIcons.bookmark,
+        'reading': WiseIcons.reading,
+        'finished': WiseIcons.checkCircle,
+        'paused': WiseIcons.pause,
+        'abandoned': WiseIcons.archive,
+      };
+      for (final entry in expected.entries) {
+        final button = find.byKey(ValueKey('status-${entry.key}'));
+        final icon = find.descendant(
+          of: button,
+          matching: find.byType(WiseIcon),
+        );
+        expect(icon, findsOneWidget);
+        expect(tester.widget<WiseIcon>(icon).icon, entry.value);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('rating changes persist and selecting it again clears it', (
     tester,

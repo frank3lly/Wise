@@ -136,7 +136,7 @@ void main() {
     expect(find.text('Import'), findsOneWidget);
     expect(find.text('Import a book'), findsOneWidget);
     expect(find.byType(LibraryBookRow), findsNothing);
-    expect(find.byType(Divider), findsOneWidget);
+    expect(find.byType(Divider), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -303,7 +303,9 @@ void main() {
       expect(button, findsOneWidget);
       final icon = find.descendant(of: button, matching: find.byType(WiseIcon));
       expect(icon, findsOneWidget);
-      expect(tester.widget<WiseIcon>(icon).icon, entry.value);
+      final widget = tester.widget<WiseIcon>(icon);
+      expect(widget.icon, entry.value);
+      expect(widget.size, greaterThanOrEqualTo(23));
     }
     expect(tester.takeException(), isNull);
   });
@@ -326,8 +328,19 @@ void main() {
 
     final card = find.byKey(const ValueKey('library-continue-card'));
     expect(card, findsOneWidget);
-    expect(tester.getSize(card).height, lessThanOrEqualTo(140));
+    expect(tester.getSize(card).height, lessThanOrEqualTo(110));
     expect(find.byKey(const ValueKey('library-resume-book')), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('Ada Lovelace')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.textContaining('CONTINUE READING'),
+      ),
+      findsNothing,
+    );
     expect(find.byType(TextField), findsOneWidget);
     expect(find.byKey(const ValueKey('library-search-icon')), findsNothing);
     expect(tester.takeException(), isNull);
@@ -557,10 +570,22 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('library-continue-card')), findsOneWidget);
+    final card = find.byKey(const ValueKey('library-continue-card'));
+    expect(card, findsOneWidget);
     expect(find.byKey(const ValueKey('library-progress-bar')), findsOneWidget);
     expect(find.byType(SlopeProgressBar), findsOneWidget);
     expect(find.byKey(const ValueKey('library-resume-book')), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('Ada Lovelace')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.textContaining('CONTINUE READING'),
+      ),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey('book-progress-bar-one')), findsOneWidget);
     expect(find.text('34%'), findsWidgets);
     expect(tester.takeException(), isNull);

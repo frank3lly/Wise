@@ -42,29 +42,11 @@ class LibraryBookRow extends ConsumerWidget {
                   SizedBox(
                     width: 72,
                     height: 108,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        BookCover(
-                          title: book.title,
-                          author: book.authorLine,
-                          coverPath: book.coverPath,
-                          seed: book.id,
-                        ),
-                        Positioned(
-                          top: AppSpacing.space8,
-                          right: AppSpacing.space8,
-                          child: Text(
-                            book.format.label,
-                            key: ValueKey('book-format-${book.id}'),
-                            style: AppTypography.meta.copyWith(
-                              color: AppColors.paper,
-                              fontSize: 8,
-                              letterSpacing: 1.0,
-                            ),
-                          ),
-                        ),
-                      ],
+                    child: BookCover(
+                      title: book.title,
+                      author: book.authorLine,
+                      coverPath: book.coverPath,
+                      seed: book.id,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.space16),
@@ -110,6 +92,12 @@ class LibraryBookRow extends ConsumerWidget {
                                 ),
                               ),
                             ),
+                            Text(
+                              book.format.label,
+                              key: ValueKey('book-format-${book.id}'),
+                              style: AppTypography.meta.copyWith(color: muted),
+                            ),
+                            const SizedBox(width: AppSpacing.space8),
                             Text(
                               percentLabel,
                               key: ValueKey('book-progress-percent-${book.id}'),
@@ -169,31 +157,12 @@ class LibraryBookGridCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        BookCover(
-                          title: book.title,
-                          author: book.authorLine,
-                          coverPath: book.coverPath,
-                          seed: book.id,
-                        ),
-                        Positioned(
-                          top: AppSpacing.space8,
-                          right: AppSpacing.space8,
-                          child: Text(
-                            book.format.label,
-                            key: ValueKey('book-format-${book.id}'),
-                            style: AppTypography.meta.copyWith(
-                              color: AppColors.paper,
-                              fontSize: 8,
-                              letterSpacing: 1.0,
-                            ),
-                          ),
-                        ),
-                      ],
+                  child: SizedBox.expand(
+                    child: BookCover(
+                      title: book.title,
+                      author: book.authorLine,
+                      coverPath: book.coverPath,
+                      seed: book.id,
                     ),
                   ),
                 ),
@@ -228,6 +197,12 @@ class LibraryBookGridCard extends ConsumerWidget {
                         style: AppTypography.meta.copyWith(color: muted),
                       ),
                     ),
+                    Text(
+                      book.format.label,
+                      key: ValueKey('book-format-${book.id}'),
+                      style: AppTypography.meta.copyWith(color: muted),
+                    ),
+                    const SizedBox(width: AppSpacing.space8),
                     Text(
                       percentLabel,
                       key: ValueKey('book-progress-percent-${book.id}'),

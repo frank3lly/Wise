@@ -5,38 +5,20 @@ import '../../../../design/wise_icons.dart';
 import '../../domain/reading_status.dart';
 import '../../domain/reading_status_filter.dart';
 
-/// Representative glyph for a stored reading status.
-///
-/// The All, To read and Reading glyphs keep the previous Material icons;
-/// the other statuses use the custom set.
+/// Representative custom glyph for a stored reading status.
 Widget readingStatusIcon(
   ReadingStatus status, {
   required double size,
   required Color color,
 }) {
-  return switch (status) {
-    ReadingStatus.toRead => Icon(
-      Icons.bookmark_border,
-      size: size,
-      color: color,
-    ),
-    ReadingStatus.reading => Icon(
-      Icons.menu_book_outlined,
-      size: size,
-      color: color,
-    ),
-    ReadingStatus.finished => WiseIcon(
-      WiseIcons.checkCircle,
-      size: size,
-      color: color,
-    ),
-    ReadingStatus.paused => WiseIcon(WiseIcons.pause, size: size, color: color),
-    ReadingStatus.abandoned => WiseIcon(
-      WiseIcons.archive,
-      size: size,
-      color: color,
-    ),
+  final icon = switch (status) {
+    ReadingStatus.toRead => WiseIcons.bookmark,
+    ReadingStatus.reading => WiseIcons.reading,
+    ReadingStatus.finished => WiseIcons.checkCircle,
+    ReadingStatus.paused => WiseIcons.pause,
+    ReadingStatus.abandoned => WiseIcons.archive,
   };
+  return WiseIcon(icon, size: size, color: color);
 }
 
 /// Representative custom glyph for a library status filter.

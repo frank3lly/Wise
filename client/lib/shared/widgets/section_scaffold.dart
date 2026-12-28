@@ -90,11 +90,6 @@ class SectionScaffold extends StatelessWidget {
               ),
             ],
             const SizedBox(height: AppSpacing.space16),
-            Divider(
-              height: AppBorders.width,
-              thickness: AppBorders.width,
-              color: theme.colorScheme.outline,
-            ),
             Expanded(
               child: scrollable ? SingleChildScrollView(child: child) : child,
             ),

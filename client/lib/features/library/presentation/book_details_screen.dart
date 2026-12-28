@@ -85,14 +85,6 @@ class _DetailsHeader extends StatelessWidget {
         AppSpacing.space16,
         AppSpacing.space4,
       ),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: theme.colorScheme.outline,
-            width: AppBorders.width,
-          ),
-        ),
-      ),
       child: Row(
         children: [
           IconButton(
