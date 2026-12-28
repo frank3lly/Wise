@@ -30,11 +30,7 @@ Widget readingStatusIcon(
       size: size,
       color: color,
     ),
-    ReadingStatus.paused => WiseIcon(
-      WiseIcons.pause,
-      size: size,
-      color: color,
-    ),
+    ReadingStatus.paused => WiseIcon(WiseIcons.pause, size: size, color: color),
     ReadingStatus.abandoned => WiseIcon(
       WiseIcons.archive,
       size: size,
@@ -43,16 +39,21 @@ Widget readingStatusIcon(
   };
 }
 
-/// Representative glyph for a library status filter.
+/// Representative custom glyph for a library status filter.
 Widget readingStatusFilterIcon(
   ReadingStatusFilter filter, {
   required double size,
   required Color color,
 }) {
-  if (filter == ReadingStatusFilter.all) {
-    return Icon(Icons.apps, size: size, color: color);
-  }
-  return readingStatusIcon(filter.status!, size: size, color: color);
+  final icon = switch (filter) {
+    ReadingStatusFilter.all => WiseIcons.all,
+    ReadingStatusFilter.toRead => WiseIcons.bookmark,
+    ReadingStatusFilter.reading => WiseIcons.reading,
+    ReadingStatusFilter.finished => WiseIcons.checkCircle,
+    ReadingStatusFilter.paused => WiseIcons.pause,
+    ReadingStatusFilter.abandoned => WiseIcons.archive,
+  };
+  return WiseIcon(icon, size: size, color: color);
 }
 
 /// Compact circular icon button used for reading status filters and controls.

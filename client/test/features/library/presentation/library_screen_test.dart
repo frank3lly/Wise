@@ -19,6 +19,8 @@ import 'package:wise/features/library/domain/library_book.dart';
 import 'package:wise/features/library/domain/reading_status.dart';
 import 'package:wise/features/library/presentation/library_screen.dart';
 import 'package:wise/design/sisyphus_motifs.dart';
+import 'package:wise/design/wise_icons.dart';
+import 'package:wise/features/library/presentation/widgets/reading_status_button.dart';
 import 'package:wise/features/library/presentation/widgets/library_book_card.dart';
 import 'package:wise/features/reading/data/reader_repository.dart';
 import 'package:wise/features/reading/domain/reading_locator.dart';
@@ -134,6 +136,7 @@ void main() {
     expect(find.text('Import'), findsOneWidget);
     expect(find.text('Import a book'), findsOneWidget);
     expect(find.byType(LibraryBookRow), findsNothing);
+    expect(find.byType(Divider), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -227,7 +230,7 @@ void main() {
     expect(titles(), ['Mango', 'apple', 'Zebra']);
   });
 
-  testWidgets('filters by reading status with compact circular controls', (
+  testWidgets('filters by reading status with compact icon controls', (
     tester,
   ) async {
     await addBook(id: 'read', title: 'Read', status: ReadingStatus.reading);
@@ -280,6 +283,119 @@ void main() {
     expect(find.byType(LibraryBookRow), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('filter row uses custom icons without circular controls', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+
+    const icons = <String, WiseIcons>{
+      'all': WiseIcons.all,
+      'toRead': WiseIcons.bookmark,
+      'reading': WiseIcons.reading,
+      'finished': WiseIcons.checkCircle,
+      'paused': WiseIcons.pause,
+      'abandoned': WiseIcons.archive,
+    };
+    expect(find.byType(ReadingStatusCircleButton), findsNothing);
+    for (final entry in icons.entries) {
+      final button = find.byKey(ValueKey('library-filter-${entry.key}'));
+      expect(button, findsOneWidget);
+      final icon = find.descendant(of: button, matching: find.byType(WiseIcon));
+      expect(icon, findsOneWidget);
+      expect(tester.widget<WiseIcon>(icon).icon, entry.value);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact Continue Reading card is contained and stays compact', (
+    tester,
+  ) async {
+    await addBook(
+      id: 'book-0',
+      title: 'A reasonably long book title for the compact card',
+      authors: ['Ada Lovelace'],
+    );
+    await repository.markOpened('book-0');
+    await readerRepository.saveProgress(
+      bookId: 'book-0',
+      locator: PdfLocator(page: 3, offsetX: 0, offsetY: 0, zoom: 1),
+      percent: 0.3,
+    );
+    await pumpScreen(tester, size: const Size(360, 900));
+
+    final card = find.byKey(const ValueKey('library-continue-card'));
+    expect(card, findsOneWidget);
+    expect(tester.getSize(card).height, lessThanOrEqualTo(140));
+    expect(find.byKey(const ValueKey('library-resume-book')), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-search-icon')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'scrolling collapses search, sort and Continue Reading into one row',
+    (tester) async {
+      for (var index = 0; index < 10; index++) {
+        await addBook(
+          id: 'book-$index',
+          title: 'Book $index',
+          authors: ['Author $index'],
+        );
+      }
+      await repository.markOpened('book-0');
+      await readerRepository.saveProgress(
+        bookId: 'book-0',
+        locator: PdfLocator(page: 3, offsetX: 0, offsetY: 0, zoom: 1),
+        percent: 0.3,
+      );
+      await pumpScreen(tester, size: const Size(360, 700));
+
+      final hero = find.byKey(const ValueKey('library-continue-card'));
+      final expandedRect = tester.getRect(hero);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byKey(const ValueKey('library-search-icon')), findsNothing);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -180));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final midwayRect = tester.getRect(hero);
+      expect(midwayRect.top, lessThan(expandedRect.top));
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final collapsedRect = tester.getRect(hero);
+      expect(find.byKey(const ValueKey('library-search-icon')), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byKey(const ValueKey('library-sort-menu')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('library-continue-compact')),
+        findsOneWidget,
+      );
+      expect(collapsedRect.height, lessThan(expandedRect.height));
+      expect(collapsedRect.top, lessThan(expandedRect.top));
+
+      final searchRect = tester.getRect(
+        find.byKey(const ValueKey('library-search-icon')),
+      );
+      final sortRect = tester.getRect(
+        find.byKey(const ValueKey('library-sort-menu')),
+      );
+      expect(searchRect.left, lessThan(sortRect.left));
+      expect(sortRect.left, lessThan(collapsedRect.left));
+      expect(
+        (searchRect.center.dy - collapsedRect.center.dy).abs(),
+        lessThan(2),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('library-search-icon')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byKey(const ValueKey('library-search-icon')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('compact filters minify while scrolling down and return at top', (
     tester,

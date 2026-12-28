@@ -185,6 +185,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     final heroBook = !keyboardOpen && query.search.trim().isEmpty
         ? lastOpened
         : null;
+    final compactLayout =
+        MediaQuery.sizeOf(context).width < AppBreakpoints.medium;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final showHero = heroBook != null && screenHeight >= 300;
+    final collapsed = _heroCollapsed || screenHeight < 540;
 
     ref.listen<ImportReport?>(importReportProvider, (previous, next) {
       _importReportTimer?.cancel();
@@ -194,6 +199,28 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         ref.read(importReportProvider.notifier).clear();
       });
     });
+
+    final shelf = Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _handleShelfPointerDown,
+      onPointerMove: _handleShelfPointerMove,
+      onPointerUp: _handleShelfPointerUp,
+      onPointerCancel: _handleShelfPointerCancel,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          _handleScroll(notification);
+          return false;
+        },
+        child: _Shelf(
+          books: books,
+          counts: counts,
+          onImport: _startImport,
+          onReset: _resetQuery,
+          onRetry: _retry,
+          onOpen: (book) => context.push('/library/${book.id}'),
+        ),
+      ),
+    );
 
     return SectionScaffold(
       title: 'Library',
@@ -213,7 +240,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
               LibraryToolbar(
                 searchController: _searchController,
                 query: query,
-                collapsed: _heroCollapsed,
+                collapsed: collapsed,
+                heroBook: compactLayout && showHero ? heroBook : null,
+                onSearchExpand: () => _setHeroCollapsed(false),
                 onSearchChanged: (value) {
                   ref.read(libraryQueryProvider.notifier).setSearch(value);
                   if (value.trim().isNotEmpty && _heroCollapsed) {
@@ -228,74 +257,52 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   ref.read(libraryQueryProvider.notifier).setFilter(filter);
                 },
               ),
-              Divider(height: 1, color: Theme.of(context).colorScheme.outline),
               if (progress.isBusy) _ImportProgressPanel(progress: progress),
               Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final tightHeight = constraints.maxHeight < 360;
-                    final showHero =
-                        heroBook != null && constraints.maxHeight >= 96;
-                    final collapsed = _heroCollapsed || tightHeight;
-                    return Column(
-                      children: [
-                        if (showHero)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppSpacing.space16,
-                              AppSpacing.space16,
-                              AppSpacing.space16,
-                              0,
-                            ),
-                            child: AnimatedSize(
-                              duration: MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : AppMotion.normal,
-                              curve: AppMotion.curve,
-                              alignment: Alignment.topCenter,
-                              child: collapsed
-                                  ? CompactContinueReadingCard(book: heroBook)
-                                  : ContinueReadingCard(
-                                      book: heroBook,
-                                      keyPrefix: 'library',
-                                      buttonLabel: 'Resume',
-                                      cardKey: const ValueKey(
-                                        'library-continue-card',
-                                      ),
-                                      buttonKey: const ValueKey(
-                                        'library-resume-book',
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        Expanded(
-                          child: Listener(
-                            behavior: HitTestBehavior.translucent,
-                            onPointerDown: _handleShelfPointerDown,
-                            onPointerMove: _handleShelfPointerMove,
-                            onPointerUp: _handleShelfPointerUp,
-                            onPointerCancel: _handleShelfPointerCancel,
-                            child: NotificationListener<ScrollNotification>(
-                              onNotification: (notification) {
-                                _handleScroll(notification);
-                                return false;
-                              },
-                              child: _Shelf(
-                                books: books,
-                                counts: counts,
-                                onImport: _startImport,
-                                onReset: _resetQuery,
-                                onRetry: _retry,
-                                onOpen: (book) =>
-                                    context.push('/library/${book.id}'),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
+                child: compactLayout
+                    ? shelf
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          return Column(
+                            children: [
+                              if (showHero)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    AppSpacing.space16,
+                                    AppSpacing.space16,
+                                    AppSpacing.space16,
+                                    0,
+                                  ),
+                                  child: AnimatedSize(
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : AppMotion.normal,
+                                    curve: AppMotion.curve,
+                                    alignment: Alignment.topCenter,
+                                    child: collapsed
+                                        ? CompactContinueReadingCard(
+                                            book: heroBook,
+                                            keyPrefix: 'library',
+                                          )
+                                        : ContinueReadingCard(
+                                            book: heroBook,
+                                            keyPrefix: 'library',
+                                            buttonLabel: 'Resume',
+                                            cardKey: const ValueKey(
+                                              'library-continue-card',
+                                            ),
+                                            buttonKey: const ValueKey(
+                                              'library-resume-book',
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                              Expanded(child: shelf),
+                            ],
+                          );
+                        },
+                      ),
               ),
             ],
           ),

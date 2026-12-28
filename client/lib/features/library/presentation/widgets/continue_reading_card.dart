@@ -7,11 +7,12 @@ import '../../../../design/tokens.dart';
 import '../../../../design/wise_icons.dart';
 import '../../../reading/data/reader_repository.dart';
 import '../../../reading/domain/reading_locator.dart';
+import '../../../reading/domain/reading_progress.dart';
 import '../../domain/book_format.dart';
 import '../../domain/library_book.dart';
 import 'book_cover.dart';
 
-/// Shared Continue Reading hero card for Library and Reading desk.
+/// Shared Continue Reading hero card for the Library screen.
 class ContinueReadingCard extends ConsumerWidget {
   const ContinueReadingCard({
     super.key,
@@ -20,6 +21,7 @@ class ContinueReadingCard extends ConsumerWidget {
     this.buttonLabel = 'Continue reading',
     this.buttonKey,
     this.cardKey,
+    this.embedded = false,
   });
 
   final LibraryBook book;
@@ -28,13 +30,56 @@ class ContinueReadingCard extends ConsumerWidget {
   final Key? buttonKey;
   final Key? cardKey;
 
+  /// When true, the shared outer frame is supplied by the parent.
+  final bool embedded;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(readerProgressProvider(book.id)).asData?.value;
+    final body = _ContinueReadingBody(
+      book: book,
+      progress: progress,
+      keyPrefix: keyPrefix,
+      buttonLabel: buttonLabel,
+      buttonKey: buttonKey,
+    );
+    if (embedded) return body;
+
+    final theme = Theme.of(context);
+    return Container(
+      key: cardKey ?? ValueKey('$keyPrefix-continue-card'),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceDark,
+        border: Border.all(
+          color: theme.colorScheme.outline,
+          width: AppBorders.width,
+        ),
+      ),
+      child: body,
+    );
+  }
+}
+
+class _ContinueReadingBody extends StatelessWidget {
+  const _ContinueReadingBody({
+    required this.book,
+    required this.progress,
+    required this.keyPrefix,
+    required this.buttonLabel,
+    required this.buttonKey,
+  });
+
+  final LibraryBook book;
+  final ReadingProgress? progress;
+  final String keyPrefix;
+  final String buttonLabel;
+  final Key? buttonKey;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final foreground = theme.colorScheme.onSurface;
     final muted = theme.colorScheme.onSurfaceVariant;
-    final outline = theme.colorScheme.outline;
-    final progress = ref.watch(readerProgressProvider(book.id)).asData?.value;
     final percent = (progress?.percent ?? 0).clamp(0.0, 1.0);
     final percentLabel = '${(percent * 100).round()}%';
     final locator = progress?.locator;
@@ -43,169 +88,53 @@ class ContinueReadingCard extends ConsumerWidget {
         : null;
     final isEpub = book.format == BookFormat.epub;
 
-    return Container(
-      key: cardKey ?? ValueKey('$keyPrefix-continue-card'),
-      padding: const EdgeInsets.all(AppSpacing.space12),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceDark,
-        border: Border.all(color: outline, width: AppBorders.width),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 520;
-          final coverWidth = wide ? 104.0 : 58.0;
-          final cover = SizedBox(
-            width: coverWidth,
-            child: AspectRatio(
-              aspectRatio: 2 / 3,
-              child: BookCover(
-                title: book.title,
-                author: book.authorLine,
-                coverPath: book.coverPath,
-                seed: book.id,
-              ),
-            ),
-          );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 520;
+        final padding = EdgeInsets.all(
+          wide ? AppSpacing.space12 : AppSpacing.space8,
+        );
+        final coverWidth = wide ? 72.0 : 40.0;
+        final metaStyle = AppTypography.meta.copyWith(
+          color: muted,
+          fontSize: wide ? 10 : 9,
+          letterSpacing: wide ? 1.2 : 0.7,
+          height: 1.2,
+        );
+        final titleStyle = AppTypography.bookTitle.copyWith(
+          fontSize: wide ? 22 : 16,
+          height: wide ? 1.2 : 1.12,
+          color: foreground,
+        );
+        final authorStyle = (wide ? AppTypography.small : AppTypography.meta)
+            .copyWith(
+              color: muted,
+              fontSize: wide ? 12 : 9,
+              letterSpacing: wide ? 1.0 : 0.3,
+              height: 1.2,
+            );
+        final detailStyle = (wide ? AppTypography.small : AppTypography.meta)
+            .copyWith(
+              color: muted,
+              fontSize: wide ? 12 : 10,
+              letterSpacing: wide ? 0.4 : 0.2,
+            );
+        final percentStyle = (wide ? AppTypography.small : AppTypography.meta)
+            .copyWith(
+              color: foreground,
+              fontSize: wide ? 12 : 10,
+              letterSpacing: wide ? 0.4 : 0.2,
+            );
 
-          final details = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+        return Padding(
+          padding: padding,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                'CONTINUE READING / $percentLabel',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.meta.copyWith(
-                  color: muted,
-                  fontSize: wide ? 10 : 9,
-                  letterSpacing: wide ? 1.4 : 0.7,
-                ),
-              ),
-              SizedBox(height: wide ? AppSpacing.space8 : 6),
-              Text(
-                book.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.bookTitle.copyWith(
-                  fontSize: wide ? 26 : 18,
-                  color: foreground,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.space4),
-              Text(
-                book.authorLine,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: (wide ? AppTypography.small : AppTypography.meta)
-                    .copyWith(color: muted),
-              ),
-              SizedBox(height: wide ? AppSpacing.space16 : AppSpacing.space8),
-              SlopeProgressBar(
-                key: ValueKey('$keyPrefix-progress-bar'),
-                progress: percent,
-                height: wide ? 26 : 20,
-              ),
-              SizedBox(height: wide ? AppSpacing.space8 : AppSpacing.space4),
-              Row(
-                children: [
-                  Text(
-                    percentLabel,
-                    key: ValueKey('$keyPrefix-progress-percent'),
-                    style: AppTypography.small.copyWith(color: foreground),
-                  ),
-                  const Spacer(),
-                  if (pageLine != null)
-                    Flexible(
-                      child: Text(
-                        pageLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.small.copyWith(color: muted),
-                      ),
-                    )
-                  else if (isEpub)
-                    Text(
-                      book.format.label,
-                      key: ValueKey('$keyPrefix-format-label'),
-                      style: AppTypography.small.copyWith(color: muted),
-                    ),
-                ],
-              ),
-              SizedBox(height: wide ? AppSpacing.space16 : AppSpacing.space8),
-              FilledButton.icon(
-                key: buttonKey ?? ValueKey('$keyPrefix-continue'),
-                onPressed: () =>
-                    GoRouter.of(context).push('/reader/${book.id}'),
-                icon: const WiseIcon(WiseIcons.arrowRight, size: 16),
-                label: Text(buttonLabel),
-                style: FilledButton.styleFrom(
-                  foregroundColor: AppColors.ink,
-                  backgroundColor: AppColors.paper,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.all(
-                      Radius.circular(AppRadii.none),
-                    ),
-                  ),
-                  minimumSize: const Size(48, 48),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.space12,
-                  ),
-                  textStyle: AppTypography.small,
-                ),
-              ),
-            ],
-          );
-
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              cover,
-              SizedBox(width: wide ? AppSpacing.space16 : AppSpacing.space12),
-              Expanded(child: details),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class CompactContinueReadingCard extends ConsumerWidget {
-  const CompactContinueReadingCard({super.key, required this.book});
-
-  final LibraryBook book;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final foreground = theme.colorScheme.onSurface;
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final outline = theme.colorScheme.outline;
-    final progress = ref.watch(readerProgressProvider(book.id)).asData?.value;
-    final percent = (progress?.percent ?? 0).clamp(0.0, 1.0);
-    final percentLabel = '${(percent * 100).round()}%';
-
-    return Container(
-      key: const ValueKey('library-continue-card'),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceDark,
-        border: Border.all(color: outline, width: AppBorders.width),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const ValueKey('library-continue-compact'),
-          onTap: () => GoRouter.of(context).push('/reader/${book.id}'),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.space12,
-              vertical: AppSpacing.space8,
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  height: 36,
+              SizedBox(
+                width: coverWidth,
+                child: AspectRatio(
+                  aspectRatio: 2 / 3,
                   child: BookCover(
                     title: book.title,
                     author: book.authorLine,
@@ -213,54 +142,217 @@ class CompactContinueReadingCard extends ConsumerWidget {
                     seed: book.id,
                   ),
                 ),
-                const SizedBox(width: AppSpacing.space12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'CONTINUE READING',
-                        style: AppTypography.micro.copyWith(
-                          color: muted,
-                          letterSpacing: 1.2,
+              ),
+              SizedBox(width: wide ? AppSpacing.space16 : 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'CONTINUE READING / $percentLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: metaStyle,
+                    ),
+                    SizedBox(height: wide ? 6 : 2),
+                    Text(
+                      book.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      book.authorLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: authorStyle,
+                    ),
+                    SizedBox(height: wide ? AppSpacing.space8 : 4),
+                    SlopeProgressBar(
+                      key: ValueKey('$keyPrefix-progress-bar'),
+                      progress: percent,
+                      height: wide ? 18 : 10,
+                    ),
+                    SizedBox(height: wide ? AppSpacing.space8 : 3),
+                    Row(
+                      children: [
+                        Text(
+                          percentLabel,
+                          key: ValueKey('$keyPrefix-progress-percent'),
+                          style: percentStyle,
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        book.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.bookTitle.copyWith(
-                          fontSize: 16,
-                          color: foreground,
+                        const SizedBox(width: AppSpacing.space8),
+                        Expanded(
+                          child: pageLine != null
+                              ? Text(
+                                  pageLine,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: detailStyle,
+                                )
+                              : isEpub
+                              ? Text(
+                                  book.format.label,
+                                  key: ValueKey('$keyPrefix-format-label'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: detailStyle,
+                                )
+                              : const SizedBox.shrink(),
                         ),
+                        const SizedBox(width: AppSpacing.space8),
+                        FilledButton.icon(
+                          key: buttonKey ?? ValueKey('$keyPrefix-continue'),
+                          onPressed: () =>
+                              GoRouter.of(context).push('/reader/${book.id}'),
+                          icon: const WiseIcon(WiseIcons.arrowRight, size: 14),
+                          label: Text(
+                            buttonLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          style: FilledButton.styleFrom(
+                            foregroundColor: AppColors.ink,
+                            backgroundColor: AppColors.paper,
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(AppRadii.none),
+                              ),
+                            ),
+                            minimumSize: Size(48, wide ? 40 : 32),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: wide
+                                  ? AppSpacing.space12
+                                  : AppSpacing.space8,
+                            ),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            textStyle: AppTypography.small.copyWith(
+                              fontSize: wide ? 12 : 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The compact inline version of the Continue Reading hero.
+class CompactContinueReadingCard extends ConsumerWidget {
+  const CompactContinueReadingCard({
+    super.key,
+    required this.book,
+    this.keyPrefix = 'library',
+    this.cardKey,
+    this.embedded = false,
+  });
+
+  final LibraryBook book;
+  final String keyPrefix;
+  final Key? cardKey;
+
+  /// When true, the shared outer frame is supplied by the parent.
+  final bool embedded;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final outline = theme.colorScheme.outline;
+    final progress = ref.watch(readerProgressProvider(book.id)).asData?.value;
+    final percent = (progress?.percent ?? 0).clamp(0.0, 1.0);
+    final percentLabel = '${(percent * 100).round()}%';
+
+    final body = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: ValueKey('$keyPrefix-continue-compact'),
+        onTap: () => GoRouter.of(context).push('/reader/${book.id}'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.space8,
+            vertical: 3,
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 18,
+                height: 27,
+                child: BookCover(
+                  title: book.title,
+                  author: book.authorLine,
+                  coverPath: book.coverPath,
+                  seed: book.id,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      book.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bookTitle.copyWith(
+                        fontSize: 13,
+                        height: 1.2,
+                        color: foreground,
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 1),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SlopeProgressBar(
+                            key: ValueKey('$keyPrefix-progress-bar'),
+                            progress: percent,
+                            height: 10,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          percentLabel,
+                          key: ValueKey('$keyPrefix-progress-percent'),
+                          style: AppTypography.meta.copyWith(
+                            color: foreground,
+                            fontSize: 9,
+                            letterSpacing: 0.4,
+                            height: 1.0,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: AppSpacing.space8),
-                SizedBox(
-                  width: 64,
-                  child: SlopeProgressBar(
-                    key: const ValueKey('library-progress-bar'),
-                    progress: percent,
-                    height: 18,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.space4),
-                Text(
-                  percentLabel,
-                  key: const ValueKey('library-progress-percent'),
-                  style: AppTypography.small.copyWith(color: foreground),
-                ),
-                const SizedBox(width: AppSpacing.space8),
-                WiseIcon(WiseIcons.arrowRight, size: 16, color: foreground),
-              ],
-            ),
+              ),
+              const SizedBox(width: 4),
+              WiseIcon(WiseIcons.arrowRight, size: 14, color: foreground),
+            ],
           ),
         ),
       ),
+    );
+    if (embedded) return body;
+
+    return Container(
+      key: cardKey ?? ValueKey('$keyPrefix-continue-card'),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceDark,
+        border: Border.all(color: outline, width: AppBorders.width),
+      ),
+      child: body,
     );
   }
 }
