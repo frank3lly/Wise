@@ -567,7 +567,8 @@ class _StatusControl extends StatelessWidget {
             for (final value in ReadingStatus.values)
               ReadingStatusCircleButton(
                 buttonKey: ValueKey('status-${value.wireValue}'),
-                icon: readingStatusIcon(value),
+                iconBuilder: (size, color) =>
+                    readingStatusIcon(value, size: size, color: color),
                 label: value.label,
                 selected: value == status,
                 enabled: enabled,

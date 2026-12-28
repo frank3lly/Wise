@@ -5,21 +5,54 @@ import '../../../../design/wise_icons.dart';
 import '../../domain/reading_status.dart';
 import '../../domain/reading_status_filter.dart';
 
-/// Representative icon for a stored reading status.
-WiseIcons readingStatusIcon(ReadingStatus status) {
+/// Representative glyph for a stored reading status.
+///
+/// The All, To read and Reading glyphs keep the previous Material icons;
+/// the other statuses use the custom set.
+Widget readingStatusIcon(
+  ReadingStatus status, {
+  required double size,
+  required Color color,
+}) {
   return switch (status) {
-    ReadingStatus.toRead => WiseIcons.bookmark,
-    ReadingStatus.reading => WiseIcons.reading,
-    ReadingStatus.finished => WiseIcons.checkCircle,
-    ReadingStatus.paused => WiseIcons.pause,
-    ReadingStatus.abandoned => WiseIcons.archive,
+    ReadingStatus.toRead => Icon(
+      Icons.bookmark_border,
+      size: size,
+      color: color,
+    ),
+    ReadingStatus.reading => Icon(
+      Icons.menu_book_outlined,
+      size: size,
+      color: color,
+    ),
+    ReadingStatus.finished => WiseIcon(
+      WiseIcons.checkCircle,
+      size: size,
+      color: color,
+    ),
+    ReadingStatus.paused => WiseIcon(
+      WiseIcons.pause,
+      size: size,
+      color: color,
+    ),
+    ReadingStatus.abandoned => WiseIcon(
+      WiseIcons.archive,
+      size: size,
+      color: color,
+    ),
   };
 }
 
-/// Representative icon for a library status filter.
-WiseIcons readingStatusFilterIcon(ReadingStatusFilter filter) {
-  if (filter == ReadingStatusFilter.all) return WiseIcons.all;
-  return readingStatusIcon(filter.status!);
+/// Representative glyph for a library status filter.
+Widget readingStatusFilterIcon(
+  ReadingStatusFilter filter, {
+  required double size,
+  required Color color,
+}) {
+  if (filter == ReadingStatusFilter.all) {
+    return Icon(Icons.apps, size: size, color: color);
+  }
+  return readingStatusIcon(filter.status!, size: size, color: color);
 }
 
 /// Compact circular icon button used for reading status filters and controls.
@@ -27,7 +60,7 @@ class ReadingStatusCircleButton extends StatelessWidget {
   const ReadingStatusCircleButton({
     super.key,
     required this.buttonKey,
-    required this.icon,
+    required this.iconBuilder,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -36,7 +69,7 @@ class ReadingStatusCircleButton extends StatelessWidget {
   });
 
   final Key buttonKey;
-  final WiseIcons icon;
+  final Widget Function(double size, Color color) iconBuilder;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -74,10 +107,11 @@ class ReadingStatusCircleButton extends StatelessWidget {
             child: SizedBox(
               width: size,
               height: size,
-              child: WiseIcon(
-                icon,
-                size: size * 0.52,
-                color: selected ? theme.scaffoldBackgroundColor : muted,
+              child: Center(
+                child: iconBuilder(
+                  size * 0.52,
+                  selected ? theme.scaffoldBackgroundColor : muted,
+                ),
               ),
             ),
           ),

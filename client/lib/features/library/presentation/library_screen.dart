@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../design/tokens.dart';
-import '../../../design/wise_icons.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_scaffold.dart';
 import '../data/book_import_service.dart';
@@ -380,7 +379,7 @@ class _ImportButton extends StatelessWidget {
               height: 14,
               child: CircularProgressIndicator(strokeWidth: 1.5),
             )
-          : const WiseIcon(WiseIcons.plus, size: 16),
+          : const Icon(Icons.add, size: 16),
       label: Text(busy ? 'Importing' : 'Import'),
       style: FilledButton.styleFrom(
         foregroundColor: AppColors.ink,
@@ -675,7 +674,7 @@ class _EmptyShelf extends StatelessWidget {
             ),
             child: OutlinedButton.icon(
               onPressed: onImport,
-              icon: const WiseIcon(WiseIcons.plus, size: 16),
+              icon: const Icon(Icons.add, size: 16),
               label: const Text('Import a book'),
               style: OutlinedButton.styleFrom(
                 shape: const RoundedRectangleBorder(

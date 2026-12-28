@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise/app/app.dart';
-import 'package:wise/app/splash_screen.dart';
 import 'package:wise/core/database/app_database.dart';
 import 'package:wise/core/database/database_providers.dart';
 import 'package:wise/design/theme.dart';
@@ -498,7 +497,6 @@ void main() {
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(database),
-        splashMinDurationProvider.overrideWithValue(Duration.zero),
           bookRepositoryProvider.overrideWithValue(repository),
           bookStorageProvider.overrideWith((ref) => storage),
           readerRepositoryProvider.overrideWithValue(readerRepository),

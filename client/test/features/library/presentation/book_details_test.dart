@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wise/app/app.dart';
-import 'package:wise/app/splash_screen.dart';
 import 'package:wise/app/router.dart';
 import 'package:wise/core/database/app_database.dart';
 import 'package:wise/core/database/database_providers.dart';
@@ -99,7 +98,6 @@ void main() {
     return ProviderScope(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
-        splashMinDurationProvider.overrideWithValue(Duration.zero),
         bookRepositoryProvider.overrideWithValue(repository),
         bookStorageProvider.overrideWith((ref) => storage),
         bookFilePickerProvider.overrideWithValue(picker),
@@ -397,7 +395,6 @@ void main() {
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(database),
-        splashMinDurationProvider.overrideWithValue(Duration.zero),
           bookRepositoryProvider.overrideWithValue(repository),
           bookStorageProvider.overrideWith((ref) => storage),
           bookFilePickerProvider.overrideWithValue(picker),

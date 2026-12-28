@@ -99,18 +99,18 @@ development host, so the Windows debug build is verified on a Windows machine.
 - Android launcher icons use the Sisyphus exports from `design/brand/icons/png/`
   for every density, plus `mipmap-anydpi-v26/ic_launcher.xml` with adaptive
   background, foreground and Android 13 monochrome layers. The launch screen is
-  the dark `#0A0A0A` loading screen with the mark and `ONE MORE PAGE.`
-  (rendered from `design/brand/graphics/splash-android.svg`, with the Android 12+
-  splash background and branding image); it matches the Flutter `WiseSplashScreen`
-  that shows first on launch before the library loads, choosing the Android
-  vertical or Windows horizontal lockup. Windows uses `design/brand/icons/wise.ico`
+  solid `#000000` with the centered stencil mark in both day and night themes,
+  with no white flash, and the app opens directly into the Library with no
+  in-app splash delay. Android 12+ keeps the system splash with the
+  `ONE MORE PAGE.` branding label. Windows uses `design/brand/icons/wise.ico`
   and a black window background brush.
 - `lib/design/brand_marks.dart` provides `WiseMark` (primary multi-tone mark),
   `WiseStencilMark` (one-colour stencil for empty states and About) and
   `WiseWordmark`, all drawn with `CustomPainter` without `flutter_svg`.
 - `lib/design/wise_icons.dart` ports all 44 icons from `design/custom_icons/`
-  into `WiseIcons` / `WiseIcon` (`CustomPainter`, no extra dependency). Every
-  chrome, shell and reader icon uses this set instead of Material icons.
+  into `WiseIcons` / `WiseIcon` (`CustomPainter`, no extra dependency). Chrome,
+  shell and reader icons use this set; the Library All, To read and Reading
+  status glyphs and the Import plus keep their previous Material icons.
 - `lib/design/sisyphus_motifs.dart` provides the restrained boulder-as-`o`
   `BoulderText` / `BoulderTagline` (with full readable semantics), `SlopeRule`,
   `SlopePatternBackdrop` for empty states and `SlopeProgressBar` for Continue

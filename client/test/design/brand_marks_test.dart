@@ -45,7 +45,7 @@ void main() {
   });
 
   test(
-    'Android icons, adaptive layers and loading screen match the brand sources',
+    'Android icons, adaptive layers and splash match the brand sources',
     () async {
       final pairs = <String, String>{
         'android/app/src/main/res/mipmap-mdpi/ic_launcher.png':
@@ -64,6 +64,8 @@ void main() {
             '../design/brand/icons/png/adaptive-foreground-432.png',
         'android/app/src/main/res/drawable-xxxhdpi/ic_launcher_monochrome.png':
             '../design/brand/icons/png/monochrome-432.png',
+        'android/app/src/main/res/drawable-nodpi/splash_mark.png':
+            '../design/brand/icons/png/monochrome-432.png',
       };
       for (final entry in pairs.entries) {
         expect(
@@ -79,25 +81,12 @@ void main() {
       expect(adaptive, contains('<background'));
       expect(adaptive, contains('<foreground'));
       expect(adaptive, contains('<monochrome'));
-      final splashMark = await File(
-        'android/app/src/main/res/drawable-nodpi/splash_mark.png',
-      ).readAsBytes();
-      expect(splashMark.length, greaterThan(1000));
-      expect(splashMark.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
-      expect(
-        await File('../design/brand/graphics/splash-android.svg').exists(),
-        isTrue,
-      );
-      expect(
-        await File('../design/brand/graphics/splash-windows.svg').exists(),
-        isTrue,
-      );
       for (final path in [
         'android/app/src/main/res/drawable/launch_background.xml',
         'android/app/src/main/res/drawable-v21/launch_background.xml',
       ]) {
         final xml = await File(path).readAsString();
-        expect(xml, contains('@color/splash_background'));
+        expect(xml, contains('@android:color/black'));
         expect(xml, contains('@drawable/splash_mark'));
       }
       final colors = await File(
@@ -110,6 +99,8 @@ void main() {
       final v31 = await File(
         'android/app/src/main/res/values-v31/styles.xml',
       ).readAsString();
+      expect(v31, contains('windowSplashScreenBackground'));
+      expect(v31, contains('windowSplashScreenAnimatedIcon'));
       expect(v31, contains('windowSplashScreenBrandingImage'));
       expect(
         await File(

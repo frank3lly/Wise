@@ -140,7 +140,8 @@ class _FilterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return ReadingStatusCircleButton(
       buttonKey: ValueKey('library-filter-${filter.name}'),
-      icon: readingStatusFilterIcon(filter),
+      iconBuilder: (size, color) =>
+          readingStatusFilterIcon(filter, size: size, color: color),
       label: filter.label.toUpperCase(),
       selected: selected,
       size: compact ? 36 : 40,
