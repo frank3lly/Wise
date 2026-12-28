@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../domain/library_query.dart';
 import '../../domain/library_sort.dart';
 import '../../domain/reading_status_filter.dart';
@@ -182,14 +183,14 @@ class _SearchField extends StatelessWidget {
       decoration: InputDecoration(
         hintText: 'Search title, subtitle or author',
         hintStyle: AppTypography.small.copyWith(color: muted),
-        prefixIcon: Icon(Icons.search, size: compact ? 16 : 18, color: muted),
+        prefixIcon: WiseIcon(WiseIcons.search, size: compact ? 16 : 18, color: muted),
         prefixIconConstraints: compact
             ? const BoxConstraints(minWidth: 36, minHeight: 36)
             : null,
         suffixIcon: query.hasSearch
             ? IconButton(
                 tooltip: 'Clear search',
-                icon: Icon(Icons.close, size: 18, color: foreground),
+                icon: WiseIcon(WiseIcons.close, size: 18, color: foreground),
                 onPressed: onClear,
               )
             : null,
@@ -273,7 +274,7 @@ class _SortControl extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (compact)
-              Icon(Icons.sort, size: 18, color: foreground)
+              WiseIcon(WiseIcons.sort, size: 18, color: foreground)
             else ...[
               Text(
                 'Sort: ${_labelFor(sort)}',
@@ -284,7 +285,7 @@ class _SortControl extends StatelessWidget {
               ),
               const SizedBox(width: AppSpacing.space4),
             ],
-            if (!compact) Icon(Icons.arrow_drop_down, size: 16, color: muted),
+            if (!compact) WiseIcon(WiseIcons.chevronDown, size: 16, color: muted),
           ],
         ),
       ),

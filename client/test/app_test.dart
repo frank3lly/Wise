@@ -1,12 +1,15 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wise/app/app.dart';
+import 'package:wise/app/splash_screen.dart';
 import 'package:wise/core/database/app_database.dart';
 import 'package:wise/core/database/database_providers.dart';
 import 'package:wise/design/brand_marks.dart';
+import 'package:wise/design/theme.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
 
@@ -28,11 +31,12 @@ void main() {
     }
   });
 
-  Widget buildApp() {
+  Widget buildApp({Duration splashDuration = Duration.zero}) {
     return ProviderScope(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
         bookStorageProvider.overrideWith((ref) => BookStorage(root)),
+        splashMinDurationProvider.overrideWithValue(splashDuration),
       ],
       child: const WiseApp(),
     );
@@ -50,6 +54,8 @@ void main() {
     expect(find.text('WISE'), findsOneWidget);
     expect(find.text('W'), findsNothing);
     expect(find.text('01'), findsNothing);
+    expect(find.byKey(const ValueKey('app-top-bar')), findsNothing);
+    expect(find.byKey(const ValueKey('shell-breadcrumb')), findsNothing);
 
     await tester.tap(find.text('Statistics'));
     await tester.pumpAndSettle();
@@ -60,6 +66,45 @@ void main() {
     for (final index in ['01', '02', '03', '04']) {
       expect(find.text(index), findsNothing);
     }
+  });
+
+  testWidgets('shows the loading screen first, then the library', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildApp(splashDuration: const Duration(milliseconds: 600)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('wise-splash')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wise-splash-android')), findsOneWidget);
+    expect(find.text('ONE MORE PAGE.'), findsOneWidget);
+    expect(find.text('No books yet.'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('wise-splash')), findsNothing);
+    expect(find.text('No books yet.'), findsOneWidget);
+  });
+
+  testWidgets('uses the horizontal loading screen lockup on Windows', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: const WiseSplashScreen(),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('wise-splash-windows')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wise-splash-android')), findsNothing);
+    expect(find.text('WISE'), findsOneWidget);
+    expect(find.text('ONE MORE PAGE.'), findsOneWidget);
   });
 
   testWidgets('reaches all four sections from the navigation', (tester) async {
@@ -103,7 +148,8 @@ void main() {
     expect(find.byType(BottomNavigationBar), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('reserves status bar space above the top bar on Android', (
+
+  testWidgets('reserves status bar space above the content on Android', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -116,10 +162,11 @@ void main() {
     await tester.pumpWidget(buildApp());
     await tester.pumpAndSettle();
 
-    final topBarTop = tester
-        .getTopLeft(find.byKey(const ValueKey('app-top-bar')))
+    final titleTop = tester
+        .getTopLeft(find.byKey(const ValueKey('section-title-library')))
         .dy;
-    expect(topBarTop, greaterThanOrEqualTo(44));
+    expect(titleTop, greaterThanOrEqualTo(44));
+    expect(find.byKey(const ValueKey('app-top-bar')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

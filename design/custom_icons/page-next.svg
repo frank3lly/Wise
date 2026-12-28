@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><title>Next page</title><desc>A stone partway up the slope with the arrowhead at the top.</desc>
+  <path d="M5 19.5L21 10.5"/>
+  <circle cx="8.8" cy="14.5" r="2.5"/>
+  <path d="M21 10.5l-1 3.7M21 10.5l-3.7-1.1"/>
+</svg>

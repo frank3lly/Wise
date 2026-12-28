@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../domain/reader_preferences.dart';
 import 'reader_theme_picker.dart';
 
@@ -98,7 +99,7 @@ class ReaderStylePanel extends StatelessWidget {
                         ),
                       )
                     : null,
-                icon: const Icon(Icons.remove),
+                icon: const WiseIcon(WiseIcons.minus),
               ),
               Expanded(
                 child: Center(
@@ -119,7 +120,7 @@ class ReaderStylePanel extends StatelessWidget {
                         ),
                       )
                     : null,
-                icon: const Icon(Icons.add),
+                icon: const WiseIcon(WiseIcons.plus),
               ),
             ],
           ),
@@ -140,7 +141,7 @@ class ReaderStylePanel extends StatelessWidget {
                         ),
                       )
                     : null,
-                icon: const Icon(Icons.remove),
+                icon: const WiseIcon(WiseIcons.minus),
               ),
               Expanded(
                 child: Center(
@@ -164,7 +165,7 @@ class ReaderStylePanel extends StatelessWidget {
                         ),
                       )
                     : null,
-                icon: const Icon(Icons.add),
+                icon: const WiseIcon(WiseIcons.plus),
               ),
             ],
           ),

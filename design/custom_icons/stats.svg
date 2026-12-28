@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><title>Statistics</title><desc>Bars whose tops lie on one slope, with the stone at the summit.</desc>
+  <path d="M3 20.5H21"/>
+  <path d="M6.5 20.5V14.7M11 20.5V12.2M15.5 20.5V9.7"/>
+  <path d="M4.5 15.8L20.5 6.8"/>
+  <circle cx="20.2" cy="5.6" r="1.9"/>
+</svg>

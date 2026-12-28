@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
+import '../../../design/wise_icons.dart';
 import '../../library/domain/book_format.dart';
 import '../../library/data/book_repository.dart';
 import '../../library/data/library_providers.dart';
@@ -41,24 +42,32 @@ import 'widgets/reader_style_panel.dart';
 import 'widgets/translation_dialog.dart';
 
 const List<ReaderPanelTabInfo> _baseReaderPanelTabs = [
-  ReaderPanelTabInfo(id: 'contents', label: 'Contents', icon: Icons.toc),
-  ReaderPanelTabInfo(id: 'search', label: 'Search', icon: Icons.search),
+  ReaderPanelTabInfo(
+    id: 'contents',
+    label: 'Contents',
+    icon: WiseIcons.contents,
+  ),
+  ReaderPanelTabInfo(
+    id: 'search',
+    label: 'Search',
+    icon: WiseIcons.search,
+  ),
   ReaderPanelTabInfo(
     id: 'bookmarks',
     label: 'Bookmarks',
-    icon: Icons.bookmark_border,
+    icon: WiseIcons.bookmark,
   ),
   ReaderPanelTabInfo(
     id: 'highlights',
     label: 'Highlights',
-    icon: Icons.format_color_fill,
+    icon: WiseIcons.highlight,
   ),
 ];
 
 const ReaderPanelTabInfo _stylePanelTab = ReaderPanelTabInfo(
   id: 'style',
   label: 'Style',
-  icon: Icons.format_size,
+  icon: WiseIcons.type,
 );
 
 List<ReaderPanelTabInfo> _panelTabsFor(bool isEpub) {
@@ -1372,7 +1381,7 @@ class _ReaderTopBarAction extends StatelessWidget {
   });
 
   final Key buttonKey;
-  final IconData icon;
+  final WiseIcons icon;
   final String label;
   final bool showLabel;
   final bool active;
@@ -1409,7 +1418,7 @@ class _ReaderTopBarAction extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16),
+            WiseIcon(icon, size: 16),
             const SizedBox(width: 4),
             Text(
               count == null ? label : '$label $count',
@@ -1419,7 +1428,7 @@ class _ReaderTopBarAction extends StatelessWidget {
         ),
       );
     }
-    Widget iconWidget = Icon(icon, size: 20);
+    Widget iconWidget = WiseIcon(icon, size: 20);
     if (count != null && count > 0) {
       iconWidget = Stack(
         clipBehavior: Clip.none,
@@ -1521,7 +1530,7 @@ class _ReaderTopBar extends StatelessWidget {
             key: const ValueKey('reader-back'),
             tooltip: 'Back',
             onPressed: onBack,
-            icon: const Icon(Icons.arrow_back, size: 20),
+            icon: const WiseIcon(WiseIcons.arrowLeft, size: 20),
           ),
           if (book != null) ...[
             const SizedBox(width: AppSpacing.space4),
@@ -1654,7 +1663,7 @@ class _EpubControlsBar extends StatelessWidget {
                 onPressed: controls.isReady && controls.canGoPrevious
                     ? () => unawaited(controls.previousPage())
                     : null,
-                icon: const Icon(Icons.chevron_left),
+                icon: const WiseIcon(WiseIcons.chevronLeft),
               ),
               Expanded(
                 child: Column(
@@ -1686,7 +1695,7 @@ class _EpubControlsBar extends StatelessWidget {
                 onPressed: controls.isReady && controls.canGoNext
                     ? () => unawaited(controls.nextPage())
                     : null,
-                icon: const Icon(Icons.chevron_right),
+                icon: const WiseIcon(WiseIcons.chevronRight),
               ),
             ],
           ),
@@ -1791,7 +1800,7 @@ class _ReaderControlsBar extends StatelessWidget {
                       onPressed: currentPage > 1
                           ? () => unawaited(controls.goToPage(currentPage - 1))
                           : null,
-                      icon: const Icon(Icons.chevron_left),
+                      icon: const WiseIcon(WiseIcons.chevronLeft),
                     ),
                     Expanded(
                       child: Center(
@@ -1813,7 +1822,7 @@ class _ReaderControlsBar extends StatelessWidget {
                       onPressed: currentPage < pageCount
                           ? () => unawaited(controls.goToPage(currentPage + 1))
                           : null,
-                      icon: const Icon(Icons.chevron_right),
+                      icon: const WiseIcon(WiseIcons.chevronRight),
                     ),
                   ],
                 ),
@@ -1873,7 +1882,7 @@ class _ReaderControlsBar extends StatelessWidget {
                       onPressed: controls.isReady
                           ? () => unawaited(controls.zoomOut())
                           : null,
-                      icon: const Icon(Icons.remove),
+                      icon: const WiseIcon(WiseIcons.minus),
                     ),
                     Text(
                       zoomPercent,
@@ -1886,7 +1895,7 @@ class _ReaderControlsBar extends StatelessWidget {
                       onPressed: controls.isReady
                           ? () => unawaited(controls.zoomIn())
                           : null,
-                      icon: const Icon(Icons.add),
+                      icon: const WiseIcon(WiseIcons.plus),
                     ),
                     const SizedBox(width: AppSpacing.space8),
                     for (final mode in PdfReaderFitMode.values)
@@ -1912,7 +1921,7 @@ class _ReaderControlsBar extends StatelessWidget {
                     PopupMenuButton<String>(
                       key: const ValueKey('reader-view-menu'),
                       tooltip: 'View options',
-                      icon: const Icon(Icons.tune),
+                      icon: const WiseIcon(WiseIcons.settings),
                       onSelected: (value) {
                         switch (value) {
                           case 'zoomIn':
@@ -1952,7 +1961,7 @@ class _ReaderControlsBar extends StatelessWidget {
                                 SizedBox(
                                   width: 20,
                                   child: controls.fitMode == mode
-                                      ? const Icon(Icons.check, size: 16)
+                                      ? const WiseIcon(WiseIcons.check, size: 16)
                                       : null,
                                 ),
                                 const SizedBox(width: AppSpacing.space8),
@@ -2413,7 +2422,7 @@ class _SelectionPopupState extends State<_SelectionPopup> {
                       minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
-                    icon: Icon(Icons.copy, size: 18, color: foreground),
+                    icon: WiseIcon(WiseIcons.copy, size: 18, color: foreground),
                   ),
                   const SizedBox(width: AppSpacing.space4),
                   IconButton(
@@ -2426,8 +2435,8 @@ class _SelectionPopupState extends State<_SelectionPopup> {
                       minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
-                    icon: Icon(
-                      Icons.menu_book_outlined,
+                    icon: WiseIcon(
+                      WiseIcons.reading,
                       size: 19,
                       color: foreground,
                     ),
@@ -2443,7 +2452,7 @@ class _SelectionPopupState extends State<_SelectionPopup> {
                       minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
-                    icon: Icon(Icons.translate, size: 19, color: foreground),
+                    icon: WiseIcon(WiseIcons.translate, size: 19, color: foreground),
                   ),
                   const Spacer(),
                   for (final color in HighlightColor.values)
@@ -2591,7 +2600,7 @@ class _ReaderMessage extends StatelessWidget {
                     const SizedBox(height: AppSpacing.space24),
                     OutlinedButton.icon(
                       onPressed: onBack,
-                      icon: const Icon(Icons.arrow_back, size: 16),
+                      icon: const WiseIcon(WiseIcons.arrowLeft, size: 16),
                       label: const Text('Back to the library'),
                     ),
                   ],

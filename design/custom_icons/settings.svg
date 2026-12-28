@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><title>Settings</title><desc>Two slider rails tilted to the slope with stones as handles.</desc>
+  <path d="M3 12.5L21 2.4"/>
+  <path d="M3 21.5L21 11.4"/>
+  <circle cx="8.5" cy="9.4" r="2.6"/>
+  <circle cx="15.5" cy="14.5" r="2.6"/>
+</svg>

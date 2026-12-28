@@ -2,28 +2,52 @@
    Vanilla JS, no build step. All data is local and illustrative. */
 
 const ICONS = {
-  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/>',
-  plus: '<path d="M12 4v16M4 12h16"/>',
-  sync: '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M6.1 8.2A7 7 0 0 1 18.8 7L20 12"/><path d="M17.9 15.8A7 7 0 0 1 5.2 17L4 12"/>',
-  library: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
-  book: '<path d="M4 4h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H4Z"/><path d="M20 4h-4a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h4Z"/>',
-  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
-  'arrow-left': '<path d="M20 12H4M10 6l-6 6 6 6"/>',
-  'arrow-right': '<path d="M4 12h16M14 6l6 6-6 6"/>',
-  close: '<path d="M5 5l14 14M19 5 5 19"/>',
-  note: '<path d="M4 4h16v12l-4 4H4Z"/><path d="M8 9h8M8 13h5"/>',
-  list: '<path d="M4 6h16M4 12h16M4 18h10"/>',
-  type: '<path d="M4 6h16M9 6v14M15 6v9"/>',
-  zen: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
-  check: '<path d="M4 12l5 5L20 6"/>',
-  bookmark: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
-  chevron: '<path d="M9 5l7 7-7 7"/>',
-  device: '<rect x="5" y="2" width="14" height="20" rx="1"/><path d="M10 18h4"/>',
-  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
-  trash: '<path d="M4 6h16M9 6V4h6v2M6 6l1 14h10l1-14"/>',
-  storage: '<path d="M4 6h16v12H4zM4 10h16M8 14h.01"/>',
+  'alert': '<path d="M12 3.5L21.5 20.5H2.5Z"/><path d="M12 9V14.5M12 16.8V17.6"/>',
+  'all': '<path d="M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z"/>',
+  'archive': '<path d="M4 4.5H20V8.5H4Z"/><path d="M5.5 8.5V19.5H18.5V8.5"/><path d="M10 12.5H14"/>',
+  'arrow-left': '<path d="M20.5 16L8.5 9.3"/><path d="M8.5 9.3l1.1 3.85M8.5 9.3l3.9-1"/>',
+  'arrow-right': '<path d="M3.5 16L15.5 9.3"/><path d="M15.5 9.3l-1.1 3.85M15.5 9.3l-3.9-1"/>',
+  'book': '<path d="M2.5 21L21.5 10.3"/><circle /><circle /><path d="M8.8 13.4L7.4 16.8"/><path d="M7.4 16.8L5.8 19.1"/><path d="M8.8 13.4L10.4 12.8"/>',
+  'bookmark': '<path d="M6.5 3H17.5V15L6.5 8.8Z"/>',
+  'bookmark-add': '<path d="M4.5 3H15.5V15L4.5 8.8Z"/><path d="M18.5 5V11M15.5 8H21.5"/>',
+  'capture': '<path d="M3.5 7.5H7.4L9 5H15L16.6 7.5H20.5V18.5H3.5Z"/><circle />',
+  'chart': '<path d="M3 20.5H21"/><path d="M6.5 20.5V14.7M11 20.5V12.2M15.5 20.5V9.7"/><path d="M4.5 15.8L20.5 6.8"/><circle />',
+  'check': '<path d="M4 12.6L8.6 17.5L20 11.1"/>',
+  'check-circle': '<circle /><path d="M8 12.4L10.8 15.2L16.4 12.1"/>',
+  'chevron': '<path d="M9 8.4L15.5 12L9 15.6"/>',
+  'chevron-down': '<path d="M8.4 9L12 15.5L15.6 9"/>',
+  'chevron-left': '<path d="M15 8.4L8.5 12L15 15.6"/>',
+  'clock': '<circle /><path d="M12 12L16.5 9.5"/><path d="M12 12L9.2 13.6"/>',
+  'close': '<path d="M5.5 4L18.5 20"/><path d="M18.5 6.5L5.5 13.8"/>',
+  'contents': '<path d="M8 5.5H20M8 12H16.5M8 18.5H13"/><path d="M4 4.5V6.5M4 11V13M4 17.5V19.5"/>',
+  'copy': '<path d="M8.5 8.5H19.5V19.5H8.5Z"/><path d="M15.5 4.5H4.5V15.5"/>',
+  'device': '<path d="M4.5 3H19.5V21H4.5Z"/><circle /><path d="M7.5 17L16.5 11.9"/>',
+  'edit': '<path d="M17.8 4L14.2 10"/><path d="M5 19.5L15.5 13.6"/>',
+  'highlight': '<path d="M4 16.5L17 9.2M4 20.5L17 13.2"/><path d="M19 3.5L15.3 9.9"/>',
+  'library': '<path d="M2.5 19.5L21.5 8.8"/><path d="M6 17.5V7.5H8.5V16.1"/><path d="M10.9 14.8V4H13.4V13.4"/><path d="M15.8 12V5H18.3V10.6"/>',
+  'list': '<path d="M8 5.5H20M8 12H16.5M8 18.5H13"/><path d="M4 4.5V6.5M4 11V13M4 17.5V19.5"/>',
+  'locate': '<circle /><path d="M12 2.5V6M12 18V21.5M2.5 12H6M18 12H21.5"/>',
+  'minus': '<path d="M5 12H19"/>',
+  'note': '<path d="M6 3H15L18 4.7V21H6Z"/><path d="M15 3V4.7H18"/><path d="M9.5 7V18"/><path d="M12 16.8L17 14"/>',
+  'offline': '<circle /><path d="M5 5L19 19"/>',
+  'page-next': '<path d="M5 19.5L21 10.5"/><circle /><path d="M21 10.5l-1 3.7M21 10.5l-3.7-1.1"/>',
+  'page-prev': '<path d="M5 19.5L21 10.5"/><circle /><path d="M5 19.5l3.7-1M5 19.5l.9 3.1"/>',
+  'pause': '<circle /><path d="M9.5 8.5V15.5M14.5 8.5V15.5"/>',
+  'plus': '<path d="M12 4.5V19.5"/><path d="M5 14.4L19 6.6"/>',
+  'reading': '<path d="M2.5 21L21.5 10.3"/><circle /><circle /><path d="M8.8 13.4L7.4 16.8"/><path d="M7.4 16.8L5.8 19.1"/><path d="M8.8 13.4L10.4 12.8"/>',
+  'search': '<circle /><path d="M16.2 13.7L21 16.4"/>',
+  'settings': '<path d="M3 12.5L21 2.4"/><path d="M3 21.5L21 11.4"/><circle /><circle />',
+  'sort': '<path d="M4 7H20M4 12H15M4 17H10"/>',
+  'star': '<path d="M12 3.2L14.9 9.3L21.6 10.2L16.8 14.9L17.9 21.5L12 18.4L6.1 21.5L7.2 14.9L2.4 10.2L9.1 9.3Z"/>',
+  'star-filled': '<path d="M12 3.2L14.9 9.3L21.6 10.2L16.8 14.9L17.9 21.5L12 18.4L6.1 21.5L7.2 14.9L2.4 10.2L9.1 9.3Z" fill="currentColor"/>',
+  'stats': '<path d="M3 20.5H21"/><path d="M6.5 20.5V14.7M11 20.5V12.2M15.5 20.5V9.7"/><path d="M4.5 15.8L20.5 6.8"/><circle />',
+  'storage': '<path d="M6 3.5H19V20.5H6Z"/><path d="M9.5 3.5V20.5"/><circle fill="currentColor" stroke="none"/><path d="M12 14.5H16.5M12 17.5H16.5"/>',
+  'sync': '<path d="M12 5A7 7 0 0 1 19 12"/><path d="M12 19A7 7 0 0 1 5 12"/><path d="M19 12l-2.6-1.4M19 12l1.4-2.6"/><path d="M5 12l2.6 1.4M5 12l-1.4 2.6"/><circle fill="currentColor" stroke="none"/>',
+  'translate': '<path d="M3.5 18L8.5 6L13.5 18"/><path d="M5.4 14L10.8 11"/><path d="M15.5 6H21.5M18.5 6V18M15.5 18H21.5"/>',
+  'trash': '<path d="M4 10.5L20 1.5"/><path d="M10.5 4.9L14.5 2.65"/><path d="M5 14L19 6.1L17.4 21H6.6Z"/>',
+  'type': '<path d="M5 19L12 5L19 19"/><path d="M7.5 14L14.5 10"/>',
+  'upload': '<path d="M4 15V20H20V15"/><path d="M7 16L17 10.4"/><path d="M17 10.4l-.9 3.2M17 10.4l-3.3-.9"/>',
+  'zen': '<circle /><path d="M3.5 20L20.5 10.5"/>',
 };
 
 function icon(name) {
@@ -498,13 +522,6 @@ function setFilter(filter) {
 
 /* ---------- navigation ---------- */
 
-const TOPBAR = {
-  library: 'WISE / <strong>01 LIBRARY</strong>',
-  reader: 'WISE / <strong>02 READING</strong>',
-  stats: 'WISE / <strong>03 STATISTICS</strong>',
-  settings: 'WISE / <strong>04 SETTINGS</strong>',
-};
-
 function go(screen) {
   state.screen = screen;
   app.dataset.screen = screen;
@@ -517,7 +534,6 @@ function go(screen) {
       else item.removeAttribute('aria-current');
     }
   });
-  $('#topbarPath').innerHTML = TOPBAR[screen] || TOPBAR.library;
   if (screen === 'library') renderLibrary();
   if (screen === 'stats') renderStats();
   if (screen === 'reader') {

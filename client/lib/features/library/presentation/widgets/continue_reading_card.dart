@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/sisyphus_motifs.dart';
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../../reading/data/reader_repository.dart';
 import '../../../reading/domain/reading_locator.dart';
 import '../../domain/book_format.dart';
@@ -135,7 +136,7 @@ class ContinueReadingCard extends ConsumerWidget {
                 key: buttonKey ?? ValueKey('$keyPrefix-continue'),
                 onPressed: () =>
                     GoRouter.of(context).push('/reader/${book.id}'),
-                icon: const Icon(Icons.arrow_forward, size: 16),
+                icon: const WiseIcon(WiseIcons.arrowRight, size: 16),
                 label: Text(buttonLabel),
                 style: FilledButton.styleFrom(
                   foregroundColor: AppColors.ink,
@@ -254,7 +255,7 @@ class CompactContinueReadingCard extends ConsumerWidget {
                   style: AppTypography.small.copyWith(color: foreground),
                 ),
                 const SizedBox(width: AppSpacing.space8),
-                Icon(Icons.arrow_forward, size: 16, color: foreground),
+                WiseIcon(WiseIcons.arrowRight, size: 16, color: foreground),
               ],
             ),
           ),

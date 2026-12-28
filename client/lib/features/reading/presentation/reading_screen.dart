@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
+import '../../../design/wise_icons.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_scaffold.dart';
 import '../../library/data/library_providers.dart';
@@ -85,7 +86,7 @@ class _ReadingEmpty extends StatelessWidget {
           child: OutlinedButton.icon(
             key: const ValueKey('reading-go-library'),
             onPressed: () => GoRouter.of(context).go('/library'),
-            icon: const Icon(Icons.library_books_outlined, size: 16),
+            icon: const WiseIcon(WiseIcons.library, size: 16),
             label: const Text('Go to the library'),
             style: OutlinedButton.styleFrom(
               shape: const RoundedRectangleBorder(
@@ -138,7 +139,7 @@ class _ReadingMessage extends StatelessWidget {
           OutlinedButton.icon(
             key: const ValueKey('reading-go-library'),
             onPressed: onLibrary,
-            icon: const Icon(Icons.library_books_outlined, size: 16),
+            icon: const WiseIcon(WiseIcons.library, size: 16),
             label: const Text('Go to the library'),
           ),
         ],

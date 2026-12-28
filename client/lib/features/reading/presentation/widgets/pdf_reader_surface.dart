@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../data/pdf_reader_document_controller.dart';
 import '../../domain/highlight.dart';
 import 'pdf_highlight_painter.dart';
@@ -224,7 +225,7 @@ class _PdfReaderSurfaceState extends State<PdfReaderSurface> {
             const SizedBox(height: AppSpacing.space16),
             OutlinedButton.icon(
               onPressed: widget.onBack,
-              icon: const Icon(Icons.arrow_back, size: 16),
+              icon: const WiseIcon(WiseIcons.arrowLeft, size: 16),
               label: const Text('Back'),
             ),
           ],

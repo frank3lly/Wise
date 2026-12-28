@@ -1,23 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../domain/reading_status.dart';
 import '../../domain/reading_status_filter.dart';
 
 /// Representative icon for a stored reading status.
-IconData readingStatusIcon(ReadingStatus status) {
+WiseIcons readingStatusIcon(ReadingStatus status) {
   return switch (status) {
-    ReadingStatus.toRead => Icons.bookmark_border,
-    ReadingStatus.reading => Icons.menu_book_outlined,
-    ReadingStatus.finished => Icons.check_circle_outline,
-    ReadingStatus.paused => Icons.pause_circle_outline,
-    ReadingStatus.abandoned => Icons.archive_outlined,
+    ReadingStatus.toRead => WiseIcons.bookmark,
+    ReadingStatus.reading => WiseIcons.reading,
+    ReadingStatus.finished => WiseIcons.checkCircle,
+    ReadingStatus.paused => WiseIcons.pause,
+    ReadingStatus.abandoned => WiseIcons.archive,
   };
 }
 
 /// Representative icon for a library status filter.
-IconData readingStatusFilterIcon(ReadingStatusFilter filter) {
-  if (filter == ReadingStatusFilter.all) return Icons.apps;
+WiseIcons readingStatusFilterIcon(ReadingStatusFilter filter) {
+  if (filter == ReadingStatusFilter.all) return WiseIcons.all;
   return readingStatusIcon(filter.status!);
 }
 
@@ -35,7 +36,7 @@ class ReadingStatusCircleButton extends StatelessWidget {
   });
 
   final Key buttonKey;
-  final IconData icon;
+  final WiseIcons icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -73,7 +74,7 @@ class ReadingStatusCircleButton extends StatelessWidget {
             child: SizedBox(
               width: size,
               height: size,
-              child: Icon(
+              child: WiseIcon(
                 icon,
                 size: size * 0.52,
                 color: selected ? theme.scaffoldBackgroundColor : muted,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../design/brand_marks.dart';
 import '../design/sisyphus_motifs.dart';
 import '../design/tokens.dart';
+import '../design/wise_icons.dart';
 import '../features/library/data/library_providers.dart';
 import '../features/reading/data/reader_repository.dart';
 import '../features/stats/data/statistics_repository.dart';
@@ -17,16 +18,10 @@ class AppShell extends ConsumerWidget {
 
   static const _labels = ['Library', 'Reading', 'Statistics', 'Settings'];
   static const _icons = [
-    Icons.library_books_outlined,
-    Icons.chrome_reader_mode_outlined,
-    Icons.insights_outlined,
-    Icons.settings_outlined,
-  ];
-  static const _activeIcons = [
-    Icons.library_books,
-    Icons.chrome_reader_mode,
-    Icons.insights,
-    Icons.settings,
+    WiseIcons.library,
+    WiseIcons.reading,
+    WiseIcons.stats,
+    WiseIcons.settings,
   ];
 
   void _selectDestination(
@@ -166,14 +161,10 @@ class AppShell extends ConsumerWidget {
             ),
           ),
           Expanded(
-            child: Column(
-              children: [
-                SafeArea(
-                  bottom: false,
-                  child: _TopBar(section: _labels[current]),
-                ),
-                Expanded(child: navigationShell),
-              ],
+            child: SafeArea(
+              bottom: false,
+              left: false,
+              child: navigationShell,
             ),
           ),
         ],
@@ -191,12 +182,7 @@ class AppShell extends ConsumerWidget {
     final current = navigationShell.currentIndex;
 
     return Scaffold(
-      body: Column(
-        children: [
-          SafeArea(bottom: false, child: _TopBar(section: _labels[current])),
-          Expanded(child: navigationShell),
-        ],
-      ),
+      body: SafeArea(bottom: false, child: navigationShell),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(
@@ -222,8 +208,8 @@ class AppShell extends ConsumerWidget {
                   items: [
                     for (var index = 0; index < _labels.length; index++)
                       BottomNavigationBarItem(
-                        icon: Icon(_icons[index], size: 20),
-                        activeIcon: Icon(_activeIcons[index], size: 20),
+                        icon: WiseIcon(_icons[index], size: 20),
+                        activeIcon: WiseIcon(_icons[index], size: 20),
                         label: _labels[index],
                       ),
                   ],
@@ -244,55 +230,6 @@ class AppShell extends ConsumerWidget {
   }
 }
 
-class _TopBar extends StatelessWidget {
-  const _TopBar({required this.section});
-
-  final String section;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final foreground = theme.colorScheme.onSurface;
-    return Container(
-      key: const ValueKey('app-top-bar'),
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space16),
-      alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
-        border: Border(
-          bottom: BorderSide(
-            color: theme.colorScheme.outline,
-            width: AppBorders.width,
-          ),
-        ),
-      ),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: 'WISE / ',
-              style: AppTypography.meta.copyWith(
-                color: muted,
-                letterSpacing: 2,
-              ),
-            ),
-            TextSpan(
-              text: section.toUpperCase(),
-              style: AppTypography.meta.copyWith(
-                color: foreground,
-                letterSpacing: 2,
-              ),
-            ),
-          ],
-        ),
-        key: const ValueKey('shell-breadcrumb'),
-      ),
-    );
-  }
-}
-
 class _SidebarNavItem extends StatelessWidget {
   const _SidebarNavItem({
     required this.index,
@@ -305,7 +242,7 @@ class _SidebarNavItem extends StatelessWidget {
 
   final int index;
   final String label;
-  final IconData icon;
+  final WiseIcons icon;
   final String? count;
   final bool selected;
   final VoidCallback onTap;
@@ -346,7 +283,7 @@ class _SidebarNavItem extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(icon, size: 18, color: contentColor),
+                  WiseIcon(icon, size: 18, color: contentColor),
                   const SizedBox(width: AppSpacing.space12),
                   Expanded(
                     child: Text(

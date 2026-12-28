@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../data/dictionary_service.dart';
 
 /// Opens the dictionary lookup dialog for a selected word or phrase.
@@ -108,7 +109,7 @@ class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
                   if (snapshot.hasError || !snapshot.hasData) {
                     return _DictionaryMessage(
                       key: const ValueKey('dictionary-error'),
-                      icon: Icons.error_outline,
+                      icon: WiseIcons.alert,
                       message: 'The definition could not be loaded.',
                       foreground: foreground,
                       muted: muted,
@@ -119,7 +120,7 @@ class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
                   if (results.isEmpty) {
                     return _DictionaryMessage(
                       key: const ValueKey('dictionary-not-found'),
-                      icon: Icons.menu_book_outlined,
+                      icon: WiseIcons.reading,
                       message: 'No definition found for that selection.',
                       foreground: foreground,
                       muted: muted,
@@ -130,7 +131,7 @@ class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
                   )) {
                     return _DictionaryMessage(
                       key: const ValueKey('dictionary-offline'),
-                      icon: Icons.wifi_off_rounded,
+                      icon: WiseIcons.offline,
                       message: 'To use this feature you need an internet connection.',
                       foreground: foreground,
                       muted: muted,
@@ -142,7 +143,7 @@ class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
                   )) {
                     return _DictionaryMessage(
                       key: const ValueKey('dictionary-error'),
-                      icon: Icons.error_outline,
+                      icon: WiseIcons.alert,
                       message: 'The definition could not be loaded.',
                       foreground: foreground,
                       muted: muted,
@@ -159,7 +160,7 @@ class _DictionaryLookupDialogState extends State<DictionaryLookupDialog> {
                         .join(', ');
                     return _DictionaryMessage(
                       key: const ValueKey('dictionary-not-found'),
-                      icon: Icons.menu_book_outlined,
+                      icon: WiseIcons.reading,
                       message: terms.isEmpty
                           ? 'No definition found for that selection.'
                           : 'No definition found for “$terms”.',
@@ -375,7 +376,7 @@ class _DictionaryMessage extends StatelessWidget {
     this.onRetry,
   });
 
-  final IconData icon;
+  final WiseIcons icon;
   final String message;
   final Color foreground;
   final Color muted;
@@ -388,7 +389,7 @@ class _DictionaryMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 72, color: foreground),
+          WiseIcon(icon, size: 72, color: foreground),
           const SizedBox(height: AppSpacing.space16),
           Text(
             message,

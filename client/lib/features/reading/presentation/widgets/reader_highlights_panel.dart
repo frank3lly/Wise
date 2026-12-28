@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../data/epub_document_controller.dart';
 import '../../data/reader_repository.dart';
 import '../../domain/highlight.dart';
@@ -323,13 +324,13 @@ class _ReaderHighlightsPanelState extends ConsumerState<ReaderHighlightsPanel> {
                           key: ValueKey('highlight-jump-${highlight.id}'),
                           tooltip: 'Go to highlight',
                           onPressed: () => unawaited(_jump(highlight)),
-                          icon: const Icon(Icons.my_location, size: 18),
+                          icon: const WiseIcon(WiseIcons.locate, size: 18),
                         ),
                         IconButton(
                           key: ValueKey('highlight-delete-${highlight.id}'),
                           tooltip: 'Delete highlight',
                           onPressed: () => unawaited(_delete(highlight)),
-                          icon: const Icon(Icons.delete_outline, size: 18),
+                          icon: const WiseIcon(WiseIcons.trash, size: 18),
                         ),
                       ],
                     ),

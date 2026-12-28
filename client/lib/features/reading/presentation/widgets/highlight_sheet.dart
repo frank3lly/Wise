@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../domain/highlight.dart';
 import '../highlight_colors.dart';
 
@@ -224,7 +225,7 @@ class _HighlightSheetState extends State<HighlightSheet> {
                 TextButton.icon(
                   key: const ValueKey('highlight-sheet-delete'),
                   onPressed: busy ? null : _delete,
-                  icon: const Icon(Icons.delete_outline, size: 16),
+                  icon: const WiseIcon(WiseIcons.trash, size: 16),
                   label: const Text('Delete'),
                 ),
             ],

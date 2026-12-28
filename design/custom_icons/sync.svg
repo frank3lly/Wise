@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><title>Sync</title><desc>The eternal loop: two arcs with the stone rolling through the gap.</desc>
+  <path d="M12 5A7 7 0 0 1 19 12"/>
+  <path d="M12 19A7 7 0 0 1 5 12"/>
+  <path d="M19 12l-2.6-1.4M19 12l1.4-2.6"/>
+  <path d="M5 12l2.6 1.4M5 12l-1.4 2.6"/>
+  <circle cx="16.95" cy="16.95" r="1.8" fill="currentColor" stroke="none"/>
+</svg>

@@ -21,6 +21,7 @@ design/
     tokens.css               colour, space, radius, type, motion
     tokens.json              machine-readable tokens
   fonts/                     IBM Plex Mono + Literata (OFL)
+  custom_icons/              custom UI icon set (44 SVGs + README)
   brand/
     source/                  supplied artwork, clean scene + isolated reader
     elements/                moon, slope, stone, reader
@@ -72,6 +73,38 @@ The full asset list with direct links is in section 01 of the guide.
 - `brand/icons/app-icon-monochrome.svg` — Android 13 themed icon.
 - `brand/icons/notification-icon.svg` — 24 px status icon.
 - `brand/icons/wise.ico` — Windows multi-size icon.
+
+## Loading screens
+
+The first screen of the app is the dark launch screen with the mark lockup and `ONE MORE PAGE.` — no
+supporting copy. Two variants live in `brand/graphics/`:
+
+- `splash-android.svg` — vertical Android variant (1080 × 1920).
+- `splash-windows.svg` — horizontal Windows variant (1920 × 1080).
+
+`client/android/app/src/main/res/drawable-nodpi/splash_mark.png` is rendered from the Android variant for the
+native launch background, and Android 12+ shows the `ONE MORE PAGE.` branding line. The Flutter client shows
+the same composition in `WiseSplashScreen` while the library loads, choosing the Android or Windows layout.
+
+## Custom icon set
+
+`custom_icons/` holds 44 interface icons drawn from the four brand shapes instead of a stock glyph library.
+Same system as the prototype's `icon()` helper: 24-unit grid, 1.5 stroke, square caps, miter joins,
+`currentColor`, no fills except two stones. The only non-orthogonal angle is the slope, 9 over 16, and the
+only round forms are the moon and the stone. Highlights:
+
+- `trash.svg` — the can's top edge and lid are cut at the slope angle.
+- `search.svg` — a moon lens with the handle descending at the grade.
+- `reading.svg` — the whole mark in miniature for the Reading navigation item.
+- `import-digital.svg` / `import-physical.svg` / `scan-isbn.svg` / `page-next.svg` / `page-prev.svg` /
+  `capture.svg` / `highlight.svg` — the seven marks for the physical book stage (575): the Import chooser
+  tiles, ISBN scanning, physical page turns and page-photo highlight capture.
+- Support glyphs complete the family for every chrome action: `arrow-left`, `chevron-left`, `chevron-down`,
+  `minus`, `sort`, `star` / `star-filled`, `contents`, `locate`, `copy`, `translate`, `offline`, `alert`,
+  `pause`, `check-circle`, `archive`, `bookmark-add`, `all` and `upload`.
+
+The set is displayed in section 02 of the guide. Per-icon notes, drawing rules and porting instructions are
+in `custom_icons/README.md`.
 
 ## Visual system
 
@@ -128,7 +161,7 @@ The data is illustrative and local. Book covers are generated from the brand sys
 - `lib/shared/widgets/section_scaffold.dart` — page index, title, description, rule, content.
 - Reader — a stable locator per format; bottom progress as the only persistent chrome; notes/style as panels.
 - Book covers — 1 px rule; preserve imported artwork; missing covers fall back to the four shapes and the book title.
-- Icons — use the SVG family in `brand/icons/`; Windows gets the ICO.
+- Icons — launcher and app icons from the SVG family in `brand/icons/`; Windows gets the ICO. Interface glyphs come from `design/custom_icons/` and are already ported to `client/lib/design/wise_icons.dart` (`WiseIcons` / `WiseIcon`), keeping the 1.5 stroke and theme-driven colour.
 
 ## Open decisions
 

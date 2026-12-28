@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 
 class ReaderPanelTabInfo {
   const ReaderPanelTabInfo({
@@ -11,7 +12,7 @@ class ReaderPanelTabInfo {
 
   final String id;
   final String label;
-  final IconData icon;
+  final WiseIcons icon;
 }
 
 /// The shared tabbed panel used for contents, search and annotations.
@@ -116,7 +117,7 @@ class _ReaderPanelState extends State<ReaderPanel> {
                 key: const ValueKey('reader-panel-close'),
                 tooltip: 'Close panel',
                 onPressed: widget.onClose,
-                icon: const Icon(Icons.close, size: 20),
+                icon: const WiseIcon(WiseIcons.close, size: 20),
                 color: foreground,
               ),
             ],
@@ -172,7 +173,7 @@ class _ReaderPanelTabButton extends StatelessWidget {
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
           ),
         ),
-        icon: Icon(tab.icon, size: 18),
+        icon: WiseIcon(tab.icon, size: 18),
         label: Text(tab.label),
       ),
     );

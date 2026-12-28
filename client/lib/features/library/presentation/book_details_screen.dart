@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
+import '../../../design/wise_icons.dart';
 import '../../reading/data/reader_repository.dart';
 import '../../reading/domain/highlight.dart';
 import '../../reading/domain/reading_locator.dart';
@@ -97,7 +98,7 @@ class _DetailsHeader extends StatelessWidget {
           IconButton(
             tooltip: 'Back',
             onPressed: onBack,
-            icon: const Icon(Icons.arrow_back, size: 20),
+            icon: const WiseIcon(WiseIcons.arrowLeft, size: 20),
           ),
           const SizedBox(width: AppSpacing.space4),
           Text(
@@ -275,7 +276,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
                 key: const ValueKey('read-book'),
                 onPressed: () =>
                     GoRouter.of(context).push('/reader/${book.id}'),
-                icon: const Icon(Icons.chrome_reader_mode_outlined, size: 16),
+                icon: const WiseIcon(WiseIcons.reading, size: 16),
                 label: Text(progress == null ? 'Read' : 'Continue reading'),
                 style: FilledButton.styleFrom(
                   foregroundColor: AppColors.ink,
@@ -324,7 +325,7 @@ class _DetailsBodyState extends ConsumerState<_DetailsBody> {
             OutlinedButton.icon(
               key: const ValueKey('remove-book'),
               onPressed: _removing ? null : _remove,
-              icon: const Icon(Icons.delete_outline, size: 16),
+              icon: const WiseIcon(WiseIcons.trash, size: 16),
               label: Text(_removing ? 'Removing…' : 'Remove book'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: foreground,
@@ -614,8 +615,10 @@ class _RatingControl extends StatelessWidget {
                 key: ValueKey('rating-$value'),
                 tooltip: rating == value ? 'Clear rating' : 'Rate $value',
                 onPressed: enabled ? () => onChanged(value) : null,
-                icon: Icon(
-                  value <= (rating ?? 0) ? Icons.star : Icons.star_border,
+                icon: WiseIcon(
+                  value <= (rating ?? 0)
+                      ? WiseIcons.starFilled
+                      : WiseIcons.star,
                   size: 24,
                 ),
                 color: foreground,
@@ -766,7 +769,7 @@ class _NotFound extends StatelessWidget {
             const SizedBox(height: AppSpacing.space24),
             OutlinedButton.icon(
               onPressed: onBack,
-              icon: const Icon(Icons.arrow_back, size: 16),
+              icon: const WiseIcon(WiseIcons.arrowLeft, size: 16),
               label: const Text('Back to the library'),
             ),
           ],

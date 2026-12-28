@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise/core/database/app_database.dart';
 import 'package:wise/design/theme.dart';
+import 'package:wise/design/wise_icons.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
@@ -261,7 +262,10 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('reader-action-search')),
-        matching: find.byIcon(Icons.search),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is WiseIcon && widget.icon == WiseIcons.search,
+        ),
       ),
       findsOneWidget,
     );

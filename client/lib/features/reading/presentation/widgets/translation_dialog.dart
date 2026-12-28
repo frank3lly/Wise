@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../data/translation_service.dart';
 
 /// Opens the translation dialog for the current reader selection.
@@ -244,7 +245,7 @@ class _TranslateDialogState extends State<TranslateDialog> {
                   if (snapshot.hasError || !snapshot.hasData) {
                     return _TranslationMessage(
                       key: const ValueKey('translate-error'),
-                      icon: Icons.error_outline,
+                      icon: WiseIcons.alert,
                       message: 'The translation could not be loaded.',
                       foreground: foreground,
                       muted: muted,
@@ -262,7 +263,7 @@ class _TranslateDialogState extends State<TranslateDialog> {
                     case TranslationStatus.offline:
                       return _TranslationMessage(
                         key: const ValueKey('translate-offline'),
-                        icon: Icons.wifi_off_rounded,
+                        icon: WiseIcons.offline,
                         message: 'To use this feature you need an internet connection.',
                         foreground: foreground,
                         muted: muted,
@@ -271,7 +272,7 @@ class _TranslateDialogState extends State<TranslateDialog> {
                     case TranslationStatus.error:
                       return _TranslationMessage(
                         key: const ValueKey('translate-error'),
-                        icon: Icons.error_outline,
+                        icon: WiseIcons.alert,
                         message: 'The translation could not be loaded.',
                         foreground: foreground,
                         muted: muted,
@@ -360,7 +361,7 @@ class _TranslationResultView extends StatelessWidget {
             child: OutlinedButton.icon(
               key: const ValueKey('translate-copy'),
               onPressed: onCopy,
-              icon: Icon(copied ? Icons.check : Icons.copy, size: 16),
+              icon: WiseIcon(copied ? WiseIcons.check : WiseIcons.copy, size: 16),
               label: Text(copied ? 'Copied' : 'Copy'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: foreground,
@@ -391,7 +392,7 @@ class _TranslationMessage extends StatelessWidget {
     this.onRetry,
   });
 
-  final IconData icon;
+  final WiseIcons icon;
   final String message;
   final Color foreground;
   final Color muted;
@@ -404,7 +405,7 @@ class _TranslationMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 72, color: foreground),
+          WiseIcon(icon, size: 72, color: foreground),
           const SizedBox(height: AppSpacing.space16),
           Text(
             message,

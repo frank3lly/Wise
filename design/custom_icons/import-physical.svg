@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><title>Physical book</title><desc>A hardcover volume with the stone set on its cover.</desc>
+  <path d="M6 3.5H19V20.5H6Z"/>
+  <path d="M9.5 3.5V20.5"/>
+  <circle cx="14.7" cy="8.7" r="2.6" fill="currentColor" stroke="none"/>
+  <path d="M12 14.5H16.5M12 17.5H16.5"/>
+</svg>

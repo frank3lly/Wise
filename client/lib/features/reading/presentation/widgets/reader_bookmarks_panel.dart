@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../data/epub_document_controller.dart';
 import '../../data/reader_repository.dart';
 import '../../domain/bookmark.dart';
@@ -199,7 +200,7 @@ class _ReaderBookmarksPanelState extends ConsumerState<ReaderBookmarksPanel> {
                 onPressed: widget.controller.isReady && !_saving
                     ? _addBookmark
                     : null,
-                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                icon: const WiseIcon(WiseIcons.bookmarkAdd, size: 18),
                 label: Text(_saving ? 'Saving…' : 'Add bookmark'),
                 style: FilledButton.styleFrom(
                   shape: const RoundedRectangleBorder(
@@ -331,13 +332,13 @@ class _ReaderBookmarksPanelState extends ConsumerState<ReaderBookmarksPanel> {
                           key: ValueKey('bookmark-edit-${bookmark.id}'),
                           tooltip: 'Edit label',
                           onPressed: () => unawaited(_edit(bookmark)),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          icon: const WiseIcon(WiseIcons.edit, size: 18),
                         ),
                         IconButton(
                           key: ValueKey('bookmark-delete-${bookmark.id}'),
                           tooltip: 'Delete bookmark',
                           onPressed: () => unawaited(_delete(bookmark)),
-                          icon: const Icon(Icons.delete_outline, size: 18),
+                          icon: const WiseIcon(WiseIcons.trash, size: 18),
                         ),
                       ],
                     ),
@@ -405,7 +406,7 @@ class _BookmarkLabelDialogState extends State<_BookmarkLabelDialog> {
               key: const ValueKey('bookmark-label-clear'),
               tooltip: 'Clear label',
               onPressed: () => _controller.clear(),
-              icon: const Icon(Icons.close, size: 18),
+              icon: const WiseIcon(WiseIcons.close, size: 18),
             ),
           ),
         ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../domain/reader_document_controller.dart';
 import '../../domain/reader_outline_entry.dart';
 
@@ -196,8 +197,8 @@ class _OutlineTreeState extends State<_OutlineTree> {
                   }
                 });
               },
-              icon: Icon(
-                collapsed ? Icons.chevron_right : Icons.expand_more,
+              icon: WiseIcon(
+                collapsed ? WiseIcons.chevronRight : WiseIcons.chevronDown,
                 size: 20,
               ),
               color: theme.colorScheme.onSurface,

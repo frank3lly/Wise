@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><title>Note</title><desc>A page with a margin rule and one slope line written in the margin.</desc>
+  <path d="M6 3H15L18 4.7V21H6Z"/>
+  <path d="M15 3V4.7H18"/>
+  <path d="M9.5 7V18"/>
+  <path d="M12 16.8L17 14"/>
+</svg>

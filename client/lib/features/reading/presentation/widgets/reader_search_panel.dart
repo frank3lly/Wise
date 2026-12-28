@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../design/tokens.dart';
+import '../../../../design/wise_icons.dart';
 import '../../domain/reader_document_controller.dart';
 import '../../domain/reader_search_session.dart';
 
@@ -262,7 +263,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                 tooltip: 'Go to page',
                 onPressed: () =>
                     unawaited(_goToOccurrence(session, occurrence.index)),
-                icon: const Icon(Icons.my_location, size: 18),
+                icon: const WiseIcon(WiseIcons.locate, size: 18),
               ),
             ],
           ),
@@ -318,14 +319,14 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
             decoration: InputDecoration(
               hintText: 'Search in book',
               hintStyle: AppTypography.body.copyWith(color: muted),
-              prefixIcon: Icon(Icons.search, size: 20, color: muted),
+              prefixIcon: WiseIcon(WiseIcons.search, size: 20, color: muted),
               suffixIcon: query.isEmpty
                   ? null
                   : IconButton(
                       key: const ValueKey('search-clear'),
                       tooltip: 'Clear search',
                       onPressed: _clear,
-                      icon: const Icon(Icons.close, size: 18),
+                      icon: const WiseIcon(WiseIcons.close, size: 18),
                     ),
               isDense: true,
               border: const OutlineInputBorder(
@@ -391,7 +392,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                     onPressed: count == 0
                         ? null
                         : () => unawaited(session.goToPrevious()),
-                    icon: const Icon(Icons.chevron_left),
+                    icon: const WiseIcon(WiseIcons.chevronLeft),
                   ),
                   Expanded(
                     child: Center(
@@ -408,7 +409,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                     onPressed: count == 0
                         ? null
                         : () => unawaited(session.goToNext()),
-                    icon: const Icon(Icons.chevron_right),
+                    icon: const WiseIcon(WiseIcons.chevronRight),
                   ),
                 ],
               ),

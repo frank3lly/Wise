@@ -180,7 +180,7 @@
             <p class="icon-note">Launcher uses the 120-unit crop: bolder at small sizes. Adaptive layers use the 170-unit crop so the stone, reader and slope stay inside the 66 dp safe circle. The tighter crop is an open decision for the final icon.</p>
           </div>
 
-          <div class="section-label"><span>Applications</span><span>Poster / social / splash</span></div>
+          <div class="section-label"><span>Applications</span><span>Poster / social / loading screens</span></div>
           <div class="graphics-grid">
             <figure class="graphic">
               <img src="brand/graphics/social-card.svg" alt="Wise social card" loading="lazy" />
@@ -190,9 +190,15 @@
               <img src="brand/graphics/poster-one-more-page.svg" alt="One more page poster" loading="lazy" />
               <figcaption><span>Poster / 1080 × 1350</span><a href="brand/graphics/poster-one-more-page.svg">SVG ↗</a></figcaption>
             </figure>
-            <figure class="graphic">
-              <img src="brand/graphics/splash-dark.svg" alt="Wise splash screen" loading="lazy" />
-              <figcaption><span>Splash / 1080 × 1920</span><a href="brand/graphics/splash-dark.svg">SVG ↗</a></figcaption>
+          </div>
+          <div class="splash-showcase">
+            <figure class="graphic graphic--loading">
+              <img src="brand/graphics/splash-android.svg" alt="Wise loading screen, Android" loading="lazy" />
+              <figcaption><span>Loading screen / Android · 1080 × 1920</span><a href="brand/graphics/splash-android.svg">SVG ↗</a></figcaption>
+            </figure>
+            <figure class="graphic graphic--loading">
+              <img src="brand/graphics/splash-windows.svg" alt="Wise loading screen, Windows" loading="lazy" />
+              <figcaption><span>Loading screen / Windows · 1920 × 1080</span><a href="brand/graphics/splash-windows.svg">SVG ↗</a></figcaption>
             </figure>
           </div>
 
@@ -215,7 +221,8 @@
               <li><a href="brand/source/sisyphus.svg">sisyphus.svg</a><span>Clean source scene</span></li>
             </ul>
             <ul class="asset-list">
-              <li><a href="brand/graphics/splash-dark.svg">splash-dark.svg</a><span>1080 × 1920</span></li>
+              <li><a href="brand/graphics/splash-android.svg">splash-android.svg</a><span>Android loading screen / 1080 × 1920</span></li>
+              <li><a href="brand/graphics/splash-windows.svg">splash-windows.svg</a><span>Windows loading screen / 1920 × 1080</span></li>
               <li><a href="brand/graphics/social-card.svg">social-card.svg</a><span>1200 × 630</span></li>
               <li><a href="brand/graphics/poster-one-more-page.svg">poster-one-more-page.svg</a><span>1080 × 1350</span></li>
               <li><a href="brand/graphics/pattern-slope.svg">pattern-slope.svg</a><span>Quiet background</span></li>
@@ -339,6 +346,82 @@
               </div>
               <p class="demo-caption">Imported covers keep their artwork and gain a 1px rule. Missing covers use the four shapes and the book's own title, never a generic illustration.</p>
             </div>
+          </div>
+
+          <div class="section-label"><span>Icon set</span><span>custom_icons / 44 marks / 24 × 24</span></div>
+          <div class="iconset">
+            <p class="iconset__intro">
+              Interface icons are drawn by the same four shapes as the mark. Each lives on a 24-unit grid with a
+              1.5 stroke, square caps and miter joins; the only round forms are the moon and the stone, and the
+              only angle beyond vertical and horizontal is the slope — 9 over 16. No glyph is a copy of a stock
+              set: the trash can is cut by the hill, the search handle descends at the grade, the bookmark's
+              tail is the slope. Source files and per-icon notes are in
+              <a href="custom_icons/README.md">custom_icons/</a>.
+            </p>
+            <div class="icon-grid">
+              <figure class="icon-tile"><img src="custom_icons/library.svg" alt="Library icon: books standing on a slope" loading="lazy" /><figcaption><span>library</span><span>Library nav</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/reading.svg" alt="Reading icon: the reader pushing the stone up the slope" loading="lazy" /><figcaption><span>reading</span><span>Reading nav</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/stats.svg" alt="Statistics icon: bars with slope-cut tops and a stone at the summit" loading="lazy" /><figcaption><span>stats</span><span>Statistics nav</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/settings.svg" alt="Settings icon: slope rails with stone handles" loading="lazy" /><figcaption><span>settings</span><span>Settings nav</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/search.svg" alt="Search icon: a moon lens with a slope handle" loading="lazy" /><figcaption><span>search</span><span>Search fields</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/plus.svg" alt="Add icon: a plus whose crossbar is a slope" loading="lazy" /><figcaption><span>plus</span><span>Add actions</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/import-digital.svg" alt="Digital import icon: a device showing the moon over the slope" loading="lazy" /><figcaption><span>import-digital</span><span>Chooser / digital</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/import-physical.svg" alt="Physical import icon: a hardcover with the stone on its cover" loading="lazy" /><figcaption><span>import-physical</span><span>Chooser / physical</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/scan-isbn.svg" alt="Scan icon: a barcode with slope-cut tops in a scan frame" loading="lazy" /><figcaption><span>scan-isbn</span><span>ISBN scan</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/trash.svg" alt="Remove icon: a trash can cut at the slope angle" loading="lazy" /><figcaption><span>trash</span><span>Remove book</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/bookmark.svg" alt="Bookmark icon: a ribbon with a slope-cut tail" loading="lazy" /><figcaption><span>bookmark</span><span>Bookmarks</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/check.svg" alt="Check icon: the long arm climbs at the slope angle" loading="lazy" /><figcaption><span>check</span><span>Confirm / done</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/close.svg" alt="Close icon: an X with one arm at the slope angle" loading="lazy" /><figcaption><span>close</span><span>Dismiss</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/chevron-right.svg" alt="Chevron icon: arms at the hill's angle" loading="lazy" /><figcaption><span>chevron</span><span>Disclosure</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/arrow-right.svg" alt="Arrow icon: an arrow along the slope" loading="lazy" /><figcaption><span>arrow-right</span><span>Continue</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/page-next.svg" alt="Next page icon: a stone on the slope with an up-hill arrowhead" loading="lazy" /><figcaption><span>page-next</span><span>Physical reader</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/page-prev.svg" alt="Previous page icon: the slope with a down-hill arrowhead" loading="lazy" /><figcaption><span>page-prev</span><span>Physical reader</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/highlight.svg" alt="Highlight icon: a pen laying a band of slope across the page" loading="lazy" /><figcaption><span>highlight</span><span>Highlights</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/note.svg" alt="Note icon: a page with a margin rule and a slope line" loading="lazy" /><figcaption><span>note</span><span>Margin notes</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/clock.svg" alt="Clock icon: a moon face with hands at the climb and return angles" loading="lazy" /><figcaption><span>clock</span><span>Sessions</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/sync.svg" alt="Sync icon: the loop with the stone rolling through it" loading="lazy" /><figcaption><span>sync</span><span>Sync health</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/zen.svg" alt="Zen icon: the moon over the slope" loading="lazy" /><figcaption><span>zen</span><span>Zen mode</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/type.svg" alt="Type icon: a letter A with a slope crossbar" loading="lazy" /><figcaption><span>type</span><span>Type panel</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/edit.svg" alt="Edit icon: a pen above a slope line" loading="lazy" /><figcaption><span>edit</span><span>Rename / edit</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/capture.svg" alt="Capture icon: a camera with a moon lens" loading="lazy" /><figcaption><span>capture</span><span>Page photo</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/arrow-left.svg" alt="Arrow left icon: an arrow along the slope pointing down-hill" loading="lazy" /><figcaption><span>arrow-left</span><span>Back</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/chevron-left.svg" alt="Chevron left icon: arms at the hill angle pointing back" loading="lazy" /><figcaption><span>chevron-left</span><span>Previous</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/chevron-down.svg" alt="Chevron down icon: the slope chevron turned toward the shelf" loading="lazy" /><figcaption><span>chevron-down</span><span>Expand</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/minus.svg" alt="Minus icon: a single level rule" loading="lazy" /><figcaption><span>minus</span><span>Zoom out</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/sort.svg" alt="Sort icon: three shelf lines shortening like the slope" loading="lazy" /><figcaption><span>sort</span><span>Sort</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/star.svg" alt="Star outline icon: mitered like the hillside" loading="lazy" /><figcaption><span>star</span><span>Rating</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/star-filled.svg" alt="Star filled icon: a solid chosen rating" loading="lazy" /><figcaption><span>star-filled</span><span>Rating on</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/contents.svg" alt="Contents icon: chapter lines shortening at the slope with margin ticks" loading="lazy" /><figcaption><span>contents</span><span>Contents</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/locate.svg" alt="Locate icon: the moon as a target with four ticks" loading="lazy" /><figcaption><span>locate</span><span>Jump to</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/copy.svg" alt="Copy icon: two stacked pages" loading="lazy" /><figcaption><span>copy</span><span>Copy</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/translate.svg" alt="Translate icon: a slope A beside a T" loading="lazy" /><figcaption><span>translate</span><span>Translate</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/offline.svg" alt="Offline icon: the moon struck through" loading="lazy" /><figcaption><span>offline</span><span>Offline</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/alert.svg" alt="Alert icon: the hill as a warning triangle" loading="lazy" /><figcaption><span>alert</span><span>Lookup error</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/pause.svg" alt="Pause icon: a moon face without hands" loading="lazy" /><figcaption><span>pause</span><span>Paused</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/check-circle.svg" alt="Check circle icon: the slope check in a circle" loading="lazy" /><figcaption><span>check-circle</span><span>Finished</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/archive.svg" alt="Archive icon: a closed box with one handle rule" loading="lazy" /><figcaption><span>archive</span><span>Abandoned</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/bookmark-add.svg" alt="Bookmark add icon: the slope bookmark with a plus" loading="lazy" /><figcaption><span>bookmark-add</span><span>Add bookmark</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/all.svg" alt="All icon: four square shelves" loading="lazy" /><figcaption><span>all</span><span>All filter</span></figcaption></figure>
+              <figure class="icon-tile"><img src="custom_icons/upload.svg" alt="Upload icon: an arrow climbing the slope out of a tray" loading="lazy" /><figcaption><span>upload</span><span>Import dropzone</span></figcaption></figure>
+            </div>
+            <div class="icon-strip" aria-label="The icon set on an ink surface">
+              <span class="icon-strip__label">On ink</span>
+              <img src="custom_icons/reading.svg" alt="" loading="lazy" />
+              <img src="custom_icons/library.svg" alt="" loading="lazy" />
+              <img src="custom_icons/search.svg" alt="" loading="lazy" />
+              <img src="custom_icons/trash.svg" alt="" loading="lazy" />
+              <img src="custom_icons/import-physical.svg" alt="" loading="lazy" />
+              <img src="custom_icons/scan-isbn.svg" alt="" loading="lazy" />
+              <img src="custom_icons/page-next.svg" alt="" loading="lazy" />
+              <img src="custom_icons/highlight.svg" alt="" loading="lazy" />
+              <img src="custom_icons/sync.svg" alt="" loading="lazy" />
+              <img src="custom_icons/zen.svg" alt="" loading="lazy" />
+            </div>
+            <p class="icon-note">
+              Seven marks exist for the physical book stage: the two chooser tiles, the ISBN scan, the physical
+              page turns, and the page-photo capture — drawn now so the feature ships in the same voice. Icons
+              are currentColor only; on ink they turn paper without a second file.
+            </p>
           </div>
 
           <div class="section-label"><span>Layout</span><span>One system, two postures</span></div>

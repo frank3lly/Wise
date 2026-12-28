@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise/core/database/app_database.dart';
 import 'package:wise/design/theme.dart';
+import 'package:wise/design/wise_icons.dart';
 import 'package:wise/features/library/data/book_repository.dart';
 import 'package:wise/features/library/data/book_storage.dart';
 import 'package:wise/features/library/data/library_providers.dart';
@@ -479,7 +480,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('dictionary-offline')), findsOneWidget);
-    expect(find.byIcon(Icons.wifi_off_rounded), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is WiseIcon && widget.icon == WiseIcons.offline,
+      ),
+      findsOneWidget,
+    );
     expect(
       find.text('To use this feature you need an internet connection.'),
       findsOneWidget,
