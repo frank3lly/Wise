@@ -23,22 +23,54 @@ void main() {
       expect(source, contains("sepia: '1'"));
     });
 
-    test('multi-page selection extends by scrolling text, not page flips', () {
-      final bridge = File('assets/epub_reader/bridge.js').readAsStringSync();
-      final paginator = File('assets/epub_reader/vendor/foliate/paginator.js')
-          .readAsStringSync();
+    test(
+      'Android selection scrolls text while Windows selection turns pages',
+      () {
+        final bridge = File('assets/epub_reader/bridge.js').readAsStringSync();
+        final paginator = File('assets/epub_reader/vendor/foliate/paginator.js')
+            .readAsStringSync();
 
-      expect(bridge, contains('ensureSelectionScrollFlow'));
-      expect(bridge, contains('startSelectionAutoScroll'));
-      expect(bridge, contains('scrollForSelection'));
-      expect(bridge, isNot(contains('scrollSelectionPage')));
-      expect(paginator, contains('setSelectionScrollMode'));
-      expect(paginator, contains('get selectionScrolling()'));
-      expect(
-        paginator,
-        isNot(contains("await this.#scrollToPage(targetPage, 'page', false)")),
-      );
-    });
+        expect(bridge, contains('ensureSelectionScrollFlow'));
+        expect(bridge, contains('startSelectionAutoScroll'));
+        expect(bridge, contains('scrollSelectionStep'));
+        expect(bridge, contains('scrollForSelection'));
+        expect(bridge, contains('scrollSelectionPage'));
+
+        final customAdjust = bridge.substring(
+          bridge.indexOf('async function adjustCustomSelection'),
+          bridge.indexOf('function maintainEdgePush'),
+        );
+        expect(customAdjust, contains('ensureSelectionScrollFlow'));
+        expect(customAdjust, contains('startSelectionAutoScroll'));
+
+        final desktopMove = bridge.substring(
+          bridge.indexOf('async function handleDesktopSelectionMove'),
+          bridge.indexOf('function attachDesktopSelectionHandlers'),
+        );
+        expect(desktopMove, isNot(contains('ensureSelectionScrollFlow')));
+        expect(desktopMove, isNot(contains('scrollSelectionStep')));
+        expect(desktopMove, contains('scrollSelectionPage'));
+        expect(desktopMove, contains('maintainEdgePush'));
+        expect(desktopMove, contains('drag.edgeLatch'));
+        expect(bridge, contains('if (!atEdge) state.edgeLatch = null'));
+
+        expect(paginator, contains('setSelectionScrollMode'));
+        expect(paginator, contains('get selectionScrolling()'));
+        final scrollForSelection = paginator.substring(
+          paginator.indexOf('async scrollForSelection'),
+          paginator.indexOf(
+            'async goTo',
+            paginator.indexOf('async scrollForSelection'),
+          ),
+        );
+        expect(scrollForSelection, contains('if (this.#selectionScrolling)'));
+        expect(scrollForSelection, contains('element.scrollTop = next'));
+        expect(
+          scrollForSelection,
+          contains("await this.#scrollToPage(targetPage, 'page', false)"),
+        );
+      },
+    );
 
     test('bridge keeps the first EPUB page estimate across restores', () {
       final bridge = File('assets/epub_reader/bridge.js').readAsStringSync();

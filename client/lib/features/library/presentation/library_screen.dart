@@ -13,7 +13,6 @@ import '../data/book_repository.dart';
 import '../data/library_providers.dart';
 import '../domain/library_book.dart';
 import '../domain/reading_status.dart';
-import 'widgets/continue_reading_card.dart';
 import 'widgets/library_book_card.dart';
 import 'widgets/library_toolbar.dart';
 
@@ -213,8 +212,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     final heroBook = !keyboardOpen && query.search.trim().isEmpty
         ? lastOpened
         : null;
-    final compactLayout =
-        MediaQuery.sizeOf(context).width < AppBreakpoints.medium;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final showHero = heroBook != null && screenHeight >= 300;
     final collapsed = _heroCollapsed || screenHeight < 540;
@@ -269,7 +266,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 searchController: _searchController,
                 query: query,
                 collapsed: collapsed,
-                heroBook: compactLayout && showHero ? heroBook : null,
+                heroBook: showHero ? heroBook : null,
                 onSearchExpand: () => _setHeroCollapsed(false),
                 onSearchChanged: (value) {
                   ref.read(libraryQueryProvider.notifier).setSearch(value);
@@ -286,52 +283,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 },
               ),
               if (progress.isBusy) _ImportProgressPanel(progress: progress),
-              Expanded(
-                child: compactLayout
-                    ? shelf
-                    : LayoutBuilder(
-                        builder: (context, constraints) {
-                          return Column(
-                            children: [
-                              if (showHero)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    AppSpacing.space16,
-                                    AppSpacing.space16,
-                                    AppSpacing.space16,
-                                    0,
-                                  ),
-                                  child: AnimatedSize(
-                                    duration:
-                                        MediaQuery.disableAnimationsOf(context)
-                                        ? Duration.zero
-                                        : AppMotion.normal,
-                                    curve: AppMotion.curve,
-                                    alignment: Alignment.topCenter,
-                                    child: collapsed
-                                        ? CompactContinueReadingCard(
-                                            book: heroBook,
-                                            keyPrefix: 'library',
-                                          )
-                                        : ContinueReadingCard(
-                                            book: heroBook,
-                                            keyPrefix: 'library',
-                                            buttonLabel: 'Resume',
-                                            cardKey: const ValueKey(
-                                              'library-continue-card',
-                                            ),
-                                            buttonKey: const ValueKey(
-                                              'library-resume-book',
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                              Expanded(child: shelf),
-                            ],
-                          );
-                        },
-                      ),
-              ),
+              Expanded(child: shelf),
             ],
           ),
           if (report != null)

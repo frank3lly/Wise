@@ -690,6 +690,74 @@ void main() {
     expect(find.byKey(const ValueKey('library-resume-book')), findsOneWidget);
   });
 
+  testWidgets(
+    'Windows collapsed Continue Reading docks in the filter row with a short slope',
+    (tester) async {
+      for (var index = 0; index < 18; index++) {
+        await addBook(
+          id: 'book-$index',
+          title: 'Book $index',
+          authors: ['Author $index'],
+        );
+      }
+      await repository.markOpened('book-0');
+      await readerRepository.saveProgress(
+        bookId: 'book-0',
+        locator: PdfLocator(page: 3, offsetX: 0, offsetY: 0, zoom: 1),
+        percent: 0.3,
+      );
+      await pumpScreen(tester, size: const Size(1200, 800));
+
+      final hero = find.byKey(const ValueKey('library-continue-card'));
+      final filterRow = find.byKey(const ValueKey('library-filter-wrap'));
+      expect(hero, findsOneWidget);
+      final expandedHeroRect = tester.getRect(hero);
+      final filterRowRect = tester.getRect(filterRow);
+      expect(expandedHeroRect.top, greaterThan(filterRowRect.bottom));
+
+      await tester.drag(find.byType(GridView), const Offset(0, -220));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('library-continue-compact')),
+        findsOneWidget,
+      );
+      final collapsedHeroRect = tester.getRect(hero);
+      final collapsedFilterRect = tester.getRect(filterRow);
+      expect(collapsedHeroRect.width, closeTo(collapsedFilterRect.width, 0.5));
+      expect(collapsedHeroRect.height, closeTo(40, 0.5));
+      expect(collapsedHeroRect.top, closeTo(collapsedFilterRect.top, 0.5));
+      final toolbarRect = tester.getRect(
+        find.byKey(const ValueKey('library-toolbar')),
+      );
+      expect(collapsedHeroRect.right, closeTo(toolbarRect.right - 16, 0.5));
+      expect(collapsedHeroRect.left, greaterThan(collapsedFilterRect.right));
+
+      for (final filter in [
+        'all',
+        'toRead',
+        'reading',
+        'finished',
+        'paused',
+        'abandoned',
+      ]) {
+        final button = find.byKey(ValueKey('library-filter-$filter'));
+        expect(button, findsOneWidget);
+        final buttonRect = tester.getRect(button);
+        expect(buttonRect.right, lessThanOrEqualTo(collapsedHeroRect.left));
+      }
+
+      final progressBar = find.byKey(const ValueKey('library-progress-bar'));
+      expect(progressBar, findsOneWidget);
+      final barSize = tester.getSize(progressBar);
+      expect(barSize.width, greaterThan(0));
+      expect(barSize.width, lessThanOrEqualTo(104.5));
+      expect(barSize.width, lessThan(collapsedHeroRect.width / 2));
+      expect(barSize.height, 14);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Continue Reading compacts on a swipe even when the shelf fits', (
     tester,
   ) async {

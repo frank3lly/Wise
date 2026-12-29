@@ -142,7 +142,8 @@ let desktopSelectionDrag = null
 let lastPointerEdgeState = null
 let chapterLabelCache = new Map()
 let selectionAutoScroll = null
-let desktopSelectionAutoScroll = null
+
+const SELECTION_EDGE_DESKTOP = 6
 
 function emit(type, payload = {}) {
     const message = { type, ...payload }
@@ -631,13 +632,6 @@ function stopSelectionAutoScroll() {
     selectionAutoScroll = null
 }
 
-function stopDesktopSelectionAutoScroll() {
-    if (desktopSelectionAutoScroll?.timer != null) {
-        clearTimeout(desktopSelectionAutoScroll.timer)
-    }
-    desktopSelectionAutoScroll = null
-}
-
 async function ensureSelectionScrollFlow() {
     const renderer = view?.renderer
     if (!renderer?.setSelectionScrollMode) return false
@@ -651,13 +645,22 @@ async function ensureSelectionScrollFlow() {
 
 async function leaveSelectionScrollFlow() {
     stopSelectionAutoScroll()
-    stopDesktopSelectionAutoScroll()
     const renderer = view?.renderer
     if (!renderer?.setSelectionScrollMode || !renderer.selectionScrolling) return
     try {
         await renderer.setSelectionScrollMode(false)
     } catch {
         // A closing view may already be gone.
+    }
+}
+
+async function scrollSelectionPage(direction) {
+    const renderer = view?.renderer
+    if (!renderer?.scrollForSelection) return false
+    try {
+        return await renderer.scrollForSelection(direction)
+    } catch {
+        return false
     }
 }
 
@@ -856,6 +859,34 @@ async function adjustCustomSelection(
     updateCustomSelectionFromPointer(handle, x, y, true)
 }
 
+function maintainEdgePush(state, dx, dy, atNextX, atNextY, atPrevX, atPrevY) {
+    state.pushX = atNextX
+        ? Math.max(0, (state.pushX ?? 0) + dx)
+        : atPrevX
+            ? Math.min(0, (state.pushX ?? 0) + dx)
+            : 0
+    state.pushY = atNextY
+        ? Math.max(0, (state.pushY ?? 0) + dy)
+        : atPrevY
+            ? Math.min(0, (state.pushY ?? 0) + dy)
+            : 0
+    const atEdge = atNextX || atNextY || atPrevX || atPrevY
+    if (!atEdge) state.edgeLatch = null
+    const nextMagnitude = Math.max(
+        atNextX ? state.pushX : 0,
+        atNextY ? state.pushY : 0,
+    )
+    const prevMagnitude = Math.max(
+        atPrevX ? -state.pushX : 0,
+        atPrevY ? -state.pushY : 0,
+    )
+    const threshold = 1.5
+    if (nextMagnitude > threshold || prevMagnitude > threshold) {
+        return nextMagnitude >= prevMagnitude ? 1 : -1
+    }
+    return 0
+}
+
 function updateDesktopSelection(doc, sectionIndex, startNode, startOffset, endNode, endOffset) {
     const range = doc.createRange()
     range.setStart(startNode, startOffset)
@@ -867,142 +898,105 @@ function updateDesktopSelection(doc, sectionIndex, startNode, startOffset, endNo
     handleSelectionChange(doc, sectionIndex)
 }
 
-function applyDesktopSelectionFromPointer(drag, direction) {
+async function handleDesktopSelectionMove(drag, event) {
+    if (drag.busy || desktopSelectionDrag !== drag) return
     const { doc, sectionIndex } = drag
     const selection = doc.getSelection()
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        return false
-    }
-    const frameElement = doc.defaultView?.frameElement
-    if (!frameElement) return false
-    let frameRect
-    try {
-        frameRect = frameElement.getBoundingClientRect()
-    } catch {
-        return false
-    }
-    const frameWidth = frameElement.clientWidth || window.innerWidth
-    const frameHeight = frameElement.clientHeight || window.innerHeight
-    const localX = Math.max(
-        0,
-        Math.min(frameWidth - 1, drag.outerX - frameRect.left),
-    )
-    const localY = Math.max(
-        0,
-        Math.min(frameHeight - 1, drag.outerY - frameRect.top),
-    )
-    const caret = careRangeAtPoint(doc, localX, localY)
-    if (!caret) return false
-    const range = selection.getRangeAt(0)
-    const anchorNode = direction > 0
-        ? range.startContainer : range.endContainer
-    const anchorOffset = direction > 0
-        ? range.startOffset : range.endOffset
-    if (direction > 0) {
-        if (comparePoints(
-            doc,
-            caret.startContainer,
-            caret.startOffset,
-            anchorNode,
-            anchorOffset,
-        ) < 0) return false
-        updateDesktopSelection(
-            doc,
-            sectionIndex,
-            anchorNode,
-            anchorOffset,
-            caret.startContainer,
-            caret.startOffset,
-        )
-    } else {
-        if (comparePoints(
-            doc,
-            caret.startContainer,
-            caret.startOffset,
-            anchorNode,
-            anchorOffset,
-        ) > 0) return false
-        updateDesktopSelection(
-            doc,
-            sectionIndex,
-            caret.startContainer,
-            caret.startOffset,
-            anchorNode,
-            anchorOffset,
-        )
-    }
-    return true
-}
-
-function startDesktopSelectionAutoScroll(drag, direction) {
-    if (desktopSelectionAutoScroll?.drag === drag
-        && desktopSelectionAutoScroll.direction === direction) {
-        return
-    }
-    stopDesktopSelectionAutoScroll()
-    const state = {
-        drag,
-        direction,
-        timer: null,
-        lastTime: performance.now(),
-        lastEmit: 0,
-    }
-    desktopSelectionAutoScroll = state
-    const step = async () => {
-        if (desktopSelectionDrag !== drag || desktopSelectionAutoScroll !== state) {
-            return
-        }
-        const now = performance.now()
-        const dt = Math.min(64, Math.max(0, now - state.lastTime))
-        state.lastTime = now
-        const moved = await scrollSelectionStep(
-            state.direction,
-            Math.max(0.5, 380 * dt / 1000),
-        )
-        if (desktopSelectionDrag !== drag || desktopSelectionAutoScroll !== state) {
-            return
-        }
-        if (!moved) {
-            stopDesktopSelectionAutoScroll()
-            return
-        }
-        if (now - state.lastEmit >= 32) {
-            state.lastEmit = now
-            applyDesktopSelectionFromPointer(drag, state.direction)
-        }
-        state.timer = setTimeout(step, 16)
-    }
-    state.timer = setTimeout(step, 16)
-}
-
-async function handleDesktopSelectionMove(drag, event) {
-    if (desktopSelectionDrag !== drag) return
-    const { doc } = drag
-    const selection = doc.getSelection()
-    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        stopDesktopSelectionAutoScroll()
+        drag.edgeLatch = null
+        drag.pushX = 0
+        drag.pushY = 0
         return
     }
     const frameElement = doc.defaultView?.frameElement
     if (!frameElement) return
-    const frameRect = frameElement.getBoundingClientRect()
-    const outerX = frameRect.left + event.clientX
-    const outerY = frameRect.top + event.clientY
-    drag.outerX = outerX
-    drag.outerY = outerY
-    const height = window.innerHeight
-    const scrollEdge = Math.max(24, Math.min(48, height * 0.05))
-    const direction = outerY >= height - scrollEdge
-        ? 1
-        : outerY <= scrollEdge ? -1 : 0
-    if (direction === 0) {
-        stopDesktopSelectionAutoScroll()
+    let frameRect
+    try {
+        frameRect = frameElement.getBoundingClientRect()
+    } catch {
         return
     }
-    await ensureSelectionScrollFlow()
-    if (desktopSelectionDrag !== drag) return
-    startDesktopSelectionAutoScroll(drag, direction)
-    applyDesktopSelectionFromPointer(drag, direction)
+    const outerX = frameRect.left + event.clientX
+    const outerY = frameRect.top + event.clientY
+    const width = window.innerWidth
+    const height = window.innerHeight
+    const previousX = drag.lastOuterX ?? outerX
+    const previousY = drag.lastOuterY ?? outerY
+    const dx = outerX - previousX
+    const dy = outerY - previousY
+    drag.lastOuterX = outerX
+    drag.lastOuterY = outerY
+    const direction = maintainEdgePush(
+        drag,
+        dx,
+        dy,
+        outerX >= width - SELECTION_EDGE_DESKTOP,
+        outerY >= height - SELECTION_EDGE_DESKTOP,
+        outerX <= SELECTION_EDGE_DESKTOP,
+        outerY <= SELECTION_EDGE_DESKTOP,
+    )
+    if (direction === 0) return
+    const latch = direction > 0 ? 'next' : 'prev'
+    if (drag.edgeLatch === latch) return
+    drag.edgeLatch = latch
+    drag.busy = true
+    try {
+        const range = selection.getRangeAt(0)
+        const anchorNode = direction > 0
+            ? range.startContainer : range.endContainer
+        const anchorOffset = direction > 0
+            ? range.startOffset : range.endOffset
+        const moved = await scrollSelectionPage(direction)
+        if (!moved || desktopSelectionDrag !== drag) return
+        const newFrameRect = frameElement.getBoundingClientRect()
+        const frameWidth = frameElement.clientWidth || width
+        const frameHeight = frameElement.clientHeight || height
+        const localX = Math.max(
+            0,
+            Math.min(frameWidth - 1, outerX - newFrameRect.left),
+        )
+        const localY = Math.max(
+            0,
+            Math.min(frameHeight - 1, outerY - newFrameRect.top),
+        )
+        const caret = careRangeAtPoint(doc, localX, localY)
+        if (!caret) return
+        if (direction > 0) {
+            if (comparePoints(
+                doc,
+                caret.startContainer,
+                caret.startOffset,
+                anchorNode,
+                anchorOffset,
+            ) < 0) return
+            updateDesktopSelection(
+                doc,
+                sectionIndex,
+                anchorNode,
+                anchorOffset,
+                caret.startContainer,
+                caret.startOffset,
+            )
+        } else {
+            if (comparePoints(
+                doc,
+                caret.startContainer,
+                caret.startOffset,
+                anchorNode,
+                anchorOffset,
+            ) > 0) return
+            updateDesktopSelection(
+                doc,
+                sectionIndex,
+                caret.startContainer,
+                caret.startOffset,
+                anchorNode,
+                anchorOffset,
+            )
+        }
+    } finally {
+        drag.busy = false
+    }
 }
 
 function attachDesktopSelectionHandlers(doc, sectionIndex) {
@@ -1010,7 +1004,6 @@ function attachDesktopSelectionHandlers(doc, sectionIndex) {
     doc.addEventListener('pointerdown', event => {
         if (event.pointerType && event.pointerType !== 'mouse') return
         if (event.button !== 0) return
-        stopDesktopSelectionAutoScroll()
         let outerX = event.clientX
         let outerY = event.clientY
         try {
@@ -1027,8 +1020,12 @@ function attachDesktopSelectionHandlers(doc, sectionIndex) {
             doc,
             sectionIndex,
             pointerId: event.pointerId,
-            outerX,
-            outerY,
+            edgeLatch: null,
+            busy: false,
+            pushX: 0,
+            pushY: 0,
+            lastOuterX: outerX,
+            lastOuterY: outerY,
         }
     })
     doc.addEventListener('pointermove', event => {
@@ -1045,7 +1042,6 @@ function attachDesktopSelectionHandlers(doc, sectionIndex) {
             && desktopSelectionDrag.doc === doc
             && desktopSelectionDrag.pointerId === event.pointerId
         ) {
-            stopDesktopSelectionAutoScroll()
             desktopSelectionDrag = null
         }
     }
@@ -1109,7 +1105,6 @@ function handleSelectionChange(doc, sectionIndex) {
 
 async function clearActiveSelection() {
     stopSelectionAutoScroll()
-    stopDesktopSelectionAutoScroll()
     desktopSelectionDrag = null
     if (customSelection) {
         customSelection = null
@@ -1312,7 +1307,6 @@ function tearDownView() {
     annotations = new Map()
     annotationsByRange = new Map()
     stopSelectionAutoScroll()
-    stopDesktopSelectionAutoScroll()
     customSelection = null
     desktopSelectionDrag = null
     lastPointerEdgeState = null
@@ -1851,7 +1845,6 @@ window.wiseEpubBridge = { receive }
 
 document.addEventListener('pointermove', event => forwardPointerEdge(event), { passive: true })
 window.addEventListener('pointerup', () => {
-    stopDesktopSelectionAutoScroll()
     desktopSelectionDrag = null
 })
 

@@ -315,27 +315,38 @@ class CompactContinueReadingCard extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 1),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SlopeProgressBar(
-                            key: ValueKey('$keyPrefix-progress-bar'),
-                            progress: percent,
-                            height: 14,
+                    SizedBox(
+                      height: 14,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 104,
+                                ),
+                                child: SlopeProgressBar(
+                                  key: ValueKey('$keyPrefix-progress-bar'),
+                                  progress: percent,
+                                  height: 14,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          percentLabel,
-                          key: ValueKey('$keyPrefix-progress-percent'),
-                          style: AppTypography.meta.copyWith(
-                            color: foreground,
-                            fontSize: 9,
-                            letterSpacing: 0.4,
-                            height: 1.0,
+                          const SizedBox(width: 6),
+                          Text(
+                            percentLabel,
+                            key: ValueKey('$keyPrefix-progress-percent'),
+                            style: AppTypography.meta.copyWith(
+                              color: foreground,
+                              fontSize: 9,
+                              letterSpacing: 0.4,
+                              height: 1.0,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),

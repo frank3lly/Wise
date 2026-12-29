@@ -11,7 +11,7 @@ import '../../domain/reading_status_filter.dart';
 import 'continue_reading_card.dart';
 import 'reading_status_button.dart';
 
-/// Search, sort, status filters and the compact Continue Reading hero.
+/// Search, sort, status filters and the Continue Reading hero.
 class LibraryToolbar extends StatefulWidget {
   const LibraryToolbar({
     super.key,
@@ -36,7 +36,7 @@ class LibraryToolbar extends StatefulWidget {
   /// Whether compact layouts should collapse filters, search and hero inline.
   final bool collapsed;
 
-  /// The book shown in the compact Continue Reading hero, when one is present.
+  /// The book shown in the Continue Reading hero, when one is present.
   final LibraryBook? heroBook;
 
   /// Called when the collapsed search icon is tapped.
@@ -108,6 +108,20 @@ class _LibraryToolbarState extends State<LibraryToolbar>
   }
 
   Widget _buildWide(BuildContext context) {
+    const searchRowHeight = 48.0;
+    const rowGap = 12.0;
+    const filterHeight = 40.0;
+    const filterRowWidth = 300.0;
+    const filterTop = searchRowHeight + rowGap;
+    const filterBottom = filterTop + filterHeight;
+    const heroGap = 12.0;
+    const expandedHeroTop = filterBottom + heroGap;
+    const expandedHeroHeight = 132.0;
+    const inlineGap = 16.0;
+    const inlineRowGap = 8.0;
+
+    final theme = Theme.of(context);
+    final heroBook = widget.heroBook;
     final search = _SearchField(
       controller: widget.searchController,
       query: widget.query,
@@ -121,42 +135,107 @@ class _LibraryToolbarState extends State<LibraryToolbar>
       compact: false,
       onChanged: widget.onSortChanged,
     );
+    final filters = <Widget>[
+      for (final filter in ReadingStatusFilter.values)
+        _FilterButton(
+          filter: filter,
+          selected: widget.query.filter == filter,
+          compact: false,
+          onTap: () => widget.onFilterChanged(filter),
+        ),
+    ];
 
-    return Padding(
-      key: const ValueKey('library-toolbar'),
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.space16,
-        AppSpacing.space16,
-        AppSpacing.space16,
-        AppSpacing.space12,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: search),
-              const SizedBox(width: AppSpacing.space16),
-              sort,
-            ],
+    return AnimatedBuilder(
+      animation: _collapseController,
+      builder: (context, _) {
+        final t = _collapseController.value.clamp(0.0, 1.0);
+        return Padding(
+          key: const ValueKey('library-toolbar'),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.space16,
+            AppSpacing.space16,
+            AppSpacing.space16,
+            AppSpacing.space12,
           ),
-          const SizedBox(height: AppSpacing.space12),
-          Wrap(
-            key: const ValueKey('library-filter-wrap'),
-            spacing: AppSpacing.space12,
-            runSpacing: AppSpacing.space8,
-            children: [
-              for (final filter in ReadingStatusFilter.values)
-                _FilterButton(
-                  filter: filter,
-                  selected: widget.query.filter == filter,
-                  compact: false,
-                  onTap: () => widget.onFilterChanged(filter),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final filterWidth = math.min(filterRowWidth, width);
+              final shareRow = width >= filterRowWidth * 2 + inlineGap;
+              final collapsedHeroLeft = math.max(0.0, width - filterRowWidth);
+              final collapsedHeroTop = shareRow
+                  ? filterTop
+                  : filterBottom + inlineRowGap;
+              final collapsedHeight = shareRow
+                  ? filterBottom
+                  : collapsedHeroTop + filterHeight;
+              final headerHeight = heroBook != null
+                  ? _lerp(
+                      expandedHeroTop + expandedHeroHeight,
+                      collapsedHeight,
+                      t,
+                    )
+                  : filterBottom;
+              final heroRect = Rect.lerp(
+                Rect.fromLTWH(0, expandedHeroTop, width, expandedHeroHeight),
+                Rect.fromLTWH(
+                  collapsedHeroLeft,
+                  collapsedHeroTop,
+                  filterWidth,
+                  filterHeight,
                 ),
-            ],
+                t,
+              )!;
+
+              return ClipRect(
+                child: SizedBox(
+                  height: headerHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        width: width,
+                        height: searchRowHeight,
+                        child: Row(
+                          children: [
+                            Expanded(child: search),
+                            const SizedBox(width: AppSpacing.space16),
+                            sort,
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        top: filterTop,
+                        width: filterWidth,
+                        height: filterHeight,
+                        child: Row(
+                          key: const ValueKey('library-filter-wrap'),
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: filters,
+                        ),
+                      ),
+                      if (heroBook != null)
+                        Positioned.fromRect(
+                          rect: heroRect,
+                          child: _MorphingHeroFrame(
+                            book: heroBook,
+                            progress: t,
+                            expandedWidth: width,
+                            expandedHeight: expandedHeroHeight,
+                            outline: theme.colorScheme.outline,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
