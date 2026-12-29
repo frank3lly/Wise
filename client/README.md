@@ -71,6 +71,16 @@ flutter run -d windows
 The `windows/` project is committed. It cannot be compiled on the Linux
 development host, so the Windows debug build is verified on a Windows machine.
 
+To package the release build into a single Windows installer with Inno Setup 6:
+
+```sh
+flutter build windows --release
+iscc windows\installer\wise.iss
+```
+
+The installer is written to `build\windows\installer\Wise-Setup.exe` and
+installs Wise with Start Menu and desktop shortcuts.
+
 ## Application shell
 
 - Library, Reading, Statistics and Settings are the four top-level sections.
