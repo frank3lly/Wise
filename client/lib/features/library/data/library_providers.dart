@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -8,6 +9,7 @@ import 'book_storage.dart';
 import 'epub_chapter_label_resolver.dart';
 import 'incoming_book_service.dart';
 import 'library_management_service.dart';
+import 'welcome_book_seeder.dart';
 import '../domain/book_details.dart';
 import '../domain/book_format.dart';
 import '../domain/library_book.dart';
@@ -46,6 +48,21 @@ final incomingBookServiceProvider = Provider<IncomingBookSource>((ref) {
   final service = IncomingBookService();
   ref.onDispose(service.dispose);
   return service;
+});
+
+/// Seeds the bundled Welcome to Wise guide into a fresh library.
+final welcomeBookSeederProvider = FutureProvider<WelcomeBookSeeder>((
+  ref,
+) async {
+  final storage = await ref.watch(bookStorageProvider.future);
+  return WelcomeBookSeeder(
+    storage: storage,
+    repository: ref.watch(bookRepositoryProvider),
+    loadBytes: () async {
+      final data = await rootBundle.load(WelcomeBookSeeder.defaultAssetPath);
+      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    },
+  );
 });
 
 /// The live import progress, or idle while the service is being prepared.

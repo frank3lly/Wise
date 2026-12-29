@@ -152,6 +152,16 @@ class BookRepository {
     );
   }
 
+  /// Returns true when any book record with [id] exists, including tombstones.
+  Future<bool> hasBookRecord(String id) async {
+    final row =
+        await (_db.select(_db.books)
+              ..where((book) => book.id.equals(id))
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null;
+  }
+
   /// Finds an active book by its file identity. Deleted rows are ignored.
   Future<LibraryBook?> findActiveByFileIdentity(
     String fileHash,

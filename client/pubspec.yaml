@@ -40,6 +40,7 @@ flutter:
     - assets/epub_reader/vendor/foliate/vendor/
     - assets/fonts/Literata-Regular.ttf
     - assets/fonts/Literata-Italic.ttf
+    - assets/welcome/welcome_to_wise.epub
   fonts:
     - family: IBMPlexMono
       fonts:
