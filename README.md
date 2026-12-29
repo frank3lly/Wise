@@ -8,7 +8,7 @@
 
 <p align="center">A local-first reading hub for Android and Windows.</p>
 
-Wise brings PDF and EPUB books into one quiet, local-first library. It keeps your place, saves bookmarks, highlights and notes, tracks reading time and turns it into simple statistics. Everything stays on your device — no account, no feed, no interruptions.
+Wise brings PDF and EPUB books into one quiet, local-first library. It keeps your place, saves bookmarks, highlights and notes, tracks reading time and turns it into simple statistics. Everything stays on your device ( personal server support comming later ) — no account, no feed, no ads, no interruptions.
 
 ## Install
 
@@ -75,4 +75,4 @@ The full brand family lives in [`design/brand/`](design/brand/) (marks, icons, l
 
 ---
 
-Wise is still in development. (Server support incoming.)
+Wise is still in development :). (Server support incoming.)
